@@ -3,14 +3,17 @@ package com.kotomate.app;
 import com.kotomate.core.logging.Log;
 import com.kotomate.vision.CapturedFrame;
 import com.kotomate.vision.CaptureSource;
-import com.kotomate.vision.RegionCaptureSource;
+import javafx.application.Platform;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.Button;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.image.WritableImage;
+import javafx.scene.input.KeyCode;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Rectangle;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
@@ -19,8 +22,13 @@ import java.util.function.Consumer;
 /**
  * CalibrationDialog: ekrandan bölge seçip PNG olarak kaydetme.
  * MainWindow'ın üzerine canvas katmanı ekler, mouse drag ile bölge seçer.
+ * Onay: Kaydet butonu / Enter. İptal: İptal butonu / Escape.
  */
 public final class CalibrationDialog {
+
+    private static final int CANVAS_WIDTH = 700;
+    private static final int CANVAS_HEIGHT = 500;
+    private static final int MIN_SIZE = 8;
 
     private final Pane overlay;
     private final Canvas canvas;
@@ -29,11 +37,14 @@ public final class CalibrationDialog {
     private int startX, startY;
     private int endX, endY;
     private boolean dragging;
+    private boolean hasSelection;
 
     private final CaptureSource captureSource;
     private final List<CapturedFrame> referenceFrames;
     private final Consumer<String> onCalibrated;
-    private final int captureOffsetX, captureOffsetY;
+
+    private volatile CapturedFrame previewFrame;
+    private WritableImage previewImage;
 
     /** Kalibrasyon sonuçları — seçilen bölge bilgisi. */
     public record CalibrationResult(String name, int x, int y, int width, int height) {
@@ -46,153 +57,197 @@ public final class CalibrationDialog {
         this.referenceFrames = referenceFrames;
         this.onCalibrated = onCalibrated;
 
-        int width = (captureSource instanceof RegionCaptureSource rcs) ? rcs.width() : 960;
-        int height = (captureSource instanceof RegionCaptureSource rcs) ? rcs.height() : 540;
-        this.captureOffsetX = (captureSource instanceof RegionCaptureSource rcs) ? rcs.x() : 200;
-        this.captureOffsetY = (captureSource instanceof RegionCaptureSource rcs) ? rcs.y() : 100;
-
-        // Canvas — pane boyutlarına eşit
-        canvas = new Canvas(700, 500);
+        canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
+        canvas.setFocusTraversable(true);
         gc = canvas.getGraphicsContext2D();
-        overlay = new Pane(canvas);
+
+        Button saveButton = new Button("Kaydet");
+        saveButton.setOnAction(e -> confirmCapture());
+        Button cancelButton = new Button("İptal");
+        cancelButton.setOnAction(e -> hide());
+        HBox buttons = new HBox(8, saveButton, cancelButton);
+        buttons.setLayoutX(10);
+        buttons.setLayoutY(CANVAS_HEIGHT - 40);
+
+        overlay = new Pane();
         overlay.setStyle("-fx-background-color: rgba(0, 0, 0, 0.3);");
         overlay.setVisible(false);
+        overlay.getChildren().add(canvas);
+        overlay.getChildren().add(buttons);
+        parent.getChildren().add(overlay);
 
-        // Mouse event handlers
         canvas.setOnMousePressed(e -> {
-            startX = (int) e.getX();
-            startY = (int) e.getY();
+            canvas.requestFocus();
+            startX = clampX((int) e.getX());
+            startY = clampY((int) e.getY());
+            endX = startX;
+            endY = startY;
             dragging = true;
-            gc.strokeRect(startX, startY, 0, 0);
+            hasSelection = false;
+            redraw(true);
         });
 
         canvas.setOnMouseDragged(e -> {
             if (!dragging) return;
-            drawSelection((int) e.getX(), (int) e.getY());
+            endX = clampX((int) e.getX());
+            endY = clampY((int) e.getY());
+            redraw(true);
         });
 
         canvas.setOnMouseReleased(e -> {
             if (!dragging) return;
             dragging = false;
-            endX = (int) e.getX();
-            endY = (int) e.getY();
-            drawFinalSelection();
+            endX = clampX((int) e.getX());
+            endY = clampY((int) e.getY());
+            hasSelection = true;
+            redraw(false);
         });
 
-        canvas.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2 && startX > 0) {
+        canvas.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ENTER) {
                 confirmCapture();
+            } else if (e.getCode() == KeyCode.ESCAPE) {
+                hide();
             }
         });
-
-        overlay.getChildren().add(canvas);
     }
 
-    /** Overlay'i göster — kalibrasyon modu aktif. */
+    private static int clampX(int v) {
+        return Math.max(0, Math.min(CANVAS_WIDTH, v));
+    }
+
+    private static int clampY(int v) {
+        return Math.max(0, Math.min(CANVAS_HEIGHT, v));
+    }
+
+    /** Overlay'i göster — kalibrasyon modu aktif. Ekran önizlemesi sanal thread'de yakalanır. */
     public void show() {
-        overlay.setVisible(true);
-        clearCanvas();
-        Log.info("CalibrationDialog", "Kalibrasyon modu aktif — canvas üzerine tıklayıp sürükleyin");
+        // Overlay kendini yakalamasın diye yakalama süresince gizli kalır.
+        overlay.setVisible(false);
+        resetSelection();
+        Thread.ofVirtual().start(() -> {
+            try {
+                // Gizlenen overlay'in ekrandan kalkması için kısa bekleme.
+                Thread.sleep(150);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            CapturedFrame frame = captureSource.capture();
+            if (frame == null) {
+                Log.error("CalibrationDialog", "Ekran yakalama başarısız");
+                return;
+            }
+            Platform.runLater(() -> {
+                previewFrame = frame;
+                previewImage = toImage(frame);
+                resetSelection();
+                redraw(false);
+                overlay.setVisible(true);
+                canvas.requestFocus();
+                Log.info("CalibrationDialog", "Kalibrasyon modu aktif — sürükleyip Enter/Kaydet ile onaylayın");
+            });
+        });
     }
 
     /** Overlay'i gizle — kalibrasyon modu son. */
     public void hide() {
         overlay.setVisible(false);
-        clearCanvas();
+        resetSelection();
     }
 
-    /** Overlay pane'yi döndür — MainWindow'a eklenir. */
+    /** Overlay pane'yi döndür. */
     public Pane getOverlay() {
         return overlay;
     }
 
-    /** Seçim alanını çiz — anlık güncelleme. */
-    private void drawSelection(int mouseX, int mouseY) {
-        drawSelectionRect(startX, startY, mouseX, mouseY, true);
+    private static WritableImage toImage(CapturedFrame frame) {
+        WritableImage img = new WritableImage(frame.width(), frame.height());
+        byte[] px = frame.pixels();
+        var writer = img.getPixelWriter();
+        for (int row = 0; row < frame.height(); row++) {
+            for (int col = 0; col < frame.width(); col++) {
+                int i = (row * frame.width() + col) * 3;
+                int argb = 0xFF000000 | ((px[i] & 0xFF) << 16) | ((px[i + 1] & 0xFF) << 8) | (px[i + 2] & 0xFF);
+                writer.setArgb(col, row, argb);
+            }
+        }
+        return img;
     }
 
-    /** Son seçim alanını çiz — kalıcı yeşil çizgi. */
-    private void drawFinalSelection() {
-        drawSelectionRect(startX, startY, endX, endY, false);
-    }
+    /** Arka plan önizlemesini ve mevcut seçimi yeniden çiz. */
+    private void redraw(boolean temporary) {
+        gc.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
+        if (previewImage != null) {
+            gc.drawImage(previewImage, 0, 0, canvas.getWidth(), canvas.getHeight());
+        }
+        if (!dragging && !hasSelection) return;
 
-    /** Seçim dikdörtgenini çiz. */
-    private void drawSelectionRect(int x1, int y1, int x2, int y2, boolean temporary) {
-        int rx = Math.min(x1, x2);
-        int ry = Math.min(y1, y2);
-        int rw = Math.abs(x2 - x1);
-        int rh = Math.abs(y2 - y1);
+        int rx = Math.min(startX, endX);
+        int ry = Math.min(startY, endY);
+        int rw = Math.abs(endX - startX);
+        int rh = Math.abs(endY - startY);
 
         gc.setStroke(temporary ? Color.LIGHTBLUE : Color.LIMEGREEN);
         gc.setLineWidth(2);
         gc.strokeRect(rx, ry, rw, rh);
 
-        // Etiket
         gc.setFont(javafx.scene.text.Font.font(11));
         gc.setFill(Color.WHITE);
-        String label = "Region: " + rw + "x" + rh + " @ (" + rx + "," + ry + ")";
-        gc.fillText(label, rx + 5, ry - 5);
+        gc.fillText("Region: " + rw + "x" + rh + " @ (" + rx + "," + ry + ")", rx + 5, Math.max(12, ry - 5));
     }
 
-    /** Canvas'ı temizle. */
-    private void clearCanvas() {
-        gc.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
+    private void resetSelection() {
         startX = startY = endX = endY = 0;
+        dragging = false;
+        hasSelection = false;
+        if (previewImage != null) {
+            redraw(false);
+        } else {
+            gc.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
+        }
     }
 
-    /** Seçilen bölgeyi doğrula ve yakala. */
+    /** Seçilen bölgeyi doğrula, önizleme frame'inden crop et ve kaydet. */
     private void confirmCapture() {
-        int x1 = Math.min(startX, endX);
-        int y1 = Math.min(startY, endY);
-        int x2 = Math.max(startX, endX);
-        int y2 = Math.max(startY, endY);
-
-        int w = x2 - x1;
-        int h = y2 - y1;
-        if (w < 8 || h < 8) {
+        CapturedFrame frame = previewFrame;
+        if (frame == null || !hasSelection) {
+            Log.warn("CalibrationDialog", "Önce bir bölge seçin");
+            return;
+        }
+        int x = Math.min(startX, endX);
+        int y = Math.min(startY, endY);
+        int w = Math.abs(endX - startX);
+        int h = Math.abs(endY - startY);
+        if (w < MIN_SIZE || h < MIN_SIZE) {
             Log.warn("CalibrationDialog", "Bölge çok küçük: " + w + "x" + h);
             return;
         }
 
-        // Canvas koordinatını CaptureSource koordinatına çevir
-        canvasToCapture(x1, y1, w, h);
-        clearCanvas();
-    }
+        // Canvas -> frame-local koordinat (capture offset EKLENMEZ).
+        double sx = frame.width() / canvas.getWidth();
+        double sy = frame.height() / canvas.getHeight();
+        int fx = (int) (x * sx);
+        int fy = (int) (y * sy);
+        int fw = (int) (w * sx);
+        int fh = (int) (h * sy);
 
-    /** Canvas koordinatını CaptureSource bölge koordinatına dönüştür. */
-    private void canvasToCapture(int ux, int uy, int uw, int uh) {
-        int cw = 700, ch = 500;
-        double scaleX = (double) (captureSource instanceof RegionCaptureSource rcs ? rcs.width() : 960) / cw;
-        double scaleY = (captureSource instanceof RegionCaptureSource rcs ? rcs.height() : 540) / (double) ch;
-
-        int cx = captureOffsetX + (int) (ux * scaleX);
-        int cy = captureOffsetY + (int) (uy * scaleY);
-        int cw2 = (int) (uw * scaleX);
-        int ch2 = (int) (uh * scaleY);
-
-        // Yakala
-        CapturedFrame frame = captureSource.capture();
-        if (frame == null) {
-            Log.error("CalibrationDialog", "Ekran yakalama başarısız");
-            return;
-        }
-
-        // Alt bölgeyi çıkar
-        CapturedFrame cropped = cropRegion(frame, cx, cy, Math.min(cw2, frame.width() - cx), Math.min(ch2, frame.height() - cy));
+        CapturedFrame cropped = cropRegion(frame, fx, fy, fw, fh);
         if (cropped == null) {
-            Log.error("CalibrationDialog", "Bölge crop edilemedi: (" + cx + "," + cy + ") " + cw2 + "x" + ch2);
+            Log.error("CalibrationDialog", "Bölge crop edilemedi: (" + fx + "," + fy + ") " + fw + "x" + fh);
             return;
         }
+        Log.info("CalibrationDialog", "Template yakalandı: " + cropped.width() + "x" + cropped.height()
+                + " @ (" + fx + "," + fy + ")");
 
-        Log.info("CalibrationDialog", "Template yakalandı: " + cw2 + "x" + ch2 + " @ (" + cx + "," + cy + ")");
-
-        // İsim sor — kullanıcıdan al
-        askForName(cropped, cx, cy, cw2, ch2);
+        String name = askForName();
+        hide();
+        saveFrame(cropped, name);
     }
 
     /** Seçilen bölgeyi CapturedFrame'den crop et. */
     private CapturedFrame cropRegion(CapturedFrame frame, int x, int y, int w, int h) {
-        // Bounds kontrolü
+        if (x < 0 || y < 0) return null;
         int maxW = Math.min(w, frame.width() - x);
         int maxH = Math.min(h, frame.height() - y);
         if (maxW <= 0 || maxH <= 0) return null;
@@ -205,38 +260,35 @@ public final class CalibrationDialog {
         return new CapturedFrame(maxW, maxH, System.currentTimeMillis(), cropped);
     }
 
-    /** Kalibrasyon için isim sor — basit TextField + Onay dialogu. */
-    private void askForName(CapturedFrame frame, int x, int y, int w, int h) {
-        // JavaFX'te basit Alert ile isim alma
-        javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION);
-        alert.setTitle("Kalibrasyon");
-        alert.setHeaderText("Template kaydedildi: " + w + "x" + h + " @ (" + x + "," + y + ")");
-        alert.setContentText("İsim girin (ör: farm_ready, mana_bar, enemy_marker):");
-
-        javafx.scene.control.TextInputDialog input = new javafx.scene.control.TextInputDialog("new_template");
+    /** Template adını sor (FX thread). */
+    private String askForName() {
+        TextInputDialog input = new TextInputDialog("new_template");
         input.setTitle("Template Adı");
         input.setHeaderText(null);
-        input.setContentText("Template adı:");
+        input.setContentText("Template adı (ör: farm_ready, mana_bar):");
 
         Optional<String> result = input.showAndWait();
-        String name = result.filter(s -> !s.isBlank() && !s.contains(" ")).map(String::trim).orElse("new_template");
-
-        saveFrame(frame, name);
+        return result.map(String::trim).filter(s -> !s.isBlank() && !s.contains(" ")).orElse("new_template");
     }
 
-    /** CapturedFrame'i PNG olarak resources/templates/ altına kaydet. */
+    /** PNG'yi sanal thread'de kaydet, referansa ekle, FX thread'de bildir. */
     private void saveFrame(CapturedFrame frame, String name) {
-        try {
-            FrameSaver.save(frame, name);
-            referenceFrames.add(frame);
-            Log.info("CalibrationDialog", "Template kaydedildi: " + name + " (" + frame.width() + "x" + frame.height() + ")");
-
-            // Callback — MainWindow'a bildirim
-            if (onCalibrated != null) {
-                onCalibrated.accept(name);
+        Thread.ofVirtual().start(() -> {
+            try {
+                FrameSaver.save(frame, name);
+            } catch (IOException e) {
+                Log.error("CalibrationDialog", "Kaydetme hatası: " + e.getMessage(), e);
+                return;
             }
-        } catch (IOException e) {
-            Log.error("CalibrationDialog", "Kaydetme hatası: " + e.getMessage(), e);
-        }
+            try {
+                referenceFrames.add(frame);
+            } catch (UnsupportedOperationException e) {
+                Log.warn("CalibrationDialog", "referenceFrames değiştirilemez, bellek listesine eklenmedi");
+            }
+            Log.info("CalibrationDialog", "Template kaydedildi: " + name + " (" + frame.width() + "x" + frame.height() + ")");
+            if (onCalibrated != null) {
+                Platform.runLater(() -> onCalibrated.accept(name));
+            }
+        });
     }
 }
