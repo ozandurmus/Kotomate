@@ -28,7 +28,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 
 ## Wave 2 — P1 Core Vision & Input (Sequential: W2a → W2b)
 
-- [ ] **`p1-multi-bar-hsv`** (W2a — after W1.5)
+- [x] **`p1-multi-bar-hsv`** (W2a — after W1.5)
   - **Scope:** Add `BarSpec` in `kotomate-core` with HSV hue/saturation/value ranges (including hue wrap-around for red HP), column-based `BarReader.read(frame, spec)`, multi-bar `Snapshot` (`Map<String, Double>` + backwards-compatible `barFillRatio()`), `PotionModule` bound to named bar, and `MainWorker` wiring.
   - **Files:** `kotomate-core/**`, `kotomate-vision/**`, `kotomate-modules/**`, `kotomate-app/.../MainWorker.java`, `kotomate-test/**`
 

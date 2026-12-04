@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B test` PASS (47/47 JUnit 5 tests across `FSMTest`, `ActionQueueTest`, `ModuleConfigTest`, `DebouncerTest`, `SnapshotBuilderTest`, `HsvAnalyzerTest`, `VisionEngineTest`, `ModulesTest`)
+- **Build & Test Baseline:** `mvn -B test` PASS (61/61 JUnit 5 tests across 9 test classes including `MultiBarTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -24,9 +24,12 @@
 
 1. **`p0-unit-tests-baseline` (merged):** Added 33 new JUnit 5 tests (total 47 passing) covering `FSM` (`PAUSED` invariant), `ActionQueue`, `ModuleConfig`, `Debouncer`, `SnapshotBuilder` (`tr-TR` locale), `HsvAnalyzer`, `VisionEngine`, `PotionModule`, and `MageFarmModule`.
 
-## Remaining Open Gaps (Next: Wave 2a → Wave 2b → Wave 3)
+## Wave 2a Resolved Items (2026-12-05)
 
-1. **Multi-bar HSV & `BarSpec` (Wave 2a):** `BarReader` still checks only `saturation >= 0.15` without HSV hue filtering; `Snapshot` / `MainWorker` need multi-bar support for HP + MP.
-2. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
-3. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
-4. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
+1. **`p1-multi-bar-hsv` (merged):** Added `BarSpec` with HSV hue wrap-around (`340..20`), column-based `BarReader.read(frame, BarSpec)`, `VisionEngine.analyzeBars(...)`, multi-bar `Snapshot` + `SnapshotBuilder` (preserving `barFillRatio()` compatibility), `PotionModule` bound to named bar (`hp`/`mp`), `modules.conf` `hp`+`mp` config, `kotomate-core` dependency in `kotomate-vision/pom.xml`, and `MultiBarTest` (61/61 tests passing).
+
+## Remaining Open Gaps (Next: Wave 2b → Wave 3)
+
+1. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
+2. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
+3. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
