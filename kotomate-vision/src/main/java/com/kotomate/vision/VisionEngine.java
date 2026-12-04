@@ -87,6 +87,46 @@ public final class VisionEngine {
         return new VisionResult(frame.timestampMs(), result, matchRefs(frame, refs), checkAnchors(frame));
     }
 
+    /**
+     * Full analysis: reads all bars and matches mob nameplate templates, optionally restricted to an ROI.
+     * Matches found inside the ROI are reported in full-frame coordinates.
+     */
+    public VisionResult analyzeFull(CapturedFrame frame, List<BarSpec> bars, List<TemplateRef> mobRefs,
+                                    Region targetSearchRegion) {
+        if (frame == null) throw new IllegalArgumentException("frame null olamaz");
+        Map<String, Double> barResults = new LinkedHashMap<>();
+        if (bars != null) {
+            for (BarSpec spec : bars) {
+                barResults.put(spec.name(), barReader.read(frame, spec));
+            }
+        }
+        List<TemplateMatcher.Match> matches = new ArrayList<>();
+        if (mobRefs != null && !mobRefs.isEmpty()) {
+            if (targetSearchRegion != null) {
+                int x0 = Math.max(0, targetSearchRegion.x());
+                int y0 = Math.max(0, targetSearchRegion.y());
+                int x1 = Math.min(frame.width(), targetSearchRegion.x() + targetSearchRegion.width());
+                int y1 = Math.min(frame.height(), targetSearchRegion.y() + targetSearchRegion.height());
+                int w = x1 - x0;
+                int h = y1 - y0;
+                if (w > 0 && h > 0) {
+                    byte[] sub = new byte[w * h * 3];
+                    for (int row = 0; row < h; row++) {
+                        System.arraycopy(frame.pixels(), frame.pixelOffset(x0, y0 + row), sub, row * w * 3, w * 3);
+                    }
+                    CapturedFrame cropped = new CapturedFrame(w, h, frame.timestampMs(), sub);
+                    for (TemplateMatcher.Match m : matchRefs(cropped, mobRefs)) {
+                        matches.add(new TemplateMatcher.Match(m.templateName(), m.x() + x0, m.y() + y0,
+                                m.width(), m.height(), m.confidence()));
+                    }
+                }
+            } else {
+                matches.addAll(matchRefs(frame, mobRefs));
+            }
+        }
+        return new VisionResult(frame.timestampMs(), barResults, matches, checkAnchors(frame));
+    }
+
     private List<TemplateRef> toRefs(List<CapturedFrame> referenceFrames) {
         List<TemplateRef> refs = new ArrayList<>();
         if (referenceFrames != null) {
