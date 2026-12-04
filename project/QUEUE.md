@@ -46,7 +46,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
   - **Scope:** `ProfileConfig` persistence (`~/.kotomate/profile.properties`, 0 external deps), `BarColorLearner` circular-mean HSV learning from cropped bar image, `VisionEngine.analyzeFull` ROI target nameplate matching, `PotionModule` `F1–F8` skill-bar switching + return, `MageFarmComboModule` (Z speed, skill speed, priority rotation, multi-mob nameplate whitelist), and `Wave4EngineTest`.
   - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-vision/.../BarColorLearner.java`, `VisionEngine.java`, `kotomate-modules/.../PotionModule.java`, `MageFarmComboModule.java`, `kotomate-test/**`
 
-- [ ] **`p1-material-ui-and-calibration-flow`** (W4b — serial after W4a)
+- [x] **`p1-material-ui-and-calibration-flow`** (W4b — serial after W4a)
   - **Scope:** `Launcher` entrypoint, `CalibrationDialog` one-click HP/MP bar & multi-mob nameplate screen picker with thumbnails, `AppContext` & `MainWorker` live profile + `BarColorLearner` + `analyzeFull` wiring (`ScreenCaptureSource` in prod), Material Light JavaFX `MainWindow` with collapsible sidebar (`Farm`, `Autopot`, `Rpr & Değiştir`, `VIP Kasa`), `F1–F8` / `1–0` pickers, multi-mob list, combo editor, and draggable Mini HUD.
   - **Files:** `kotomate-app/**`, `kotomate-app/src/main/resources/kotomate-material.css`, `kotomate-test/**`
 
