@@ -22,10 +22,10 @@ jobs:
           cache: 'maven'
 
       - name: Test
-        run: mvn -B -P windows-x86_64 -Djava.awt.headless=true test
+        run: mvn -B -P windows-x86_64 "-Djava.awt.headless=true" test
 
       - name: Package fat JAR
-        run: mvn -B -P windows-x86_64 package -DskipTests
+        run: mvn -B -P windows-x86_64 package "-DskipTests"
 
       - name: Build portable app image
         run: |
