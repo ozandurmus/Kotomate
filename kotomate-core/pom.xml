@@ -13,4 +13,19 @@
     <artifactId>kotomate-core</artifactId>
     <name>Kotomate Core</name>
     <description>FSM, Snapshot, ActionQueue, config, logging</description>
+
+    <build>
+        <resources>
+            <resource>
+                <directory>${basedir}/..</directory>
+                <includes>
+                    <include>product.properties</include>
+                    <include>config.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>${basedir}/src/main/resources</directory>
+            </resource>
+        </resources>
+    </build>
 </project>

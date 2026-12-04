@@ -19,5 +19,15 @@
             <groupId>org.bytedeco</groupId>
             <artifactId>opencv</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>opencv</artifactId>
+            <classifier>macosx-arm64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>openblas</artifactId>
+            <classifier>macosx-arm64</classifier>
+        </dependency>
     </dependencies>
 </project>
