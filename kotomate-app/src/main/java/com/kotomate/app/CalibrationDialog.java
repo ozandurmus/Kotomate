@@ -1,5 +1,6 @@
 package com.kotomate.app;
 
+import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.logging.Log;
 import com.kotomate.vision.CapturedFrame;
 import com.kotomate.vision.CaptureSource;
@@ -327,7 +328,88 @@ public final class CalibrationDialog {
         openPicker(null, onPicked);
     }
 
+    /** Ekran önizlemesinde tek tıkla bir nokta (x, y) seç; RegionCaptureSource ofseti eklenir. */
+    public void showForPoint(String title, Consumer<ProfileConfig.Point2D> onPicked) {
+        captureThen(frame -> buildPointStage(frame, title, onPicked).show());
+    }
+
+    private Stage buildPointStage(CapturedFrame frame, String title, Consumer<ProfileConfig.Point2D> onPicked) {
+        double stageW = 1000, stageH = 640;
+        try {
+            var vb = Screen.getPrimary().getVisualBounds();
+            stageW = Math.max(640, vb.getWidth() * 0.8);
+            stageH = Math.max(480, vb.getHeight() * 0.8);
+        } catch (RuntimeException ignored) {
+            // headless — varsayılan 1000x640
+        }
+        double scale = Math.min((stageW - 20) / frame.width(), (stageH - 80) / frame.height());
+        Canvas cv = new Canvas(frame.width() * scale, frame.height() * scale);
+        GraphicsContext g = cv.getGraphicsContext2D();
+        WritableImage img = toImage(frame);
+        double[] pos = new double[2];
+        boolean[] has = new boolean[1];
+        Label readout = new Label("Noktayı tıklayarak seçin");
+        Stage stage = new Stage();
+        stage.setTitle(title);
+
+        Runnable redraw = () -> {
+            g.clearRect(0, 0, cv.getWidth(), cv.getHeight());
+            g.drawImage(img, 0, 0, cv.getWidth(), cv.getHeight());
+            if (!has[0]) return;
+            g.setStroke(Color.RED);
+            g.setLineWidth(2);
+            g.strokeLine(pos[0] - 10, pos[1], pos[0] + 10, pos[1]);
+            g.strokeLine(pos[0], pos[1] - 10, pos[0], pos[1] + 10);
+            readout.setText("(" + (int) (pos[0] / scale) + ", " + (int) (pos[1] / scale) + ")");
+        };
+        redraw.run();
+
+        Runnable confirm = () -> {
+            if (!has[0]) return;
+            int fx = (int) (pos[0] / scale);
+            int fy = (int) (pos[1] / scale);
+            int sx = captureSource instanceof RegionCaptureSource rcs ? rcs.x() + fx : fx;
+            int sy = captureSource instanceof RegionCaptureSource rcs ? rcs.y() + fy : fy;
+            stage.close();
+            if (onPicked != null) onPicked.accept(new ProfileConfig.Point2D(sx, sy));
+        };
+        cv.setOnMouseClicked(e -> {
+            pos[0] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
+            pos[1] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
+            has[0] = true;
+            redraw.run();
+            confirm.run();
+        });
+
+        Button save = new Button("Kaydet");
+        save.setDefaultButton(true);
+        save.setOnAction(e -> confirm.run());
+        Button cancel = new Button("İptal");
+        cancel.setCancelButton(true);
+        cancel.setOnAction(e -> stage.close());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox bottom = new HBox(10, readout, spacer, save, cancel);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        bottom.setPadding(new Insets(8, 10, 8, 10));
+
+        BorderPane rootPane = new BorderPane();
+        rootPane.setCenter(new StackPane(cv));
+        rootPane.setBottom(bottom);
+        Scene scene = new Scene(rootPane, stageW, stageH);
+        scene.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ENTER) confirm.run();
+            else if (e.getCode() == KeyCode.ESCAPE) stage.close();
+        });
+        stage.setScene(scene);
+        return stage;
+    }
+
     private void openPicker(String fixedName, Consumer<CapturedSelection> onPicked) {
+        captureThen(captured -> buildPickerStage(captured, fixedName, onPicked).show());
+    }
+
+    private void captureThen(Consumer<CapturedFrame> onFrame) {
         // Açık tüm pencereleri yakalama süresince şeffaflaştır (kendimizi yakalamayalım).
         List<Window> hidden = new ArrayList<>();
         List<Double> opacities = new ArrayList<>();
@@ -360,7 +442,7 @@ public final class CalibrationDialog {
                     Log.error("CalibrationDialog", "Ekran yakalama başarısız");
                     return;
                 }
-                buildPickerStage(captured, fixedName, onPicked).show();
+                onFrame.accept(captured);
             });
         });
     }

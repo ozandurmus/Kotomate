@@ -12,4 +12,19 @@ public interface InputProvider {
         pressKey(key);
         releaseKey(key);
     }
+
+    default void moveMouse(int x, int y) {
+    }
+
+    default void pressLeftMouse() {
+    }
+
+    default void releaseLeftMouse() {
+    }
+
+    default void leftClick(int x, int y) {
+        moveMouse(x, y);
+        pressLeftMouse();
+        releaseLeftMouse();
+    }
 }

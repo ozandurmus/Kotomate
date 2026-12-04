@@ -308,7 +308,8 @@ public class AppContext {
         mobRefs.removeIf(r -> r.name().equals(templateName));
         mobRefs.add(new TemplateRef(templateName, sel.crop()));
         FarmConfig nf = new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                f.requireTargetMatch(), new Rect(x0, y0, x1 - x0, y1 - y0), f.skills(), mobs);
+                f.requireTargetMatch(), new Rect(x0, y0, x1 - x0, y1 - y0), f.skills(), mobs,
+                f.novaPoints(), f.novaSwCancel());
         updateProfile(withFarm(p, nf));
     }
 
@@ -319,7 +320,30 @@ public class AppContext {
         mobs.removeIf(m -> m.templateName().equals(templateName));
         mobRefs.removeIf(r -> r.name().equals(templateName));
         updateProfile(withFarm(p, new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                f.requireTargetMatch(), f.targetRegion(), f.skills(), mobs)));
+                f.requireTargetMatch(), f.targetRegion(), f.skills(), mobs, f.novaPoints(), f.novaSwCancel())));
+    }
+
+    public synchronized void onNovaPointPicked(ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        ProfileConfig.Profile p = profile;
+        FarmConfig f = p.farm();
+        List<ProfileConfig.Point2D> pts = new ArrayList<>(f.novaPoints());
+        pts.add(pt);
+        updateProfile(withFarm(p, withNova(f, pts)));
+    }
+
+    public synchronized void removeNovaPoint(int index) {
+        ProfileConfig.Profile p = profile;
+        FarmConfig f = p.farm();
+        if (index < 0 || index >= f.novaPoints().size()) return;
+        List<ProfileConfig.Point2D> pts = new ArrayList<>(f.novaPoints());
+        pts.remove(index);
+        updateProfile(withFarm(p, withNova(f, pts)));
+    }
+
+    private static FarmConfig withNova(FarmConfig f, List<ProfileConfig.Point2D> pts) {
+        return new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
+                f.requireTargetMatch(), f.targetRegion(), f.skills(), f.mobs(), pts, f.novaSwCancel());
     }
 
     private static ProfileConfig.Profile withFarm(ProfileConfig.Profile p, FarmConfig farm) {

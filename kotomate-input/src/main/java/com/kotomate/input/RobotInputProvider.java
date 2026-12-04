@@ -1,6 +1,7 @@
 package com.kotomate.input;
 
 import java.awt.Robot;
+import java.awt.event.InputEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -40,6 +41,28 @@ public final class RobotInputProvider implements InputProvider {
         if (key == null) throw new IllegalArgumentException("key must not be null");
         robot.keyRelease(key.awtKey());
         held.remove(key);
+    }
+
+    @Override
+    public void moveMouse(int x, int y) {
+        robot.mouseMove(x, y);
+    }
+
+    @Override
+    public void pressLeftMouse() {
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+    }
+
+    @Override
+    public void releaseLeftMouse() {
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+    }
+
+    @Override
+    public void leftClick(int x, int y) {
+        robot.mouseMove(x, y);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
     }
 
     @Override

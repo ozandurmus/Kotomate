@@ -17,7 +17,14 @@ public final class ProfileConfig {
                             long cooldownMs, boolean returnToMainBar) {
     }
 
-    public record SkillSlot(String name, String barKey, String slotKey, long cooldownMs, boolean enabled) {
+    public record Point2D(int x, int y) {
+    }
+
+    public record SkillSlot(String name, String barKey, String slotKey, long cooldownMs, boolean enabled,
+                            boolean areaSkill) {
+        public SkillSlot(String name, String barKey, String slotKey, long cooldownMs, boolean enabled) {
+            this(name, barKey, slotKey, cooldownMs, enabled, false);
+        }
     }
 
     public record MobTarget(String name, String templateName, boolean enabled) {
@@ -28,10 +35,19 @@ public final class ProfileConfig {
 
     public record FarmConfig(boolean enabled, boolean zEnabled, long zSpeedMs, long skillSpeedMs,
                              boolean requireTargetMatch, Rect targetRegion,
-                             List<SkillSlot> skills, List<MobTarget> mobs) {
+                             List<SkillSlot> skills, List<MobTarget> mobs,
+                             List<Point2D> novaPoints, boolean novaSwCancel) {
         public FarmConfig {
             skills = skills == null ? List.of() : List.copyOf(skills);
             mobs = mobs == null ? List.of() : List.copyOf(mobs);
+            novaPoints = novaPoints == null ? List.of() : List.copyOf(novaPoints);
+        }
+
+        public FarmConfig(boolean enabled, boolean zEnabled, long zSpeedMs, long skillSpeedMs,
+                          boolean requireTargetMatch, Rect targetRegion,
+                          List<SkillSlot> skills, List<MobTarget> mobs) {
+            this(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion, skills, mobs,
+                    List.of(), false);
         }
     }
 
@@ -51,8 +67,8 @@ public final class ProfileConfig {
                 new PotConfig(true, "F2", "DIGIT_0", 0.45, 1500, true),
                 true, 0.25, "pause",
                 new FarmConfig(true, true, 300, 950, false, null,
-                        List.of(new SkillSlot("Super Nova", "F1", "DIGIT_3", 15000, true),
-                                new SkillSlot("Meteor", "F1", "DIGIT_4", 20000, true),
+                        List.of(new SkillSlot("Super Nova", "F1", "DIGIT_3", 15000, true, true),
+                                new SkillSlot("Meteor", "F1", "DIGIT_4", 20000, true, true),
                                 new SkillSlot("18 Tekli", "F1", "DIGIT_1", 1100, true),
                                 new SkillSlot("56 Staff", "F1", "DIGIT_2", 1200, true)),
                         List.of()));
@@ -90,8 +106,14 @@ public final class ProfileConfig {
                 String k = "farm.skill." + i + ".";
                 skills.add(new SkillSlot(p.getProperty(k + "name", "skill" + i), p.getProperty(k + "bar", "F1"),
                         p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "cooldownMs", 1000),
-                        getBool(p, k + "enabled", true)));
+                        getBool(p, k + "enabled", true), getBool(p, k + "areaSkill", false)));
             }
+        }
+        List<Point2D> novaPoints = new ArrayList<>();
+        int novaCount = getInt(p, "farm.nova.count", 0);
+        for (int i = 0; i < novaCount; i++) {
+            String k = "farm.nova." + i + ".";
+            novaPoints.add(new Point2D(getInt(p, k + "x", 0), getInt(p, k + "y", 0)));
         }
         List<MobTarget> mobs = new ArrayList<>();
         int mobCount = getInt(p, "farm.mobs.count", 0);
@@ -103,7 +125,8 @@ public final class ProfileConfig {
         FarmConfig farm = new FarmConfig(
                 getBool(p, "farm.enabled", df.enabled()), getBool(p, "farm.zEnabled", df.zEnabled()),
                 getLong(p, "farm.zSpeedMs", df.zSpeedMs()), getLong(p, "farm.skillSpeedMs", df.skillSpeedMs()),
-                getBool(p, "farm.requireTargetMatch", df.requireTargetMatch()), region, skills, mobs);
+                getBool(p, "farm.requireTargetMatch", df.requireTargetMatch()), region, skills, mobs,
+                novaPoints, getBool(p, "farm.novaSwCancel", df.novaSwCancel()));
         return new Profile(
                 p.getProperty("mainSkillBar", d.mainSkillBar()),
                 readBar(p, "hpBar", d.hpBar()), readBar(p, "mpBar", d.mpBar()),
@@ -148,6 +171,14 @@ public final class ProfileConfig {
             p.setProperty(k + "slot", s.slotKey());
             p.setProperty(k + "cooldownMs", Long.toString(s.cooldownMs()));
             p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+            p.setProperty(k + "areaSkill", Boolean.toString(s.areaSkill()));
+        }
+        p.setProperty("farm.novaSwCancel", Boolean.toString(f.novaSwCancel()));
+        p.setProperty("farm.nova.count", Integer.toString(f.novaPoints().size()));
+        for (int i = 0; i < f.novaPoints().size(); i++) {
+            Point2D pt = f.novaPoints().get(i);
+            p.setProperty("farm.nova." + i + ".x", Integer.toString(pt.x()));
+            p.setProperty("farm.nova." + i + ".y", Integer.toString(pt.y()));
         }
         p.setProperty("farm.mobs.count", Integer.toString(f.mobs().size()));
         for (int i = 0; i < f.mobs().size(); i++) {
