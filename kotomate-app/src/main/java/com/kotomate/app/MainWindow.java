@@ -4,9 +4,11 @@ import com.kotomate.core.config.BarSpec;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
 import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.PartyMember;
 import com.kotomate.core.config.ProfileConfig.PotConfig;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.config.ProfileConfig.SkillSlot;
+import com.kotomate.core.config.ProfileConfig.TpConfig;
 import com.kotomate.core.fsm.FSMState;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.core.snapshot.SnapshotPublisher;
@@ -67,6 +69,7 @@ public class MainWindow {
     private final VBox sidebar = new VBox();
     private final Label farmDot = dot();
     private final Label potDot = dot();
+    private final Label tpDot = dot();
     private final List<Button> navButtons = new ArrayList<>();
     private final StackPane content = new StackPane();
     private final List<Node> views = new ArrayList<>();
@@ -94,6 +97,17 @@ public class MainWindow {
     private final FlowPane novaChips = new FlowPane(8, 6);
     private final List<SkillSlot> skillModel = new ArrayList<>();
 
+    // mage tp controls
+    private final CheckBox tpEnabled = new CheckBox("Chat TP (Oto Çekme) Aktif");
+    private final ComboBox<String> tpBar = combo(BAR_KEYS);
+    private final ComboBox<String> tpSlot = combo(SLOTS);
+    private final TextField tpCooldown = new TextField();
+    private final CheckBox tpReturn = new CheckBox("TP sonrası ana bara dön");
+    private final TextField tpWords = new TextField();
+    private final Label chatCoords = new Label("(seçilmedi)");
+    private final TextField memberNick = new TextField();
+    private final VBox memberList = new VBox(8);
+
     private boolean refreshing;
     private boolean committing;
     private boolean running;
@@ -107,6 +121,8 @@ public class MainWindow {
     private Consumer<String> onPickBar;
     private Runnable onPickMob;
     private Runnable onPickNovaPoint;
+    private Runnable onPickChatRegion;
+    private Consumer<String> onPickPartySlot;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
@@ -173,8 +189,8 @@ public class MainWindow {
 
     private VBox buildSidebar() {
         sidebar.getStyleClass().add("km-sidebar");
-        String[] names = {"Farm", "Autopot", "Rpr & Değiştir", "VIP Kasa"};
-        Label[] dots = {farmDot, potDot, null, null};
+        String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa"};
+        Label[] dots = {farmDot, potDot, tpDot, null, null};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             Button b = new Button(names[i]);
@@ -208,6 +224,7 @@ public class MainWindow {
     private void buildViews() {
         views.add(scroll(buildFarmView()));
         views.add(scroll(buildAutopotView()));
+        views.add(scroll(buildTpView()));
         views.add(placeholder("Rpr & Değiştir", "Sonraki Faz"));
         views.add(placeholder("VIP Kasa", "Sonraki Faz"));
         content.getChildren().addAll(views);
@@ -302,6 +319,118 @@ public class MainWindow {
         VBox crit = new VBox(8, critBox);
         crit.getStyleClass().add("km-card");
         return new VBox(12, hpCard.node, mpCard.node, crit);
+    }
+
+    // ---- Mage TP ------------------------------------------------------------------------------
+
+    private Node buildTpView() {
+        tpCooldown.setPrefColumnCount(6);
+        tpWords.setPrefColumnCount(24);
+        memberNick.setPromptText("Nick");
+        memberNick.setPrefColumnCount(12);
+        tpEnabled.setOnAction(e -> commitTp());
+        tpReturn.setOnAction(e -> commitTp());
+        tpBar.setOnAction(e -> commitTp());
+        tpSlot.setOnAction(e -> commitTp());
+        numberCommit(tpCooldown, v -> commitTp());
+        tpWords.setOnAction(e -> commitTp());
+        tpWords.focusedProperty().addListener((o, a, f) -> {
+            if (!f) commitTp();
+        });
+
+        Label t1 = new Label("Mage TP");
+        t1.getStyleClass().add("km-card-title");
+        HBox r1 = new HBox(10, new Label("TP Bar"), tpBar, new Label("Slot"), tpSlot,
+                new Label("Cooldown (ms)"), tpCooldown, tpReturn);
+        r1.setAlignment(Pos.CENTER_LEFT);
+        HBox r2 = new HBox(10, new Label("Tetik Kelimeler"), tpWords);
+        r2.setAlignment(Pos.CENTER_LEFT);
+        Button pickChat = new Button("Chat Bölgesi Seç (Ekrandan)");
+        pickChat.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        pickChat.setOnAction(e -> {
+            if (onPickChatRegion != null) onPickChatRegion.run();
+        });
+        HBox r3 = new HBox(10, pickChat, chatCoords);
+        r3.setAlignment(Pos.CENTER_LEFT);
+        VBox general = new VBox(10, t1, tpEnabled, r1, r2, r3);
+        general.getStyleClass().add("km-card");
+
+        Label t2 = new Label("Parti Üyeleri");
+        t2.getStyleClass().add("km-card-title");
+        Button addMember = new Button("Parti Slotu Seç & Ekle");
+        addMember.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        addMember.setOnAction(e -> {
+            String nick = memberNick.getText() == null ? "" : memberNick.getText().strip();
+            if (nick.isEmpty() || onPickPartySlot == null) return;
+            onPickPartySlot.accept(nick);
+            memberNick.clear();
+        });
+        HBox adder = new HBox(10, new Label("Nick"), memberNick, addMember);
+        adder.setAlignment(Pos.CENTER_LEFT);
+        Button pull = new Button("Tüm Partiyi Çek (PT Çek)");
+        pull.getStyleClass().add("km-pill");
+        pull.setOnAction(e -> ctx.pullParty());
+        VBox members = new VBox(10, t2, adder, memberList, pull);
+        members.getStyleClass().add("km-card");
+        return new VBox(12, general, members);
+    }
+
+    private void rebuildMemberList(List<PartyMember> members) {
+        memberList.getChildren().clear();
+        if (members.isEmpty()) {
+            Label none = new Label("Henüz parti üyesi eklenmedi");
+            none.getStyleClass().add("km-muted");
+            memberList.getChildren().add(none);
+        }
+        for (int i = 0; i < members.size(); i++) {
+            final int idx = i;
+            PartyMember m = members.get(i);
+            Label nick = new Label(m.nick());
+            nick.setMinWidth(120);
+            Label xy = new Label("(" + m.slotX() + ", " + m.slotY() + ")");
+            CheckBox on = new CheckBox("Aktif");
+            on.setSelected(m.enabled());
+            on.setOnAction(e -> {
+                if (refreshing) return;
+                Profile p = ctx.profile();
+                List<PartyMember> list = new ArrayList<>(p.tp().members());
+                if (idx >= list.size()) return;
+                PartyMember cur = list.get(idx);
+                list.set(idx, new PartyMember(cur.nick(), cur.slotX(), cur.slotY(), on.isSelected()));
+                push(withTp(p, tpWith(p.tp(), list)));
+            });
+            Button del = new Button("Sil");
+            del.getStyleClass().add("km-danger-text");
+            del.setOnAction(e -> ctx.removePartyMember(idx));
+            HBox row = new HBox(10, nick, xy, on, del);
+            row.setAlignment(Pos.CENTER_LEFT);
+            memberList.getChildren().add(row);
+        }
+    }
+
+    private static TpConfig tpWith(TpConfig t, List<PartyMember> members) {
+        return new TpConfig(t.enabled(), t.tpBarKey(), t.tpSlotKey(), t.returnToMainBar(), t.cooldownMs(),
+                t.triggerWords(), t.chatRegion(), members);
+    }
+
+    private static Profile withTp(Profile p, TpConfig tp) {
+        return new Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(), p.critGuardEnabled(),
+                p.critThreshold(), p.critAction(), p.farm(), tp);
+    }
+
+    private void commitTp() {
+        if (refreshing) return;
+        Profile p = ctx.profile();
+        TpConfig t = p.tp();
+        List<String> words = new ArrayList<>();
+        for (String w : tpWords.getText().split(",")) {
+            if (!w.isBlank()) words.add(w.trim());
+        }
+        push(withTp(p, new TpConfig(tpEnabled.isSelected(),
+                tpBar.getValue() != null ? tpBar.getValue() : t.tpBarKey(),
+                tpSlot.getValue() != null ? "DIGIT_" + tpSlot.getValue() : t.tpSlotKey(),
+                tpReturn.isSelected(), (long) parseD(tpCooldown.getText(), t.cooldownMs()),
+                words, t.chatRegion(), t.members())));
     }
 
     // ---- Farm ---------------------------------------------------------------------------------
@@ -463,7 +592,7 @@ public class MainWindow {
                         p.critGuardEnabled(), p.critThreshold(), p.critAction(),
                         new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
                                 f.requireTargetMatch(), f.targetRegion(), f.skills(), list,
-                                f.novaPoints(), f.novaSwCancel())));
+                                f.novaPoints(), f.novaSwCancel()), p.tp()));
             });
             Button del = new Button("Sil");
             del.getStyleClass().add("km-danger-text");
@@ -496,6 +625,17 @@ public class MainWindow {
             rebuildMobList(f.mobs());
             novaSwBox.setSelected(f.novaSwCancel());
             rebuildNovaChips(f.novaPoints());
+            TpConfig t = p.tp();
+            tpEnabled.setSelected(t.enabled());
+            tpBar.setValue(t.tpBarKey());
+            tpSlot.setValue(t.tpSlotKey().startsWith("DIGIT_") ? t.tpSlotKey().substring(6) : t.tpSlotKey());
+            tpCooldown.setText(Long.toString(t.cooldownMs()));
+            tpReturn.setSelected(t.returnToMainBar());
+            tpWords.setText(String.join(", ", t.triggerWords()));
+            ProfileConfig.Rect cr = t.chatRegion();
+            chatCoords.setText(cr == null ? "(seçilmedi)"
+                    : "(" + cr.x() + "," + cr.y() + " " + cr.width() + "×" + cr.height() + ")");
+            rebuildMemberList(t.members());
             updateDots();
         } finally {
             refreshing = false;
@@ -513,7 +653,7 @@ public class MainWindow {
                 f.novaPoints(), novaSwBox.isSelected());
         push(new Profile(mainBar.getValue() != null ? mainBar.getValue() : p.mainSkillBar(), p.hpBar(), p.mpBar(),
                 hpCard.read(p.hpPot()), mpCard.read(p.mpPot()), critBox.isSelected(), p.critThreshold(),
-                p.critAction(), nf));
+                p.critAction(), nf, p.tp()));
     }
 
     private void push(Profile updated) {
@@ -530,6 +670,7 @@ public class MainWindow {
         Profile p = ctx.profile();
         farmDot.setVisible(running && p.farm().enabled());
         potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
+        tpDot.setVisible(running && p.tp() != null && p.tp().enabled());
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -657,6 +798,14 @@ public class MainWindow {
 
     public void setOnPickNovaPoint(Runnable onPickNovaPoint) {
         this.onPickNovaPoint = onPickNovaPoint;
+    }
+
+    public void setOnPickChatRegion(Runnable onPickChatRegion) {
+        this.onPickChatRegion = onPickChatRegion;
+    }
+
+    public void setOnPickPartySlot(Consumer<String> onPickPartySlot) {
+        this.onPickPartySlot = onPickPartySlot;
     }
 
     public BorderPane getRoot() {

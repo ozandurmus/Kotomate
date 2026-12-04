@@ -41,6 +41,10 @@ public final class RegionOverlay {
             ProfileConfig.Rect r = profile.farm().targetRegion();
             boxes.add(new OverlayBox("HEDEF", r.x(), r.y(), r.width(), r.height(), "#22C55E"));
         }
+        if (profile.tp() != null && profile.tp().chatRegion() != null) {
+            ProfileConfig.Rect r = profile.tp().chatRegion();
+            boxes.add(new OverlayBox("CHAT", r.x(), r.y(), r.width(), r.height(), "#A855F7"));
+        }
         return List.copyOf(boxes);
     }
 

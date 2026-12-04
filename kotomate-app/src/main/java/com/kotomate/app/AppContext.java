@@ -22,9 +22,12 @@ import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.MageFarmComboModule;
+import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.vision.AnchorMatcher;
 import com.kotomate.vision.BarColorLearner;
+import com.kotomate.vision.ChatTextReader;
+import com.kotomate.vision.TesseractCliChatReader;
 import com.kotomate.vision.ScreenCaptureSource;
 import com.kotomate.vision.TemplateRef;
 import com.kotomate.vision.CapturedFrame;
@@ -48,6 +51,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -79,6 +83,10 @@ public class AppContext {
     private volatile PotionModule hpPotModule;
     private volatile PotionModule mpPotModule;
     private volatile MageFarmComboModule farmModule;
+    private volatile MageTpModule tpModule;
+    private final ChatTextReader chatReader = new TesseractCliChatReader();
+    private final AtomicBoolean chatBusy = new AtomicBoolean();
+    private volatile long lastChatOcrMs = Long.MIN_VALUE;
     private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
     private volatile boolean running;
 
@@ -277,7 +285,7 @@ public class AppContext {
         ProfileConfig.Profile p = profile;
         updateProfile(new ProfileConfig.Profile(p.mainSkillBar(),
                 "hp".equals(barName) ? spec : p.hpBar(), "mp".equals(barName) ? spec : p.mpBar(),
-                p.hpPot(), p.mpPot(), p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm()));
+                p.hpPot(), p.mpPot(), p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm(), p.tp()));
     }
 
     /** Canavar isim plakası seçimini kaydet, hedef bölgeyi (±40px) genişlet. */
@@ -348,7 +356,89 @@ public class AppContext {
 
     private static ProfileConfig.Profile withFarm(ProfileConfig.Profile p, FarmConfig farm) {
         return new ProfileConfig.Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
-                p.critGuardEnabled(), p.critThreshold(), p.critAction(), farm);
+                p.critGuardEnabled(), p.critThreshold(), p.critAction(), farm, p.tp());
+    }
+
+    // ---- Mage TP ------------------------------------------------------------------------------
+
+    public MageTpModule tpModule() {
+        return tpModule;
+    }
+
+    /** Parti üyelerini sırayla çek (PT Çek). */
+    public int pullParty() {
+        return tpModule.pullParty(actionQueue);
+    }
+
+    public synchronized void onChatRegionCalibrated(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        updateProfile(withTp(profile, new ProfileConfig.TpConfig(t.enabled(), t.tpBarKey(), t.tpSlotKey(),
+                t.returnToMainBar(), t.cooldownMs(), t.triggerWords(),
+                new Rect(sel.screenX(), sel.screenY(), sel.width(), sel.height()), t.members())));
+    }
+
+    public synchronized void onPartyMemberAdded(String nick, ProfileConfig.Point2D pt) {
+        if (nick == null || nick.isBlank() || pt == null) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
+        members.removeIf(m -> m.nick().equalsIgnoreCase(nick.strip()));
+        members.add(new ProfileConfig.PartyMember(nick.strip(), pt.x(), pt.y(), true));
+        updateProfile(withTp(profile, withMembers(t, members)));
+    }
+
+    public synchronized void removePartyMember(int index) {
+        ProfileConfig.TpConfig t = profile.tp();
+        if (index < 0 || index >= t.members().size()) return;
+        List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
+        members.remove(index);
+        updateProfile(withTp(profile, withMembers(t, members)));
+    }
+
+    private static ProfileConfig.TpConfig withMembers(ProfileConfig.TpConfig t,
+                                                      List<ProfileConfig.PartyMember> members) {
+        return new ProfileConfig.TpConfig(t.enabled(), t.tpBarKey(), t.tpSlotKey(), t.returnToMainBar(),
+                t.cooldownMs(), t.triggerWords(), t.chatRegion(), members);
+    }
+
+    private static ProfileConfig.Profile withTp(ProfileConfig.Profile p, ProfileConfig.TpConfig tp) {
+        return new ProfileConfig.Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
+                p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm(), tp);
+    }
+
+    /** ~500ms aralıkla chat bölgesini OCR'la (ayrı sanal iş parçacığında) ve TP tetikleyicisini değerlendir. */
+    private void onFrameForChat(CapturedFrame frame) {
+        ProfileConfig.TpConfig t = profile.tp();
+        if (t == null || !t.enabled() || t.chatRegion() == null) return;
+        long now = frame.timestampMs();
+        if (lastChatOcrMs != Long.MIN_VALUE && now - lastChatOcrMs < 500) return;
+        CapturedFrame crop = crop(frame, t.chatRegion());
+        if (crop == null || !chatBusy.compareAndSet(false, true)) return;
+        lastChatOcrMs = now;
+        Thread.ofVirtual().start(() -> {
+            try {
+                tpModule.evaluateChat(chatReader.readLines(crop), now, actionQueue);
+            } catch (RuntimeException e) {
+                Log.warn("AppContext", "chat OCR hata: " + e.getMessage());
+            } finally {
+                chatBusy.set(false);
+            }
+        });
+    }
+
+    static CapturedFrame crop(CapturedFrame f, Rect r) {
+        int x0 = Math.max(0, r.x());
+        int y0 = Math.max(0, r.y());
+        int x1 = Math.min(f.width(), r.x() + r.width());
+        int y1 = Math.min(f.height(), r.y() + r.height());
+        int w = x1 - x0;
+        int h = y1 - y0;
+        if (w <= 0 || h <= 0) return null;
+        byte[] out = new byte[w * h * 3];
+        for (int y = 0; y < h; y++) {
+            System.arraycopy(f.pixels(), f.pixelOffset(x0, y0 + y), out, y * w * 3, w * 3);
+        }
+        return new CapturedFrame(w, h, f.timestampMs(), out);
     }
 
     private void persist(ProfileConfig.Profile p) {
@@ -414,7 +504,9 @@ public class AppContext {
         if (includeFarm) {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
-            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule));
+            tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
+                    () -> key(profile.mainSkillBar(), KeyCode.F1));
+            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule, tpModule));
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
@@ -425,6 +517,7 @@ public class AppContext {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == farmModule) return profile.farm().enabled();
+        if (m == tpModule) return profile.tp().enabled();
         return true;
     }
 
@@ -476,7 +569,7 @@ public class AppContext {
                     captureSource, visionEngine, () -> barSpecs, this::activeMobRefs, this::targetRegion,
                     () -> profile, this::emergencyStop,
                     fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs(),
-                    this::isModuleEnabled);
+                    this::isModuleEnabled, this::onFrameForChat);
         }
         fsm.transition(new Event.RunRequested());
         mainWorker.start();
