@@ -9,6 +9,7 @@ import com.kotomate.vision.Debouncer;
 
 public final class PotionModule implements AutomationModule {
     private final InputProvider input;
+    private final String barName;
     private final double lowThreshold;
     private final KeyCode potionKey;
     private final Debouncer debouncer;
@@ -19,14 +20,25 @@ public final class PotionModule implements AutomationModule {
     }
 
     public PotionModule(InputProvider input, double lowThreshold, KeyCode potionKey, long debounceMs, int priority) {
+        this(input, "hp", lowThreshold, potionKey, debounceMs, priority);
+    }
+
+    public PotionModule(InputProvider input, String barName, double lowThreshold, KeyCode potionKey,
+                        long debounceMs, int priority) {
+        if (barName == null || barName.isBlank()) throw new IllegalArgumentException("barName must not be blank");
         if (input == null) throw new IllegalArgumentException("input must not be null");
         if (lowThreshold < 0.0 || lowThreshold > 1.0) throw new IllegalArgumentException("lowThreshold must be in [0,1]");
         if (potionKey == null) throw new IllegalArgumentException("potionKey must not be null");
         this.input = input;
+        this.barName = barName;
         this.lowThreshold = lowThreshold;
         this.potionKey = potionKey;
         this.debouncer = new Debouncer(debounceMs);
         this.priority = priority;
+    }
+
+    public String barName() {
+        return barName;
     }
 
     @Override
@@ -38,8 +50,9 @@ public final class PotionModule implements AutomationModule {
     public void evaluate(Snapshot snapshot, ActionQueue queue) {
         if (snapshot == null) throw new IllegalArgumentException("snapshot must not be null");
         if (queue == null) throw new IllegalArgumentException("queue must not be null");
-        if (snapshot.barFillRatio() >= lowThreshold) return;
+        double ratio = snapshot.bar(barName).orElse(1.0);
+        if (ratio >= lowThreshold) return;
         if (!debouncer.trigger("potion", snapshot.timestampMs())) return;
-        queue.offer(new Action("potion-" + potionKey, priority, () -> input.tap(potionKey)));
+        queue.offer(new Action("potion-" + barName + "-" + potionKey, priority, () -> input.tap(potionKey)));
     }
 }

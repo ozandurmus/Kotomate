@@ -2,6 +2,7 @@ package com.kotomate.app;
 
 import com.kotomate.core.action.Action;
 import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.config.BarSpec;
 import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.fsm.FSMState;
@@ -29,7 +30,7 @@ public final class MainWorker {
     private final CaptureSource captureSource;
     private final VisionEngine visionEngine;
     private final List<CapturedFrame> referenceFrames;
-    private final Region barRegion;
+    private final List<BarSpec> barSpecs;
     private final String farmTemplateName;
     private final FSM fsm;
     private final ActionQueue actionQueue;
@@ -41,8 +42,23 @@ public final class MainWorker {
     private volatile int frameIndex;
     private volatile Thread thread;
 
+    /** Legacy single-region constructor: measures one "hp" bar using the default red-ish HSV filter. */
     public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
                       List<CapturedFrame> referenceFrames, Region barRegion, String farmTemplateName,
+                      FSM fsm, ActionQueue actionQueue,
+                      SnapshotPublisher snapshotPublisher,
+                      List<AutomationModule> modules, int pollIntervalMs) {
+        this(captureSource, visionEngine, referenceFrames, legacySpecs(barRegion), farmTemplateName,
+                fsm, actionQueue, snapshotPublisher, modules, pollIntervalMs);
+    }
+
+    private static List<BarSpec> legacySpecs(Region r) {
+        return r == null ? List.of()
+                : List.of(new BarSpec("hp", r.x(), r.y(), r.width(), r.height(), 0.0, 360.0, 0.15, 0.0));
+    }
+
+    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
+                      List<CapturedFrame> referenceFrames, List<BarSpec> barSpecs, String farmTemplateName,
                       FSM fsm, ActionQueue actionQueue,
                       SnapshotPublisher snapshotPublisher,
                       List<AutomationModule> modules, int pollIntervalMs) {
@@ -55,7 +71,7 @@ public final class MainWorker {
         this.captureSource = captureSource;
         this.visionEngine = visionEngine;
         this.referenceFrames = referenceFrames != null ? referenceFrames : List.of();
-        this.barRegion = barRegion;
+        this.barSpecs = barSpecs != null ? List.copyOf(barSpecs) : List.of();
         this.farmTemplateName = farmTemplateName;
         this.fsm = fsm;
         this.actionQueue = actionQueue;
@@ -94,7 +110,7 @@ public final class MainWorker {
                 frameIndex++;
 
                 // 1. Görüntü analizi — tek geçiş
-                VisionResult vr = visionEngine.analyze(frame, barRegion, referenceFrames);
+                VisionResult vr = visionEngine.analyzeBars(frame, barSpecs, referenceFrames);
 
                 // 2. Farm template sonucu (MageFarmModule için)
                 String foundTemplate = farmTemplateName == null ? null
@@ -102,10 +118,12 @@ public final class MainWorker {
 
                 // 3. Snapshot oluştur — bar + template + anchor bilgisi ile
                 SnapshotBuilder builder = SnapshotBuilder.frame(frameIndex, frame.width(), frame.height())
-                        .barFillRatio(vr.bar("hp").orElse(1.0))
                         .templateHit(foundTemplate)
                         .state(fsm.current())
                         .queuedActions(actionQueue.size());
+                for (var bar : vr.bars().entrySet()) {
+                    builder = builder.bar(bar.getKey(), bar.getValue());
+                }
                 for (var a : vr.anchorHits()) {
                     builder = builder.addAnchorHit(a.name());
                 }

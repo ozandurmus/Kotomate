@@ -2,6 +2,7 @@ package com.kotomate.app;
 
 import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.AppConfig;
+import com.kotomate.core.config.BarSpec;
 import com.kotomate.core.config.ModuleConfig;
 import com.kotomate.core.config.ProductConfig;
 import com.kotomate.core.event.Event;
@@ -20,7 +21,6 @@ import com.kotomate.vision.CaptureSource;
 import com.kotomate.vision.RegionCaptureSource;
 import com.kotomate.vision.TemplateLoader;
 import com.kotomate.vision.VisionEngine;
-import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionEngine.TemplateDef;
 
 import java.io.IOException;
@@ -58,7 +58,7 @@ public class AppContext {
     private final VisionEngine visionEngine;
     private final List<CapturedFrame> referenceFrames;
     private final List<String> templateNames = new ArrayList<>();
-    private Region barRegion;
+    private final List<BarSpec> barSpecs = new ArrayList<>();
     private String farmTemplateName;
     private volatile boolean running;
 
@@ -177,9 +177,12 @@ public class AppContext {
         List<AutomationModule> mods = new ArrayList<>();
         try {
             ModuleConfig.ModulesConfig config = ModuleConfig.load();
-            if (!config.bars().isEmpty()) {
-                ModuleConfig.BarDef bar = config.bars().get(0);
-                this.barRegion = new Region(bar.x(), bar.y(), bar.width(), bar.height());
+            for (ModuleConfig.BarDef bar : config.bars()) {
+                try {
+                    barSpecs.add(toBarSpec(bar));
+                } catch (IllegalArgumentException e) {
+                    Log.error("AppContext", "bar atlandı (" + bar.name() + "): " + e.getMessage());
+                }
             }
             for (ModuleConfig.ModuleDef def : config.modules()) {
                 try {
@@ -193,6 +196,10 @@ public class AppContext {
             Log.error("AppContext", "modules.conf okunamadı: " + e.getMessage());
         }
 
+        if (barSpecs.isEmpty()) {
+            barSpecs.add(new BarSpec("hp", 10, 15, 100, 8, 0.0, 360.0, 0.35, 0.25));
+        }
+
         // modules.conf boşsa varsayılan modülleri yükle
         if (mods.isEmpty()) {
             Log.info("AppContext", "modules.conf boş — varsayılan modüller yükleniyor");
@@ -203,6 +210,22 @@ public class AppContext {
         return mods;
     }
 
+    /** BarDef -> BarSpec: hue=min..max (default 0..360), sat (default 0.35), val (default 0.25). */
+    static BarSpec toBarSpec(ModuleConfig.BarDef bar) {
+        Map<String, String> p = bar.params();
+        double hueMin = 0.0, hueMax = 360.0;
+        String hue = p.get("hue");
+        if (hue != null) {
+            String[] range = hue.split("\\.\\.");
+            if (range.length != 2) throw new IllegalArgumentException("hue must be min..max: " + hue);
+            hueMin = Double.parseDouble(range[0].trim());
+            hueMax = Double.parseDouble(range[1].trim());
+        }
+        double sat = Double.parseDouble(p.getOrDefault("sat", "0.35"));
+        double val = Double.parseDouble(p.getOrDefault("val", "0.25"));
+        return new BarSpec(bar.name(), bar.x(), bar.y(), bar.width(), bar.height(), hueMin, hueMax, sat, val);
+    }
+
     /** Tek bir module tanımından AutomationModule oluştur; bilinmeyen tip için null. */
     private AutomationModule buildModule(InputProvider inputProvider, ModuleConfig.ModuleDef def) {
         Map<String, String> p = def.params();
@@ -211,7 +234,8 @@ public class AppContext {
                 double threshold = Double.parseDouble(p.getOrDefault("threshold", "0.3"));
                 KeyCode key = KeyCode.valueOf(p.getOrDefault("key", "Q").toUpperCase());
                 long debounce = Long.parseLong(p.getOrDefault("debounce", "2000"));
-                return new PotionModule(inputProvider, threshold, key, debounce, def.priority());
+                String barName = p.getOrDefault("bar", "hp");
+                return new PotionModule(inputProvider, barName, threshold, key, debounce, def.priority());
             }
             case "farm":
             case "magefarm": {
@@ -271,9 +295,8 @@ public class AppContext {
     /** MainWorker başlat — MainWorker gerçek yakalama-analiz-döngüsünü yürütür. */
     public MainWorker start() {
         if (mainWorker == null) {
-            Region region = barRegion != null ? barRegion : new Region(10, 15, 100, 8);
             mainWorker = new MainWorker(
-                    captureSource, visionEngine, referenceFrames, region,
+                    captureSource, visionEngine, referenceFrames, List.copyOf(barSpecs),
                     referenceFrames.isEmpty() ? null : farmTemplateName,
                     fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs());
         }
