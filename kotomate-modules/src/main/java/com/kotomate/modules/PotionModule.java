@@ -12,6 +12,9 @@ public final class PotionModule implements AutomationModule {
     private final String barName;
     private final double lowThreshold;
     private final KeyCode potionKey;
+    private final KeyCode barKey;
+    private final KeyCode mainBarKey;
+    private final boolean returnToMainBar;
     private final Debouncer debouncer;
     private final int priority;
 
@@ -25,6 +28,12 @@ public final class PotionModule implements AutomationModule {
 
     public PotionModule(InputProvider input, String barName, double lowThreshold, KeyCode potionKey,
                         long debounceMs, int priority) {
+        this(input, barName, lowThreshold, null, potionKey, null, false, debounceMs, priority);
+    }
+
+    public PotionModule(InputProvider input, String barName, double lowThreshold,
+                        KeyCode barKey, KeyCode potionKey, KeyCode mainBarKey,
+                        boolean returnToMainBar, long debounceMs, int priority) {
         if (barName == null || barName.isBlank()) throw new IllegalArgumentException("barName must not be blank");
         if (input == null) throw new IllegalArgumentException("input must not be null");
         if (lowThreshold < 0.0 || lowThreshold > 1.0) throw new IllegalArgumentException("lowThreshold must be in [0,1]");
@@ -33,6 +42,9 @@ public final class PotionModule implements AutomationModule {
         this.barName = barName;
         this.lowThreshold = lowThreshold;
         this.potionKey = potionKey;
+        this.barKey = barKey;
+        this.mainBarKey = mainBarKey;
+        this.returnToMainBar = returnToMainBar;
         this.debouncer = new Debouncer(debounceMs);
         this.priority = priority;
     }
@@ -53,6 +65,11 @@ public final class PotionModule implements AutomationModule {
         double ratio = snapshot.bar(barName).orElse(1.0);
         if (ratio >= lowThreshold) return;
         if (!debouncer.trigger("potion", snapshot.timestampMs())) return;
-        queue.offer(new Action("potion-" + barName + "-" + potionKey, priority, () -> input.tap(potionKey)));
+        queue.offer(new Action("potion-" + barName + "-" + potionKey, priority, () -> {
+            boolean switchBar = barKey != null && mainBarKey != null && !barKey.equals(mainBarKey);
+            if (switchBar) input.tap(barKey);
+            input.tap(potionKey);
+            if (switchBar && returnToMainBar) input.tap(mainBarKey);
+        }));
     }
 }
