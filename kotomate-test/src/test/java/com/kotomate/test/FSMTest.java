@@ -132,4 +132,26 @@ class FSMTest {
             assertEquals(FSMState.IDLE, fsm.current());
         }
     }
+
+    @Nested
+    @DisplayName("PausedInvariant")
+    class PausedInvariant {
+        @Test
+        @DisplayName("ActionQueued in PAUSED stays PAUSED")
+        void testActionQueuedWhilePaused() {
+            fsm.transition(new Event.RunRequested());
+            fsm.transition(new Event.PauseRequested());
+            assertEquals(FSMState.PAUSED, fsm.transition(new Event.ActionQueued("a")));
+            assertEquals(FSMState.PAUSED, fsm.current());
+        }
+
+        @Test
+        @DisplayName("ResumeRequested after ActionQueued in PAUSED -> MONITORING")
+        void testResumeAfterActionQueuedWhilePaused() {
+            fsm.transition(new Event.RunRequested());
+            fsm.transition(new Event.PauseRequested());
+            fsm.transition(new Event.ActionQueued("a"));
+            assertEquals(FSMState.MONITORING, fsm.transition(new Event.ResumeRequested()));
+        }
+    }
 }
