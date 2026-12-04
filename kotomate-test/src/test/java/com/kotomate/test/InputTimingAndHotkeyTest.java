@@ -1,7 +1,13 @@
 package com.kotomate.test;
 
 import com.kotomate.core.action.Action;
+import com.kotomate.app.ActionWorker;
+import com.kotomate.app.AppContext;
 import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.event.Event;
+import com.kotomate.core.fsm.FSM;
+import com.kotomate.core.fsm.FSMState;
+import com.kotomate.input.HotkeyListener;
 import com.kotomate.input.HumanizedInputProvider;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
@@ -13,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.random.RandomGenerator;
 
@@ -126,5 +133,72 @@ class InputTimingAndHotkeyTest {
         assertTrue(done.await(2, TimeUnit.SECONDS));
         assertEquals("c", polled.get().id());
         t.join(1000);
+    }
+
+    @Test
+    void actionWorkerDoesNotExecuteWhilePausedOrIdle() throws Exception {
+        FSM fsm = new FSM();
+        ActionQueue q = new ActionQueue(10);
+        AtomicInteger runs = new AtomicInteger();
+        ActionWorker worker = new ActionWorker(fsm, q);
+        worker.start();
+        try {
+            // IDLE (initial state): action must not run
+            assertEquals(FSMState.IDLE, fsm.current());
+            q.offer(new Action("idle", 1, runs::incrementAndGet));
+            awaitDrained(q);
+            assertEquals(0, runs.get());
+            assertEquals(FSMState.IDLE, fsm.current());
+
+            // PAUSED: action must not run
+            fsm.transition(new Event.RunRequested());
+            fsm.transition(new Event.PauseRequested());
+            assertEquals(FSMState.PAUSED, fsm.current());
+            q.offer(new Action("paused", 1, runs::incrementAndGet));
+            awaitDrained(q);
+            assertEquals(0, runs.get());
+            assertEquals(FSMState.PAUSED, fsm.current());
+
+            // Positive control: MONITORING executes
+            CountDownLatch ran = new CountDownLatch(1);
+            fsm.transition(new Event.ResumeRequested());
+            q.offer(new Action("monitoring", 1, () -> {
+                runs.incrementAndGet();
+                ran.countDown();
+            }));
+            assertTrue(ran.await(2, TimeUnit.SECONDS));
+            assertEquals(1, runs.get());
+        } finally {
+            worker.stop();
+        }
+    }
+
+    /** Waits until the worker has polled every queued action, then lets it finish the gating check. */
+    private static void awaitDrained(ActionQueue q) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (!q.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10);
+        assertTrue(q.isEmpty(), "worker did not poll the queued action");
+        Thread.sleep(100);
+    }
+
+    @Test
+    void emergencyStopPausesClearsQueueAndReleasesAll() {
+        Recorder rec = new Recorder();
+        HotkeyListener noop = new HotkeyListener() {
+            @Override public void register(KeyCode key, Runnable callback) { }
+            @Override public void close() { }
+        };
+        AppContext ctx = new AppContext(rec, noop);
+        ctx.fsm().transition(new Event.RunRequested());
+        assertEquals(FSMState.MONITORING, ctx.fsm().current());
+        ctx.actionQueue().offer(new Action("a", 1, () -> { }));
+        ctx.actionQueue().offer(new Action("b", 2, () -> { }));
+        assertFalse(ctx.actionQueue().isEmpty());
+
+        ctx.emergencyStop();
+
+        assertEquals(FSMState.PAUSED, ctx.fsm().current());
+        assertTrue(ctx.actionQueue().isEmpty());
+        assertEquals(List.of("releaseAll"), rec.events);
     }
 }
