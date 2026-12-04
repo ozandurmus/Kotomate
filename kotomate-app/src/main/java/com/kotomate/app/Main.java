@@ -50,6 +50,9 @@ public class Main extends Application {
         window.setOnPickMob(() -> calibDialog.showForMob(
                 sel -> Thread.ofVirtual().start(() -> context.onMobCalibrated(sel))));
 
+        window.setOnPickNovaPoint(() -> calibDialog.showForPoint("Nova Düşme Noktası Seç",
+                pt -> Thread.ofVirtual().start(() -> context.onNovaPointPicked(pt))));
+
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
         Scene scene = new Scene(window.getRoot(), 920, 640);
         var css = Main.class.getResource("/kotomate-material.css");

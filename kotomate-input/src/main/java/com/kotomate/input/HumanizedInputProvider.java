@@ -50,4 +50,32 @@ public final class HumanizedInputProvider implements InputProvider {
             delegate.releaseKey(key);
         }
     }
+
+    @Override
+    public void moveMouse(int x, int y) {
+        delegate.moveMouse(x, y);
+    }
+
+    @Override
+    public void pressLeftMouse() {
+        delegate.pressLeftMouse();
+    }
+
+    @Override
+    public void releaseLeftMouse() {
+        delegate.releaseLeftMouse();
+    }
+
+    @Override
+    public void leftClick(int x, int y) {
+        delegate.moveMouse(x, y);
+        delegate.pressLeftMouse();
+        try {
+            sleeper.sleep(timing.sampleHoldMs(rng));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            delegate.releaseLeftMouse();
+        }
+    }
 }

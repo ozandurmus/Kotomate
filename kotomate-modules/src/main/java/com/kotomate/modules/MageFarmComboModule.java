@@ -5,6 +5,7 @@ import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
 import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.Point2D;
 import com.kotomate.core.config.ProfileConfig.SkillSlot;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
@@ -23,6 +24,7 @@ public final class MageFarmComboModule implements AutomationModule {
     private final int priority;
     private Long lastZMs;
     private Long lastSkillAtMs;
+    private int novaIndex = 0;
     private final Map<String, Long> skillLastAt = new HashMap<>();
 
     public MageFarmComboModule(InputProvider input, Supplier<ProfileConfig.FarmConfig> farmConfigSupplier,
@@ -80,6 +82,15 @@ public final class MageFarmComboModule implements AutomationModule {
             queue.offer(new Action("farm-skill-" + skill.name(), priority, () -> {
                 if (mainBar != null && !skillBar.equals(mainBar)) input.tap(skillBar);
                 input.tap(slotKey);
+                if (skill.areaSkill() && !cfg.novaPoints().isEmpty()) {
+                    Point2D pt = cfg.novaPoints().get(novaIndex % cfg.novaPoints().size());
+                    novaIndex++;
+                    input.leftClick(pt.x(), pt.y());
+                    if (cfg.novaSwCancel()) {
+                        input.tap(KeyCode.S);
+                        input.tap(KeyCode.W);
+                    }
+                }
             }));
             break;
         }

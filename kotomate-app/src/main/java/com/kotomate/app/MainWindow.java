@@ -25,6 +25,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -89,6 +90,8 @@ public class MainWindow {
     private final CheckBox requireMatch = new CheckBox("Sadece Seçili Canavarlara Saldır");
     private final VBox mobList = new VBox(8);
     private final VBox skillRows = new VBox(6);
+    private final CheckBox novaSwBox = new CheckBox("Nova Sonrası S+W İptal");
+    private final FlowPane novaChips = new FlowPane(8, 6);
     private final List<SkillSlot> skillModel = new ArrayList<>();
 
     private boolean refreshing;
@@ -103,6 +106,7 @@ public class MainWindow {
     private Consumer<Boolean> onToggleRegions;
     private Consumer<String> onPickBar;
     private Runnable onPickMob;
+    private Runnable onPickNovaPoint;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
@@ -308,6 +312,7 @@ public class MainWindow {
         farmEnabled.setOnAction(e -> commit());
         zEnabled.setOnAction(e -> commit());
         requireMatch.setOnAction(e -> commit());
+        novaSwBox.setOnAction(e -> commit());
         numberCommit(zSpeed, v -> commit());
         numberCommit(skillSpeed, v -> commit());
         zSpeed.setPrefColumnCount(6);
@@ -342,7 +347,12 @@ public class MainWindow {
             rebuildSkillRows();
             commit();
         });
-        VBox combo = new VBox(10, t3, skillRows, addSkill);
+        Button addNova = new Button("+ Nova Noktası Seç (Ekrandan)");
+        addNova.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        addNova.setOnAction(e -> {
+            if (onPickNovaPoint != null) onPickNovaPoint.run();
+        });
+        VBox combo = new VBox(10, t3, skillRows, addSkill, novaSwBox, addNova, novaChips);
         combo.getStyleClass().add("km-card");
         return new VBox(12, general, mobs, combo);
     }
@@ -376,6 +386,8 @@ public class MainWindow {
             cd.setPrefColumnCount(6);
             CheckBox on = new CheckBox("Aktif");
             on.setSelected(s.enabled());
+            CheckBox area = new CheckBox("Alan");
+            area.setSelected(s.areaSkill());
             Button del = new Button("Sil");
             del.getStyleClass().add("km-danger-text");
             Runnable update = () -> {
@@ -384,7 +396,8 @@ public class MainWindow {
                 skillModel.set(idx, new SkillSlot(name.getText().isBlank() ? cur.name() : name.getText().trim(),
                         bar.getValue() != null ? bar.getValue() : cur.barKey(),
                         slot.getValue() != null ? "DIGIT_" + slot.getValue() : cur.slotKey(),
-                        (long) parseD(cd.getText(), cur.cooldownMs()), on.isSelected()));
+                        (long) parseD(cd.getText(), cur.cooldownMs()), on.isSelected(),
+                        area.isSelected()));
                 commit();
             };
             name.setOnAction(e -> update.run());
@@ -395,14 +408,30 @@ public class MainWindow {
             slot.setOnAction(e -> update.run());
             numberCommit(cd, v -> update.run());
             on.setOnAction(e -> update.run());
+            area.setOnAction(e -> update.run());
             del.setOnAction(e -> {
                 skillModel.remove(idx);
                 rebuildSkillRows();
                 commit();
             });
-            HBox row = new HBox(8, up, down, name, bar, slot, new Label("CD ms"), cd, on, del);
+            HBox row = new HBox(8, up, down, name, bar, slot, new Label("CD ms"), cd, on, area, del);
             row.setAlignment(Pos.CENTER_LEFT);
             skillRows.getChildren().add(row);
+        }
+    }
+
+    private void rebuildNovaChips(List<ProfileConfig.Point2D> points) {
+        novaChips.getChildren().clear();
+        for (int i = 0; i < points.size(); i++) {
+            final int idx = i;
+            ProfileConfig.Point2D pt = points.get(i);
+            Label lbl = new Label("(" + pt.x() + ", " + pt.y() + ")");
+            Button del = new Button("×");
+            del.getStyleClass().add("km-danger-text");
+            del.setOnAction(e -> ctx.removeNovaPoint(idx));
+            HBox chip = new HBox(4, lbl, del);
+            chip.setAlignment(Pos.CENTER_LEFT);
+            novaChips.getChildren().add(chip);
         }
     }
 
@@ -433,7 +462,8 @@ public class MainWindow {
                 push(new Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
                         p.critGuardEnabled(), p.critThreshold(), p.critAction(),
                         new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                                f.requireTargetMatch(), f.targetRegion(), f.skills(), list)));
+                                f.requireTargetMatch(), f.targetRegion(), f.skills(), list,
+                                f.novaPoints(), f.novaSwCancel())));
             });
             Button del = new Button("Sil");
             del.getStyleClass().add("km-danger-text");
@@ -464,6 +494,8 @@ public class MainWindow {
             skillModel.addAll(f.skills());
             rebuildSkillRows();
             rebuildMobList(f.mobs());
+            novaSwBox.setSelected(f.novaSwCancel());
+            rebuildNovaChips(f.novaPoints());
             updateDots();
         } finally {
             refreshing = false;
@@ -477,7 +509,8 @@ public class MainWindow {
         FarmConfig f = p.farm();
         FarmConfig nf = new FarmConfig(farmEnabled.isSelected(), zEnabled.isSelected(),
                 (long) parseD(zSpeed.getText(), f.zSpeedMs()), (long) parseD(skillSpeed.getText(), f.skillSpeedMs()),
-                requireMatch.isSelected(), f.targetRegion(), new ArrayList<>(skillModel), f.mobs());
+                requireMatch.isSelected(), f.targetRegion(), new ArrayList<>(skillModel), f.mobs(),
+                f.novaPoints(), novaSwBox.isSelected());
         push(new Profile(mainBar.getValue() != null ? mainBar.getValue() : p.mainSkillBar(), p.hpBar(), p.mpBar(),
                 hpCard.read(p.hpPot()), mpCard.read(p.mpPot()), critBox.isSelected(), p.critThreshold(),
                 p.critAction(), nf));
@@ -620,6 +653,10 @@ public class MainWindow {
 
     public void setOnPickMob(Runnable onPickMob) {
         this.onPickMob = onPickMob;
+    }
+
+    public void setOnPickNovaPoint(Runnable onPickNovaPoint) {
+        this.onPickNovaPoint = onPickNovaPoint;
     }
 
     public BorderPane getRoot() {
