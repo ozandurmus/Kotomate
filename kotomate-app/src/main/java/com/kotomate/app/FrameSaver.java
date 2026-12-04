@@ -10,15 +10,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * FrameSaver: CapturedFrame'ı PNG dosyasına kaydeder.
- * resources/templates/ dizinine kaydeder — hem IDE hem build sonrası çalışır.
+ * Templates dizini: -Dkotomate.templates.dir veya ~/.kotomate/templates.
  */
 public final class FrameSaver {
-
-    private static final String TEMPLATES_DIR = "src/main/resources/templates";
-    private static final String BUILD_TEMPLATES_DIR = "target/classes/templates";
 
     private FrameSaver() {
     }
@@ -28,11 +27,11 @@ public final class FrameSaver {
      * @param frame Yakalanan referans frame
      * @param name Dosya adı (.png otomatik eklenir)
      */
-    public static void save(CapturedFrame frame, String name) throws IOException {
+    public static Path save(CapturedFrame frame, String name) throws IOException {
         if (frame == null) throw new IllegalArgumentException("frame null olamaz");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("name boş olamaz");
 
-        String filename = name.toLowerCase().replaceAll("[^a-z0-9_]", "_") + ".png";
+        String filename = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_") + ".png";
         Path path = findTemplatesDir().resolve(filename);
 
         // CapturedFrame (RGB byte[]) → BufferedImage
@@ -42,27 +41,17 @@ public final class FrameSaver {
         ImageIO.write(img, "png", path.toFile());
 
         Log.info("FrameSaver", "Template kaydedildi: " + path);
+        return path;
     }
 
-    /** Save + references'e ekle. */
-    public static void saveAndReference(CapturedFrame frame, String name) throws IOException {
-        save(frame, name);
-    }
-
-    /** Templates dizinini bul — hem IDE hem build sonrası. */
+    /** Templates dizinini bul ve gerekirse olustur. */
     static Path findTemplatesDir() throws IOException {
-        Path buildDir = Paths.get(BUILD_TEMPLATES_DIR);
-        if (Files.exists(buildDir)) {
-            return buildDir;
-        }
-        Path ideDir = Paths.get(TEMPLATES_DIR);
-        if (Files.exists(ideDir)) {
-            return ideDir;
-        }
-        // Dizini oluştur
-        Path defaultDir = Paths.get(TEMPLATES_DIR);
-        Files.createDirectories(defaultDir);
-        return defaultDir;
+        String override = System.getProperty("kotomate.templates.dir");
+        Path dir = (override != null && !override.isBlank())
+                ? Path.of(override)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "templates");
+        Files.createDirectories(dir);
+        return dir;
     }
 
     /** CapturedFrame (RGB byte[]) → BufferedImage (RGB). */
@@ -114,11 +103,13 @@ public final class FrameSaver {
         Path dir = findTemplatesDir();
         if (!Files.exists(dir)) return java.util.List.of();
 
-        return Files.list(dir)
-                .filter(p -> p.toString().toLowerCase().endsWith(".png"))
-                .map(p -> { try { return load(p.toFile()); } catch (IOException e) { return null; } })
-                .filter(java.util.Objects::nonNull)
-                .collect(java.util.stream.Collectors.toList());
+        try (Stream<Path> files = Files.list(dir)) {
+            return files
+                    .filter(p -> p.toString().toLowerCase(Locale.ROOT).endsWith(".png"))
+                    .map(p -> { try { return load(p.toFile()); } catch (IOException e) { return null; } })
+                    .filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toList());
+        }
     }
 
     /** Mevcut template isimlerini listele. */
@@ -126,10 +117,12 @@ public final class FrameSaver {
         Path dir = findTemplatesDir();
         if (!Files.exists(dir)) return java.util.List.of();
 
-        return Files.list(dir)
-                .filter(p -> p.toString().toLowerCase().endsWith(".png"))
-                .map(p -> p.getFileName().toString().replace(".png", ""))
-                .sorted()
-                .collect(java.util.stream.Collectors.toList());
+        try (Stream<Path> files = Files.list(dir)) {
+            return files
+                    .filter(p -> p.toString().toLowerCase(Locale.ROOT).endsWith(".png"))
+                    .map(p -> p.getFileName().toString().replace(".png", ""))
+                    .sorted()
+                    .collect(java.util.stream.Collectors.toList());
+        }
     }
 }
