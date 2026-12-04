@@ -37,6 +37,10 @@ public class Main extends Application {
             Log.info(Main.class, "Kotomate durdu");
         });
 
+        window.setOnPause(context::emergencyStop);
+        window.setOnResume(context::resume);
+        window.setOnModuleToggle(context::setModuleEnabled);
+
         // Kalibrasyon callback
         window.setOnCalibrate(() -> {
             if (calibDialog == null) {

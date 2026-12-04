@@ -19,6 +19,7 @@ import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionResult;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * MainWorker: sanal iş parçacığında çalışan ana döngü.
@@ -37,6 +38,7 @@ public final class MainWorker {
     private final SnapshotPublisher snapshotPublisher;
     private final List<AutomationModule> modules;
     private final int pollIntervalMs;
+    private final Predicate<AutomationModule> isModuleEnabled;
 
     private volatile boolean running;
     private volatile int frameIndex;
@@ -62,6 +64,16 @@ public final class MainWorker {
                       FSM fsm, ActionQueue actionQueue,
                       SnapshotPublisher snapshotPublisher,
                       List<AutomationModule> modules, int pollIntervalMs) {
+        this(captureSource, visionEngine, referenceFrames, barSpecs, farmTemplateName,
+                fsm, actionQueue, snapshotPublisher, modules, pollIntervalMs, m -> true);
+    }
+
+    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
+                      List<CapturedFrame> referenceFrames, List<BarSpec> barSpecs, String farmTemplateName,
+                      FSM fsm, ActionQueue actionQueue,
+                      SnapshotPublisher snapshotPublisher,
+                      List<AutomationModule> modules, int pollIntervalMs,
+                      Predicate<AutomationModule> isModuleEnabled) {
         if (captureSource == null) throw new IllegalArgumentException("captureSource null olamaz");
         if (visionEngine == null) throw new IllegalArgumentException("visionEngine null olamaz");
         if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
@@ -78,6 +90,7 @@ public final class MainWorker {
         this.snapshotPublisher = snapshotPublisher;
         this.modules = modules != null ? modules : List.of();
         this.pollIntervalMs = pollIntervalMs;
+        this.isModuleEnabled = isModuleEnabled != null ? isModuleEnabled : m -> true;
     }
 
     /** Döngüyü başlatır — sanal iş parçacığında çalışır. */
@@ -133,6 +146,7 @@ public final class MainWorker {
                 FSMState current = fsm.current();
                 if (current == FSMState.MONITORING || current == FSMState.ACTING) {
                     for (AutomationModule mod : modules) {
+                        if (!isModuleEnabled.test(mod)) continue;
                         try {
                             mod.evaluate(snapshot, actionQueue);
                         } catch (RuntimeException e) {

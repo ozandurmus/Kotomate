@@ -38,7 +38,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -63,6 +65,7 @@ public class AppContext {
     private final List<CapturedFrame> referenceFrames;
     private final List<String> templateNames = new ArrayList<>();
     private final List<BarSpec> barSpecs = new ArrayList<>();
+    private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
     private String farmTemplateName;
     private volatile boolean running;
 
@@ -311,7 +314,8 @@ public class AppContext {
             mainWorker = new MainWorker(
                     captureSource, visionEngine, referenceFrames, List.copyOf(barSpecs),
                     referenceFrames.isEmpty() ? null : farmTemplateName,
-                    fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs());
+                    fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs(),
+                    this::isModuleEnabled);
         }
         fsm.transition(new Event.RunRequested());
         mainWorker.start();
@@ -347,6 +351,17 @@ public class AppContext {
     public void shutdown() {
         stop();
         hotkeyListener.close();
+    }
+
+    /** Modülü canlı olarak etkinleştir / devre dışı bırak. */
+    public void setModuleEnabled(AutomationModule module, boolean enabled) {
+        if (module == null) return;
+        if (enabled) disabledModules.remove(module);
+        else disabledModules.add(module);
+    }
+
+    public boolean isModuleEnabled(AutomationModule module) {
+        return !disabledModules.contains(module);
     }
 
     public boolean isRunning() {
