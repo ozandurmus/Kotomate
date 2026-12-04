@@ -23,9 +23,7 @@ public class Main extends Application {
         Log.info(Main.class, context.productConfig().name() + " " + context.productConfig().version());
         Log.info(Main.class, "Starting: " + context.productConfig().tagline());
 
-        window = new MainWindow(
-                context.modules(),
-                context.snapshotPublisher());
+        window = new MainWindow(context, context.snapshotPublisher());
 
         window.setOnStart(() -> {
             mainWorker = context.start();
@@ -39,24 +37,17 @@ public class Main extends Application {
 
         window.setOnPause(context::emergencyStop);
         window.setOnResume(context::resume);
-        window.setOnModuleToggle(context::setModuleEnabled);
 
-        // Kalibrasyon callback
-        window.setOnCalibrate(() -> {
-            if (calibDialog == null) {
-                calibDialog = new CalibrationDialog(
-                        window.getRoot(),
-                        context.captureSource(),
-                        context.referenceFrames(),
-                        window::onCalibrated);
-            }
-            calibDialog.show();
-        });
-
-        context.snapshotPublisher().subscribe(window::updateStatus);
+        calibDialog = new CalibrationDialog(context.captureSource());
+        window.setOnPickBar(bar -> calibDialog.showForBar(bar,
+                sel -> Thread.ofVirtual().start(() -> context.onBarCalibrated(bar, sel))));
+        window.setOnPickMob(() -> calibDialog.showForMob(
+                sel -> Thread.ofVirtual().start(() -> context.onMobCalibrated(sel))));
 
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
-        Scene scene = new Scene(window.getRoot(), 700, 500);
+        Scene scene = new Scene(window.getRoot(), 920, 640);
+        var css = Main.class.getResource("/kotomate-material.css");
+        if (css != null) scene.getStylesheets().add(css.toExternalForm());
         stage.setScene(scene);
         stage.show();
     }

@@ -1,119 +1,567 @@
 package com.kotomate.app;
 
+import com.kotomate.core.config.BarSpec;
+import com.kotomate.core.config.ProfileConfig;
+import com.kotomate.core.config.ProfileConfig.FarmConfig;
+import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.PotConfig;
+import com.kotomate.core.config.ProfileConfig.Profile;
+import com.kotomate.core.config.ProfileConfig.SkillSlot;
 import com.kotomate.core.fsm.FSMState;
-import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.core.snapshot.SnapshotPublisher;
-import com.kotomate.modules.AutomationModule;
 import javafx.application.Platform;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
-import java.util.stream.Collectors;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
+/**
+ * Material Light ana pencere: üst bar, daralan yan menü, Autopot / Farm görünümleri ve Mini HUD.
+ * Tüm UI güncellemeleri FX thread'inde (Platform.runLater) yapılır.
+ */
 public class MainWindow {
-    private final StackPane root;
+    private static final List<String> BAR_KEYS = List.of("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8");
+    private static final List<String> SLOTS = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "0");
+
+    private final AppContext ctx;
+    private final BorderPane root = new BorderPane();
     private final AtomicReference<Snapshot> pendingSnapshot = new AtomicReference<>();
-    private final Label statusLabel;
-    private final Button startButton;
-    private final Button stopButton;
-    private final Button calibrateButton;
-    private final Button pauseButton;
-    private final Button resumeButton;
-    private final VBox calibratedBox = new VBox(2);
+
+    // top bar
+    private final ProgressBar hpBar = new ProgressBar(0);
+    private final ProgressBar mpBar = new ProgressBar(0);
+    private final Label hpLabel = new Label("--%");
+    private final Label mpLabel = new Label("--%");
+    private final Button startButton = new Button("▶ BAŞLAT");
+    private final Button pauseButton = new Button("Duraklat (F12)");
+    private final Label statusLabel = new Label("Durum: Bekleniyor");
+
+    // sidebar
+    private final VBox sidebar = new VBox();
+    private final Label farmDot = dot();
+    private final Label potDot = dot();
+    private final List<Button> navButtons = new ArrayList<>();
+    private final StackPane content = new StackPane();
+    private final List<Node> views = new ArrayList<>();
+
+    // mini HUD
+    private Stage hudStage;
+    private final Label hudLabel = new Label("--");
+    private double dragX, dragY;
+
+    // autopot controls
+    private PotCard hpCard;
+    private PotCard mpCard;
+    private final CheckBox critBox = new CheckBox();
+
+    // farm controls
+    private final CheckBox farmEnabled = new CheckBox("Farm Aktif");
+    private final CheckBox zEnabled = new CheckBox("Z Aktif");
+    private final TextField zSpeed = new TextField();
+    private final TextField skillSpeed = new TextField();
+    private final ComboBox<String> mainBar = new ComboBox<>();
+    private final CheckBox requireMatch = new CheckBox("Sadece Seçili Canavarlara Saldır");
+    private final VBox mobList = new VBox(8);
+    private final VBox skillRows = new VBox(6);
+    private final List<SkillSlot> skillModel = new ArrayList<>();
+
+    private boolean refreshing;
+    private boolean committing;
+    private boolean running;
+    private boolean paused;
+
     private Runnable onStart;
     private Runnable onStop;
-    private Runnable onCalibrate;
     private Runnable onPause;
     private Runnable onResume;
-    private BiConsumer<AutomationModule, Boolean> onModuleToggle;
+    private Consumer<String> onPickBar;
+    private Runnable onPickMob;
 
-    public MainWindow(List<AutomationModule> modules, SnapshotPublisher publisher) {
-        Text title = new Text("Kotomate");
-        title.setFont(Font.font(null, FontWeight.BOLD, 18));
+    public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
+        this.ctx = ctx;
+        root.getStyleClass().add("km-root");
+        root.setTop(buildTopBar());
+        root.setLeft(buildSidebar());
+        buildViews();
+        root.setCenter(content);
+        BorderPane.setMargin(content, new Insets(14));
+        Label footer = new Label();
+        footer.textProperty().bind(statusLabel.textProperty());
+        footer.getStyleClass().add("km-muted");
+        BorderPane.setMargin(footer, new Insets(0, 14, 8, 14));
+        root.setBottom(footer);
+        refreshFromProfile(ctx.profile());
+        ctx.addProfileListener(p -> {
+            if (!committing) Platform.runLater(() -> refreshFromProfile(p));
+        });
+        select(0);
+        if (publisher != null) publisher.subscribe(this::updateStatus);
+    }
 
-        statusLabel = new Label("Durum: Bekleniyor");
-        statusLabel.setStyle("-fx-font-size: 12;");
+    // ---- build --------------------------------------------------------------------------------
 
-        startButton = new Button("Başlat");
+    private HBox buildTopBar() {
+        Button toggle = new Button("☰");
+        toggle.getStyleClass().add("km-pill-tonal");
+        toggle.getStyleClass().add("km-pill");
+        toggle.setOnAction(e -> {
+            boolean show = !sidebar.isVisible();
+            sidebar.setVisible(show);
+            sidebar.setManaged(show);
+        });
+        Label title = new Label("Kotomate");
+        title.getStyleClass().add("km-title");
+        hpBar.getStyleClass().add("km-hp");
+        mpBar.getStyleClass().add("km-mp");
+        CheckBox hud = new CheckBox("Mini HUD");
+        hud.selectedProperty().addListener((o, a, on) -> setHudVisible(on));
+
+        startButton.getStyleClass().add("km-pill");
         startButton.setOnAction(e -> {
-            if (onStart != null) onStart.run();
+            Runnable r = running ? onStop : onStart;
+            if (r != null) r.run();
+            setRunning(!running);
         });
-
-        stopButton = new Button("Durdur");
-        stopButton.setOnAction(e -> {
-            if (onStop != null) onStop.run();
-        });
-
-        calibrateButton = new Button("Kalibrasyon");
-        calibrateButton.setOnAction(e -> {
-            if (onCalibrate != null) onCalibrate.run();
-        });
-        calibrateButton.setStyle("-fx-text-fill: #ff9800; -fx-border-color: #ff9800;");
-
-        pauseButton = new Button("Duraklat");
+        pauseButton.getStyleClass().addAll("km-pill", "km-pill-tonal");
         pauseButton.setOnAction(e -> {
-            if (onPause != null) onPause.run();
+            Runnable r = paused ? onResume : onPause;
+            if (r != null) r.run();
         });
 
-        resumeButton = new Button("Devam");
-        resumeButton.setOnAction(e -> {
-            if (onResume != null) onResume.run();
-        });
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox bar = new HBox(12, toggle, title, new Label("HP"), hpBar, hpLabel, new Label("MP"), mpBar, mpLabel,
+                hud, spacer, startButton, pauseButton);
+        bar.getStyleClass().add("km-topbar");
+        return bar;
+    }
 
-        Label hintLabel = new Label("Acil Durdurma: F12");
-        hintLabel.setStyle("-fx-text-fill: #888888; -fx-font-size: 11;");
+    private VBox buildSidebar() {
+        sidebar.getStyleClass().add("km-sidebar");
+        String[] names = {"Farm", "Autopot", "Rpr & Değiştir", "VIP Kasa"};
+        Label[] dots = {farmDot, potDot, null, null};
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            Button b = new Button(names[i]);
+            b.getStyleClass().add("km-nav");
+            b.setOnAction(e -> select(idx));
+            navButtons.add(b);
+            HBox row = new HBox(6, dots[i] != null ? dots[i] : dot(), b);
+            if (dots[i] == null) row.getChildren().get(0).setVisible(false);
+            row.setAlignment(Pos.CENTER_LEFT);
+            HBox.setHgrow(b, Priority.ALWAYS);
+            sidebar.getChildren().add(row);
+        }
+        return sidebar;
+    }
 
-        VBox moduleBox = new VBox(4);
-        for (AutomationModule mod : modules) {
-            CheckBox box = new CheckBox(label(mod));
-            box.setSelected(true);
-            box.selectedProperty().addListener((obs, was, now) -> {
-                if (onModuleToggle != null) onModuleToggle.accept(mod, now);
+    private static Label dot() {
+        Label l = new Label("●");
+        l.getStyleClass().add("km-dot");
+        l.setVisible(false);
+        return l;
+    }
+
+    private void select(int index) {
+        for (int i = 0; i < views.size(); i++) views.get(i).setVisible(i == index);
+        for (int i = 0; i < navButtons.size(); i++) {
+            navButtons.get(i).getStyleClass().remove("km-nav-selected");
+            if (i == index) navButtons.get(i).getStyleClass().add("km-nav-selected");
+        }
+    }
+
+    private void buildViews() {
+        views.add(scroll(buildFarmView()));
+        views.add(scroll(buildAutopotView()));
+        views.add(placeholder("Rpr & Değiştir", "Sonraki Faz"));
+        views.add(placeholder("VIP Kasa", "Sonraki Faz"));
+        content.getChildren().addAll(views);
+    }
+
+    private static ScrollPane scroll(Node n) {
+        ScrollPane sp = new ScrollPane(n);
+        sp.setFitToWidth(true);
+        return sp;
+    }
+
+    private static Node placeholder(String title, String text) {
+        Label t = new Label(title);
+        t.getStyleClass().add("km-card-title");
+        Label m = new Label(text);
+        m.getStyleClass().add("km-muted");
+        VBox card = new VBox(8, t, m);
+        card.getStyleClass().add("km-card");
+        return new VBox(card);
+    }
+
+    // ---- Autopot ------------------------------------------------------------------------------
+
+    private final class PotCard {
+        final String bar;
+        final CheckBox enabled = new CheckBox("Aktif");
+        final ComboBox<String> skillBar = combo(BAR_KEYS);
+        final ComboBox<String> slot = combo(SLOTS);
+        final TextField threshold = new TextField();
+        final TextField cooldown = new TextField();
+        final CheckBox returnMain = new CheckBox("Ana bara dön");
+        final Button pick;
+        final Label coords = new Label("(-)");
+        final ImageView thumb = new ImageView();
+        final VBox node = new VBox(10);
+
+        PotCard(String bar) {
+            this.bar = bar;
+            String up = bar.toUpperCase();
+            pick = new Button("Ekrandan " + up + " Barı Seç");
+            pick.getStyleClass().addAll("km-pill", "km-pill-tonal");
+            pick.setOnAction(e -> {
+                if (onPickBar != null) onPickBar.accept(bar);
             });
-            moduleBox.getChildren().add(box);
+            threshold.setPrefColumnCount(4);
+            cooldown.setPrefColumnCount(6);
+            thumb.setFitWidth(200);
+            thumb.setPreserveRatio(true);
+            Label title = new Label(up + " Pot");
+            title.getStyleClass().add("km-card-title");
+            HBox r1 = new HBox(10, enabled, new Label("Skill Bar"), skillBar, new Label("Slot"), slot,
+                    returnMain);
+            HBox r2 = new HBox(10, new Label("Eşik (%)"), threshold, new Label("CD (ms)"), cooldown);
+            r1.setAlignment(Pos.CENTER_LEFT);
+            r2.setAlignment(Pos.CENTER_LEFT);
+            HBox r3 = new HBox(10, pick, coords);
+            r3.setAlignment(Pos.CENTER_LEFT);
+            node.getStyleClass().add("km-card");
+            node.getChildren().addAll(title, r1, r2, r3, thumb);
+            enabled.setOnAction(e -> commit());
+            returnMain.setOnAction(e -> commit());
+            skillBar.setOnAction(e -> commit());
+            slot.setOnAction(e -> commit());
+            numberCommit(threshold, v -> commit());
+            numberCommit(cooldown, v -> commit());
         }
-        moduleBox.getChildren().add(calibratedBox);
-        ScrollPane moduleScroll = new ScrollPane(moduleBox);
-        moduleScroll.setMaxSize(400, 150);
-        moduleScroll.setPrefSize(400, 150);
 
-        VBox infoBox = new VBox(5, title, statusLabel, hintLabel);
-        HBox buttonBar = new HBox(8, startButton, pauseButton, resumeButton, stopButton, calibrateButton);
+        PotConfig read(PotConfig base) {
+            double th = parseD(threshold.getText(), base.threshold() * 100) / 100.0;
+            return new PotConfig(enabled.isSelected(), skillBar.getValue() != null ? skillBar.getValue() : base.barKey(),
+                    slot.getValue() != null ? "DIGIT_" + slot.getValue() : base.slotKey(),
+                    Math.max(0, Math.min(1, th)), (long) parseD(cooldown.getText(), base.cooldownMs()),
+                    returnMain.isSelected());
+        }
 
-        VBox content = new VBox(10, infoBox, moduleScroll, buttonBar);
-        content.setSpacing(10);
-        content.setStyle("-fx-padding: 15;");
-        root = new StackPane(content);
+        void show(PotConfig c, BarSpec spec) {
+            enabled.setSelected(c.enabled());
+            skillBar.setValue(c.barKey());
+            slot.setValue(c.slotKey().startsWith("DIGIT_") ? c.slotKey().substring(6) : c.slotKey());
+            threshold.setText(Long.toString(Math.round(c.threshold() * 100)));
+            cooldown.setText(Long.toString(c.cooldownMs()));
+            returnMain.setSelected(c.returnToMainBar());
+            coords.setText("(" + spec.x() + "," + spec.y() + " " + spec.width() + "×" + spec.height() + ")");
+            thumb.setImage(loadThumb("bar_" + bar));
+        }
     }
 
-    /** Son frame yakalandı — UI güncelle. */
-    public void onCalibrated(String name) {
-        if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> onCalibrated(name));
-            return;
-        }
-        Log.info("MainWindow", "Yeni template eklendi: " + name);
-        String entry = "cal:" + name;
-        boolean exists = calibratedBox.getChildren().stream()
-                .anyMatch(n -> n instanceof Label l && entry.equals(l.getText()));
-        if (!exists) calibratedBox.getChildren().add(new Label(entry));
+    private Node buildAutopotView() {
+        hpCard = new PotCard("hp");
+        mpCard = new PotCard("mp");
+        critBox.setOnAction(e -> commit());
+        VBox crit = new VBox(8, critBox);
+        crit.getStyleClass().add("km-card");
+        return new VBox(12, hpCard.node, mpCard.node, crit);
     }
 
-    private static String label(AutomationModule mod) {
-        return mod.name();
+    // ---- Farm ---------------------------------------------------------------------------------
+
+    private Node buildFarmView() {
+        mainBar.getItems().setAll(BAR_KEYS);
+        mainBar.setOnAction(e -> commit());
+        farmEnabled.setOnAction(e -> commit());
+        zEnabled.setOnAction(e -> commit());
+        requireMatch.setOnAction(e -> commit());
+        numberCommit(zSpeed, v -> commit());
+        numberCommit(skillSpeed, v -> commit());
+        zSpeed.setPrefColumnCount(6);
+        skillSpeed.setPrefColumnCount(6);
+
+        Label t1 = new Label("Farm");
+        t1.getStyleClass().add("km-card-title");
+        HBox r1 = new HBox(10, farmEnabled, zEnabled, new Label("Z Hızı (ms)"), zSpeed);
+        HBox r2 = new HBox(10, new Label("Skill Hızı (ms)"), skillSpeed, new Label("Ana Skill Bar"), mainBar);
+        r1.setAlignment(Pos.CENTER_LEFT);
+        r2.setAlignment(Pos.CENTER_LEFT);
+        VBox general = new VBox(10, t1, r1, r2);
+        general.getStyleClass().add("km-card");
+
+        Label t2 = new Label("Hedef Canavarlar (Multi-Mob)");
+        t2.getStyleClass().add("km-card-title");
+        Button addMob = new Button("+ Canavar İsmi Seç (Ekrandan)");
+        addMob.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        addMob.setOnAction(e -> {
+            if (onPickMob != null) onPickMob.run();
+        });
+        VBox mobs = new VBox(10, t2, requireMatch, addMob, mobList);
+        mobs.getStyleClass().add("km-card");
+
+        Label t3 = new Label("Skill Kombo Sırası");
+        t3.getStyleClass().add("km-card-title");
+        Button addSkill = new Button("+ Skill Ekle");
+        addSkill.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        addSkill.setOnAction(e -> {
+            skillModel.add(new SkillSlot("Yeni Skill", mainBar.getValue() != null ? mainBar.getValue() : "F1",
+                    "DIGIT_1", 1000, true));
+            rebuildSkillRows();
+            commit();
+        });
+        VBox combo = new VBox(10, t3, skillRows, addSkill);
+        combo.getStyleClass().add("km-card");
+        return new VBox(12, general, mobs, combo);
+    }
+
+    private void rebuildSkillRows() {
+        skillRows.getChildren().clear();
+        for (int i = 0; i < skillModel.size(); i++) {
+            final int idx = i;
+            SkillSlot s = skillModel.get(i);
+            Button up = new Button("↑");
+            Button down = new Button("↓");
+            up.setDisable(i == 0);
+            down.setDisable(i == skillModel.size() - 1);
+            up.setOnAction(e -> {
+                java.util.Collections.swap(skillModel, idx, idx - 1);
+                rebuildSkillRows();
+                commit();
+            });
+            down.setOnAction(e -> {
+                java.util.Collections.swap(skillModel, idx, idx + 1);
+                rebuildSkillRows();
+                commit();
+            });
+            TextField name = new TextField(s.name());
+            name.setPrefColumnCount(10);
+            ComboBox<String> bar = combo(BAR_KEYS);
+            bar.setValue(s.barKey());
+            ComboBox<String> slot = combo(SLOTS);
+            slot.setValue(s.slotKey().startsWith("DIGIT_") ? s.slotKey().substring(6) : s.slotKey());
+            TextField cd = new TextField(Long.toString(s.cooldownMs()));
+            cd.setPrefColumnCount(6);
+            CheckBox on = new CheckBox("Aktif");
+            on.setSelected(s.enabled());
+            Button del = new Button("Sil");
+            del.getStyleClass().add("km-danger-text");
+            Runnable update = () -> {
+                if (refreshing) return;
+                SkillSlot cur = skillModel.get(idx);
+                skillModel.set(idx, new SkillSlot(name.getText().isBlank() ? cur.name() : name.getText().trim(),
+                        bar.getValue() != null ? bar.getValue() : cur.barKey(),
+                        slot.getValue() != null ? "DIGIT_" + slot.getValue() : cur.slotKey(),
+                        (long) parseD(cd.getText(), cur.cooldownMs()), on.isSelected()));
+                commit();
+            };
+            name.setOnAction(e -> update.run());
+            name.focusedProperty().addListener((o, a, f) -> {
+                if (!f) update.run();
+            });
+            bar.setOnAction(e -> update.run());
+            slot.setOnAction(e -> update.run());
+            numberCommit(cd, v -> update.run());
+            on.setOnAction(e -> update.run());
+            del.setOnAction(e -> {
+                skillModel.remove(idx);
+                rebuildSkillRows();
+                commit();
+            });
+            HBox row = new HBox(8, up, down, name, bar, slot, new Label("CD ms"), cd, on, del);
+            row.setAlignment(Pos.CENTER_LEFT);
+            skillRows.getChildren().add(row);
+        }
+    }
+
+    private void rebuildMobList(List<MobTarget> mobs) {
+        mobList.getChildren().clear();
+        if (mobs.isEmpty()) {
+            Label none = new Label("Henüz canavar seçilmedi");
+            none.getStyleClass().add("km-muted");
+            mobList.getChildren().add(none);
+        }
+        for (MobTarget m : mobs) {
+            ImageView iv = new ImageView(loadThumb(m.templateName()));
+            iv.setFitHeight(28);
+            iv.setPreserveRatio(true);
+            Label name = new Label(m.name());
+            name.setMinWidth(120);
+            CheckBox on = new CheckBox("Aktif");
+            on.setSelected(m.enabled());
+            on.setOnAction(e -> {
+                if (refreshing) return;
+                Profile p = ctx.profile();
+                FarmConfig f = p.farm();
+                List<MobTarget> list = new ArrayList<>();
+                for (MobTarget x : f.mobs()) {
+                    list.add(x.templateName().equals(m.templateName())
+                            ? new MobTarget(x.name(), x.templateName(), on.isSelected()) : x);
+                }
+                push(new Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
+                        p.critGuardEnabled(), p.critThreshold(), p.critAction(),
+                        new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
+                                f.requireTargetMatch(), f.targetRegion(), f.skills(), list)));
+            });
+            Button del = new Button("Sil");
+            del.getStyleClass().add("km-danger-text");
+            del.setOnAction(e -> ctx.removeMob(m.templateName()));
+            HBox row = new HBox(10, iv, name, on, del);
+            row.setAlignment(Pos.CENTER_LEFT);
+            mobList.getChildren().add(row);
+        }
+    }
+
+    // ---- profile <-> controls -----------------------------------------------------------------
+
+    private void refreshFromProfile(Profile p) {
+        refreshing = true;
+        try {
+            hpCard.show(p.hpPot(), p.hpBar());
+            mpCard.show(p.mpPot(), p.mpBar());
+            critBox.setText("Kritik Can Güvenlik: Can <= %" + Math.round(p.critThreshold() * 100) + " → Duraklat");
+            critBox.setSelected(p.critGuardEnabled());
+            FarmConfig f = p.farm();
+            farmEnabled.setSelected(f.enabled());
+            zEnabled.setSelected(f.zEnabled());
+            zSpeed.setText(Long.toString(f.zSpeedMs()));
+            skillSpeed.setText(Long.toString(f.skillSpeedMs()));
+            mainBar.setValue(p.mainSkillBar());
+            requireMatch.setSelected(f.requireTargetMatch());
+            skillModel.clear();
+            skillModel.addAll(f.skills());
+            rebuildSkillRows();
+            rebuildMobList(f.mobs());
+            updateDots();
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    /** Kontrollerden profil oluştur ve kaydet. */
+    private void commit() {
+        if (refreshing) return;
+        Profile p = ctx.profile();
+        FarmConfig f = p.farm();
+        FarmConfig nf = new FarmConfig(farmEnabled.isSelected(), zEnabled.isSelected(),
+                (long) parseD(zSpeed.getText(), f.zSpeedMs()), (long) parseD(skillSpeed.getText(), f.skillSpeedMs()),
+                requireMatch.isSelected(), f.targetRegion(), new ArrayList<>(skillModel), f.mobs());
+        push(new Profile(mainBar.getValue() != null ? mainBar.getValue() : p.mainSkillBar(), p.hpBar(), p.mpBar(),
+                hpCard.read(p.hpPot()), mpCard.read(p.mpPot()), critBox.isSelected(), p.critThreshold(),
+                p.critAction(), nf));
+    }
+
+    private void push(Profile updated) {
+        committing = true;
+        try {
+            ctx.updateProfile(updated);
+        } finally {
+            committing = false;
+        }
+        updateDots();
+    }
+
+    private void updateDots() {
+        Profile p = ctx.profile();
+        farmDot.setVisible(running && p.farm().enabled());
+        potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------
+
+    private static ComboBox<String> combo(List<String> items) {
+        ComboBox<String> c = new ComboBox<>();
+        c.getItems().setAll(items);
+        return c;
+    }
+
+    private static double parseD(String s, double fallback) {
+        try {
+            return Double.parseDouble(s.trim());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static void numberCommit(TextField f, LongConsumer then) {
+        f.setOnAction(e -> then.accept(0));
+        f.focusedProperty().addListener((o, a, focused) -> {
+            if (!focused) then.accept(0);
+        });
+    }
+
+    private static Image loadThumb(String templateName) {
+        try {
+            Path png = FrameSaver.pathFor(templateName);
+            if (Files.exists(png)) return new Image(png.toUri().toString());
+        } catch (Exception ignored) {
+            // no thumbnail
+        }
+        return null;
+    }
+
+    // ---- status -------------------------------------------------------------------------------
+
+    private void setRunning(boolean on) {
+        running = on;
+        startButton.setText(on ? "■ DURDUR" : "▶ BAŞLAT");
+        startButton.getStyleClass().remove("km-pill-stop");
+        if (on) startButton.getStyleClass().add("km-pill-stop");
+        updateDots();
+    }
+
+    private void setHudVisible(boolean on) {
+        if (on) {
+            if (hudStage == null) {
+                hudLabel.getStyleClass().add("km-hud-label");
+                HBox box = new HBox(hudLabel);
+                box.getStyleClass().add("km-hud");
+                Scene scene = new Scene(box);
+                scene.getStylesheets().addAll(root.getStylesheets());
+                if (root.getScene() != null) scene.getStylesheets().addAll(root.getScene().getStylesheets());
+                hudStage = new Stage(StageStyle.UNDECORATED);
+                hudStage.setAlwaysOnTop(true);
+                hudStage.setScene(scene);
+                box.setOnMousePressed(e -> {
+                    dragX = e.getScreenX() - hudStage.getX();
+                    dragY = e.getScreenY() - hudStage.getY();
+                });
+                box.setOnMouseDragged(e -> {
+                    hudStage.setX(e.getScreenX() - dragX);
+                    hudStage.setY(e.getScreenY() - dragY);
+                });
+            }
+            hudStage.show();
+        } else if (hudStage != null) {
+            hudStage.hide();
+        }
     }
 
     public void updateStatus(Snapshot snapshot) {
@@ -124,19 +572,22 @@ public class MainWindow {
     }
 
     private void renderStatus() {
-        Snapshot snapshot = pendingSnapshot.getAndSet(null);
-        if (snapshot == null) return;
-        String bars = snapshot.bars().isEmpty() ? "-"
-                : snapshot.bars().entrySet().stream()
-                        .sorted(java.util.Map.Entry.comparingByKey())
-                        .map(e -> e.getKey().toUpperCase() + ": " + String.format("%.0f%%", e.getValue() * 100))
-                        .collect(Collectors.joining(" | "));
-        statusLabel.setText(
-                "Durum: " + snapshot.state()
-                        + " | " + bars
-                        + " | Çerçeve: " + snapshot.frameIndex()
-                        + " | Kuyruk: " + snapshot.queuedActions());
+        Snapshot s = pendingSnapshot.getAndSet(null);
+        if (s == null) return;
+        double hp = s.bar("hp").orElse(0), mp = s.bar("mp").orElse(0);
+        String hpText = s.bar("hp").isPresent() ? Math.round(hp * 100) + "%" : "--%";
+        String mpText = s.bar("mp").isPresent() ? Math.round(mp * 100) + "%" : "--%";
+        hpBar.setProgress(hp);
+        mpBar.setProgress(mp);
+        hpLabel.setText(hpText);
+        mpLabel.setText(mpText);
+        paused = s.state() == FSMState.PAUSED;
+        pauseButton.setText(paused ? "Devam" : "Duraklat (F12)");
+        statusLabel.setText("Durum: " + s.state() + " | Çerçeve: " + s.frameIndex() + " | Kuyruk: " + s.queuedActions());
+        hudLabel.setText(s.state() + " | HP " + hpText + " | MP " + mpText + " | F12");
     }
+
+    // ---- wiring -------------------------------------------------------------------------------
 
     public void setOnStart(Runnable onStart) {
         this.onStart = onStart;
@@ -154,15 +605,15 @@ public class MainWindow {
         this.onResume = onResume;
     }
 
-    public void setOnModuleToggle(BiConsumer<AutomationModule, Boolean> onModuleToggle) {
-        this.onModuleToggle = onModuleToggle;
+    public void setOnPickBar(Consumer<String> onPickBar) {
+        this.onPickBar = onPickBar;
     }
 
-    public void setOnCalibrate(Runnable onCalibrate) {
-        this.onCalibrate = onCalibrate;
+    public void setOnPickMob(Runnable onPickMob) {
+        this.onPickMob = onPickMob;
     }
 
-    public StackPane getRoot() {
+    public BorderPane getRoot() {
         return root;
     }
 }

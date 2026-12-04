@@ -4,6 +4,11 @@ import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.AppConfig;
 import com.kotomate.core.config.BarSpec;
 import com.kotomate.core.config.ModuleConfig;
+import com.kotomate.core.config.ProfileConfig;
+import com.kotomate.core.config.ProfileConfig.FarmConfig;
+import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.PotConfig;
+import com.kotomate.core.config.ProfileConfig.Rect;
 import com.kotomate.core.config.ProductConfig;
 import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
@@ -16,12 +21,14 @@ import com.kotomate.input.KeyCode;
 import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
-import com.kotomate.modules.MageFarmModule;
+import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.vision.AnchorMatcher;
+import com.kotomate.vision.BarColorLearner;
+import com.kotomate.vision.ScreenCaptureSource;
+import com.kotomate.vision.TemplateRef;
 import com.kotomate.vision.CapturedFrame;
 import com.kotomate.vision.CaptureSource;
-import com.kotomate.vision.RegionCaptureSource;
 import com.kotomate.vision.TemplateLoader;
 import com.kotomate.vision.VisionEngine;
 import com.kotomate.vision.VisionEngine.TemplateDef;
@@ -41,15 +48,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
  * Uygulama bağlamı — tüm modüllerin ve worker'ların ortak sahip olduğu durum.
  * AppContext:
- *   - regionCaptureSource ile oyun penceresi bölgesi yakalar
+ *   - ScreenCaptureSource ile tam ekran yakalar (kalibrasyon koordinatları 1:1)
  *   - TemplateLoader ile resource/templates/*.png referans yükler
- *   - ModuleConfig ile modules.conf'tan modül tanımları okur
+ *   - ProfileConfig ile pot / farm / bar profilini yükler ve canlı günceller
  */
 public class AppContext {
     private final FSM fsm;
@@ -57,16 +65,21 @@ public class AppContext {
     private final SnapshotPublisher snapshotPublisher;
     private final InputProvider inputProvider;
     private final HotkeyListener hotkeyListener;
-    private final List<AutomationModule> modules;
+    private final List<AutomationModule> modules = new CopyOnWriteArrayList<>();
     private final AppConfig appConfig;
     private final ProductConfig productConfig;
     private final CaptureSource captureSource;
     private final VisionEngine visionEngine;
     private final List<CapturedFrame> referenceFrames;
     private final List<String> templateNames = new ArrayList<>();
-    private final List<BarSpec> barSpecs = new ArrayList<>();
+    private volatile List<BarSpec> barSpecs = List.of();
+    private final List<TemplateRef> mobRefs = new CopyOnWriteArrayList<>();
+    private final List<Consumer<ProfileConfig.Profile>> profileListeners = new CopyOnWriteArrayList<>();
+    private volatile ProfileConfig.Profile profile;
+    private volatile PotionModule hpPotModule;
+    private volatile PotionModule mpPotModule;
+    private volatile MageFarmComboModule farmModule;
     private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
-    private String farmTemplateName;
     private volatile boolean running;
 
     private MainWorker mainWorker;
@@ -81,7 +94,7 @@ public class AppContext {
     }
 
     public AppContext(InputProvider inputProvider, HotkeyListener hotkeyListener) {
-        this(inputProvider, hotkeyListener, new RegionCaptureSource(200, 100, 960, 540));
+        this(inputProvider, hotkeyListener, new ScreenCaptureSource());
     }
 
     public AppContext(InputProvider inputProvider, HotkeyListener hotkeyListener, CaptureSource captureSource) {
@@ -110,8 +123,18 @@ public class AppContext {
         this.visionEngine = new VisionEngine(new ArrayList<>(), new ArrayList<>());
         setupVisionEngine();
 
-        // Modül yapılandırması — modules.conf'tan yükle veya varsayılanlar
-        modules = loadModules(inputProvider);
+        // Profil (bar / pot / farm) — canlı modüller profilden kurulur
+        ProfileConfig.Profile loaded;
+        try {
+            loaded = ProfileConfig.load();
+        } catch (IOException e) {
+            Log.error("AppContext", "profil okunamadı, varsayılan kullanılıyor: " + e.getMessage());
+            loaded = ProfileConfig.defaultProfile();
+        }
+        this.profile = loaded;
+        this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
+        loadMobRefs(loaded);
+        rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
         this.hotkeyListener = hotkeyListener;
@@ -193,44 +216,6 @@ public class AppContext {
         }
     }
 
-    /** ModuleConfig'tan modüller oluştur. */
-    private List<AutomationModule> loadModules(InputProvider inputProvider) {
-        List<AutomationModule> mods = new ArrayList<>();
-        try {
-            ModuleConfig.ModulesConfig config = ModuleConfig.load();
-            for (ModuleConfig.BarDef bar : config.bars()) {
-                try {
-                    barSpecs.add(toBarSpec(bar));
-                } catch (IllegalArgumentException e) {
-                    Log.error("AppContext", "bar atlandı (" + bar.name() + "): " + e.getMessage());
-                }
-            }
-            for (ModuleConfig.ModuleDef def : config.modules()) {
-                try {
-                    AutomationModule m = buildModule(inputProvider, def);
-                    if (m != null) mods.add(m);
-                } catch (IllegalArgumentException e) {
-                    Log.error("AppContext", "modül atlandı (" + def.name() + "): " + e.getMessage());
-                }
-            }
-        } catch (IOException e) {
-            Log.error("AppContext", "modules.conf okunamadı: " + e.getMessage());
-        }
-
-        if (barSpecs.isEmpty()) {
-            barSpecs.add(new BarSpec("hp", 10, 15, 100, 8, 0.0, 360.0, 0.35, 0.25));
-        }
-
-        // modules.conf boşsa varsayılan modülleri yükle
-        if (mods.isEmpty()) {
-            Log.info("AppContext", "modules.conf boş — varsayılan modüller yükleniyor");
-            mods.add(new PotionModule(inputProvider, 0.3, KeyCode.Q, 2000));
-            mods.add(new MageFarmModule(inputProvider, "farm_ready", KeyCode.ENTER, 5000));
-            this.farmTemplateName = "farm_ready";
-        }
-        return mods;
-    }
-
     /** BarDef -> BarSpec: hue=min..max (default 0..360), sat (default 0.35), val (default 0.25). */
     static BarSpec toBarSpec(ModuleConfig.BarDef bar) {
         Map<String, String> p = bar.params();
@@ -247,29 +232,176 @@ public class AppContext {
         return new BarSpec(bar.name(), bar.x(), bar.y(), bar.width(), bar.height(), hueMin, hueMax, sat, val);
     }
 
-    /** Tek bir module tanımından AutomationModule oluştur; bilinmeyen tip için null. */
-    private AutomationModule buildModule(InputProvider inputProvider, ModuleConfig.ModuleDef def) {
-        Map<String, String> p = def.params();
-        switch (def.type()) {
-            case "potion": {
-                double threshold = Double.parseDouble(p.getOrDefault("threshold", "0.3"));
-                KeyCode key = KeyCode.valueOf(p.getOrDefault("key", "Q").toUpperCase());
-                long debounce = Long.parseLong(p.getOrDefault("debounce", "2000"));
-                String barName = p.getOrDefault("bar", "hp");
-                return new PotionModule(inputProvider, barName, threshold, key, debounce, def.priority());
-            }
-            case "farm":
-            case "magefarm": {
-                String template = p.getOrDefault("template", "farm_ready");
-                KeyCode key = KeyCode.valueOf(p.getOrDefault("key", "ENTER").toUpperCase());
-                long debounce = Long.parseLong(p.getOrDefault("debounce", "5000"));
-                if (farmTemplateName == null) farmTemplateName = template;
-                return new MageFarmModule(inputProvider, template, key, debounce, def.priority());
-            }
-            default:
-                Log.info("AppContext", "bilinmeyen modül tipi atlandı: " + def.type());
-                return null;
+    // ---- Profil & kalibrasyon -------------------------------------------------------------
+
+    public synchronized ProfileConfig.Profile profile() {
+        return profile;
+    }
+
+    public List<BarSpec> barSpecs() {
+        return barSpecs;
+    }
+
+    public List<TemplateRef> mobRefs() {
+        return mobRefs;
+    }
+
+    public void addProfileListener(Consumer<ProfileConfig.Profile> listener) {
+        if (listener != null) profileListeners.add(listener);
+    }
+
+    /** Profili kaydet ve bar / pot / farm durumunu canlı güncelle. */
+    public synchronized void updateProfile(ProfileConfig.Profile updated) {
+        if (updated == null) throw new IllegalArgumentException("profile must not be null");
+        ProfileConfig.Profile old = this.profile;
+        this.profile = updated;
+        persist(updated);
+        this.barSpecs = List.of(updated.hpBar(), updated.mpBar());
+        boolean potsChanged = !old.hpPot().equals(updated.hpPot()) || !old.mpPot().equals(updated.mpPot())
+                || !old.mainSkillBar().equals(updated.mainSkillBar());
+        if (potsChanged) rebuildModules(false);
+        notifyProfile(updated);
+    }
+
+    /** HP/MP bar bölgesini seçimden öğren, PNG kaydet, profili güncelle. */
+    public synchronized void onBarCalibrated(String barName, CalibrationDialog.CapturedSelection sel) {
+        if (!"hp".equals(barName) && !"mp".equals(barName)) {
+            throw new IllegalArgumentException("barName must be hp or mp: " + barName);
         }
+        BarSpec spec = BarColorLearner.learn(barName, sel.screenX(), sel.screenY(), sel.crop());
+        try {
+            FrameSaver.save(sel.crop(), "bar_" + barName);
+        } catch (IOException e) {
+            Log.error("AppContext", "bar PNG kaydedilemedi: " + e.getMessage(), e);
+        }
+        ProfileConfig.Profile p = profile;
+        updateProfile(new ProfileConfig.Profile(p.mainSkillBar(),
+                "hp".equals(barName) ? spec : p.hpBar(), "mp".equals(barName) ? spec : p.mpBar(),
+                p.hpPot(), p.mpPot(), p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm()));
+    }
+
+    /** Canavar isim plakası seçimini kaydet, hedef bölgeyi (±40px) genişlet. */
+    public synchronized void onMobCalibrated(CalibrationDialog.CapturedSelection sel) {
+        String templateName = "mob_" + FrameSaver.safeName(sel.name());
+        try {
+            FrameSaver.save(sel.crop(), templateName);
+        } catch (IOException e) {
+            Log.error("AppContext", "mob PNG kaydedilemedi: " + e.getMessage(), e);
+        }
+        ProfileConfig.Profile p = profile;
+        FarmConfig f = p.farm();
+        List<MobTarget> mobs = new ArrayList<>(f.mobs());
+        mobs.removeIf(m -> m.templateName().equals(templateName));
+        mobs.add(new MobTarget(sel.name(), templateName, true));
+        int pad = 40;
+        int x0 = Math.max(0, sel.screenX() - pad);
+        int y0 = Math.max(0, sel.screenY() - pad);
+        int x1 = sel.screenX() + sel.width() + pad;
+        int y1 = sel.screenY() + sel.height() + pad;
+        Rect old = f.targetRegion();
+        if (old != null) {
+            x0 = Math.min(x0, old.x());
+            y0 = Math.min(y0, old.y());
+            x1 = Math.max(x1, old.x() + old.width());
+            y1 = Math.max(y1, old.y() + old.height());
+        }
+        mobRefs.removeIf(r -> r.name().equals(templateName));
+        mobRefs.add(new TemplateRef(templateName, sel.crop()));
+        FarmConfig nf = new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
+                f.requireTargetMatch(), new Rect(x0, y0, x1 - x0, y1 - y0), f.skills(), mobs);
+        updateProfile(withFarm(p, nf));
+    }
+
+    public synchronized void removeMob(String templateName) {
+        ProfileConfig.Profile p = profile;
+        FarmConfig f = p.farm();
+        List<MobTarget> mobs = new ArrayList<>(f.mobs());
+        mobs.removeIf(m -> m.templateName().equals(templateName));
+        mobRefs.removeIf(r -> r.name().equals(templateName));
+        updateProfile(withFarm(p, new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
+                f.requireTargetMatch(), f.targetRegion(), f.skills(), mobs)));
+    }
+
+    private static ProfileConfig.Profile withFarm(ProfileConfig.Profile p, FarmConfig farm) {
+        return new ProfileConfig.Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
+                p.critGuardEnabled(), p.critThreshold(), p.critAction(), farm);
+    }
+
+    private void persist(ProfileConfig.Profile p) {
+        try {
+            ProfileConfig.save(p);
+        } catch (IOException e) {
+            Log.error("AppContext", "profil kaydedilemedi: " + e.getMessage(), e);
+        }
+    }
+
+    private void notifyProfile(ProfileConfig.Profile p) {
+        for (Consumer<ProfileConfig.Profile> l : profileListeners) {
+            try {
+                l.accept(p);
+            } catch (RuntimeException e) {
+                Log.warn("AppContext", "profil dinleyicisi hata: " + e.getMessage());
+            }
+        }
+    }
+
+    private void loadMobRefs(ProfileConfig.Profile p) {
+        for (MobTarget m : p.farm().mobs()) {
+            try {
+                Path png = FrameSaver.pathFor(m.templateName());
+                if (Files.exists(png)) mobRefs.add(new TemplateRef(m.templateName(), FrameSaver.load(png)));
+            } catch (IOException | RuntimeException e) {
+                Log.warn("AppContext", "mob template yüklenemedi (" + m.templateName() + "): " + e.getMessage());
+            }
+        }
+    }
+
+    /** Etkin mob template'leri (profilde aktif olanlar). */
+    private List<TemplateRef> activeMobRefs() {
+        java.util.Set<String> on = new java.util.HashSet<>();
+        for (MobTarget m : profile.farm().mobs()) if (m.enabled()) on.add(m.templateName());
+        return mobRefs.stream().filter(r -> on.contains(r.name())).toList();
+    }
+
+    private VisionEngine.Region targetRegion() {
+        Rect r = profile.farm().targetRegion();
+        return r == null || r.width() <= 0 || r.height() <= 0 ? null
+                : new VisionEngine.Region(r.x(), r.y(), r.width(), r.height());
+    }
+
+    private static KeyCode key(String name, KeyCode fallback) {
+        try {
+            return KeyCode.valueOf(name);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private PotionModule buildPot(String bar, PotConfig c, KeyCode mainBar) {
+        return new PotionModule(inputProvider, bar, c.threshold(), key(c.barKey(), mainBar),
+                key(c.slotKey(), KeyCode.DIGIT_1), mainBar, c.returnToMainBar(), c.cooldownMs(), 20);
+    }
+
+    /** Pot modüllerini profilden yeniden kur; farm modülü canlı supplier ile bir kez kurulur. */
+    private void rebuildModules(boolean includeFarm) {
+        KeyCode mainBar = key(profile.mainSkillBar(), KeyCode.F1);
+        hpPotModule = buildPot("hp", profile.hpPot(), mainBar);
+        mpPotModule = buildPot("mp", profile.mpPot(), mainBar);
+        if (includeFarm) {
+            farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
+                    () -> key(profile.mainSkillBar(), KeyCode.F1));
+            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule));
+        } else {
+            modules.set(0, hpPotModule);
+            modules.set(1, mpPotModule);
+        }
+    }
+
+    private boolean profileEnabled(AutomationModule m) {
+        if (m == hpPotModule) return profile.hpPot().enabled();
+        if (m == mpPotModule) return profile.mpPot().enabled();
+        if (m == farmModule) return profile.farm().enabled();
+        return true;
     }
 
     public FSM fsm() {
@@ -317,8 +449,8 @@ public class AppContext {
     public MainWorker start() {
         if (mainWorker == null) {
             mainWorker = new MainWorker(
-                    captureSource, visionEngine, referenceFrames, List.copyOf(barSpecs),
-                    referenceFrames.isEmpty() ? null : farmTemplateName,
+                    captureSource, visionEngine, () -> barSpecs, this::activeMobRefs, this::targetRegion,
+                    () -> profile, this::emergencyStop,
                     fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs(),
                     this::isModuleEnabled);
         }
@@ -366,7 +498,7 @@ public class AppContext {
     }
 
     public boolean isModuleEnabled(AutomationModule module) {
-        return !disabledModules.contains(module);
+        return !disabledModules.contains(module) && profileEnabled(module);
     }
 
     public boolean isRunning() {
