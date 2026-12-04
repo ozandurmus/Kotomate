@@ -1,9 +1,9 @@
 # CURRENT_STATE.md — Kotomate Verified Baseline
 
 - **Repository:** `ozandurmus/Kotomate`
-- **Branch / HEAD:** `main` @ `8aa9c6a` (baseline code `ea37d7f` + governance/orchestrator docs `8aa9c6a`)
+- **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn test` PASS (14/14 JUnit 5 tests in `kotomate-test/src/test/java/com/kotomate/test/FSMTest.java`)
+- **Build & Test Baseline:** `mvn -B test` PASS after Wave 1 merges (14/14 JUnit 5 tests in `kotomate-test/src/test/java/com/kotomate/test/FSMTest.java`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -13,13 +13,16 @@
 3. **Config & Template Storage:** `modules.conf` migrates to `key=value` format (`bar ...`, `module ...`); calibration templates are stored in `~/.kotomate/templates` (overridable via `-Dkotomate.templates.dir`).
 4. **Wave 2 Input & Emergency Stop:** `Robot` sends key events, `JNativeHook` listens only; Emergency Stop is `F12` (Pause + `ActionQueue.clear()` + `releaseAll()`); humanization uses `HumanizedInputProvider` decorator (`40–90 ms`).
 
-## Verified Issues & Gaps from Design Review (`docs/DESIGN_REVIEW_2026_12_05.md`)
+## Wave 1 Resolved Items (2026-12-05)
 
-1. **`ModuleConfig` & `AppContext` startup crash:** `ModuleConfig` consumes `parts[2]` as module name (missing in `modules.conf`), shifting all columns and crashing `KeyCode.valueOf("8")` in `AppContext`; `ModuleConfig.modules()` also infinitely recurses (`StackOverflowError`).
-2. **`Debouncer` overflow:** Initial `Long.MIN_VALUE` sentinel causes `nowMs - Long.MIN_VALUE` signed overflow (negative), so `Debouncer` never returns `true`.
-3. **`SnapshotBuilder` locale bug:** `String.format("%.2f")` produces `"0,30"` on `tr_TR` locale, throwing `NumberFormatException` and forcing bar ratio to `1.0`.
-4. **`AppContext` template loading & `VisionEngine` immutable lists:** `URI.create(url.getPath())` (missing scheme), absolute path passed to `getResourceAsStream`, `new JarFile("jar:file:...")` failing to strip `jar:file:`, and `List.of()` passed to `VisionEngine` causing `UnsupportedOperationException` on `addTemplate`.
-5. **`CalibrationDialog` & `MainWindow` FX/wiring bugs:** Duplicate `canvas` child crash, overlay never added to scene (`MainWindow.getRoot()`), double-offset crop coordinates, double-click resetting selection to `0×0`, immutable `referenceFrames` crash, and non-FX-thread `updateStatus` mutations.
-6. **`FSM` pause & `MainWorker` gating:** `Event.ActionQueued` transitions out of `PAUSED` into `ACTING` → `MONITORING`, and `MainWorker` evaluates modules regardless of `FSMState`.
-7. **`TemplateMatcher` native memory leak & `MainWorker` double vision pass:** `DoublePointer`, `Point`, and `Mat mask` outside `try-with-resources`; `visionEngine.analyze` + redundant `match`/`checkAnchors` calls.
-8. **Repo hygiene & test coverage:** `kotomate-app/dependency-reduced-pom.xml` tracked in git; only `FSMTest` (14 tests) exists.
+1. **`p0-runtime-wiring` (merged):** Fixed `ModuleConfig` `key=value` parser (`BarDef` + `ModuleDef`), `modules.conf`, `modules()` infinite recursion, `Debouncer` `Long.MIN_VALUE` overflow, `SnapshotBuilder` locale-independent `double` storage, `FSM` `PAUSED` gating on `ActionQueued`, `TemplateLoader` path/dir loading, and `AppContext` `file://` + `jar://` + `~/.kotomate/templates` loading + `CopyOnWriteArrayList`.
+2. **`p0-vision-stability` (merged):** Fixed `TemplateMatcher` native JavaCPP `try-with-resources` cleanup + reusable `Mat src`, added `TemplateRef` and `VisionResult`, fixed `VisionEngine` mutable lists and `AnchorMatcher.matches` filtering, and updated `MainWorker` to single-pass `VisionResult` + FSM gating + `volatile` fields.
+3. **`p0-calibration-ui-fix` (merged):** Fixed `CalibrationDialog` duplicate child crash, attached overlay to `MainWindow` `StackPane`, offloaded capture & `FrameSaver.save` to virtual threads, fixed double-offset crop, replaced double-click with `Kaydet`/`İptal` (`Enter`/`Escape`), updated `FrameSaver` to `~/.kotomate/templates` (`Locale.ROOT`), added `Platform.runLater` coalescing in `MainWindow`, and untracked `kotomate-app/dependency-reduced-pom.xml`.
+4. **`p2-cross-platform-ci` (merged):** Added OS-activated `javacpp.platform` Maven profiles (`macosx-arm64`, `windows-x86_64`, `linux-x86_64`) and `.github/workflows/ci.yml`.
+
+## Remaining Open Gaps (Next: Wave 1.5 → Wave 2)
+
+1. **Test coverage gap (Wave 1.5):** Only `FSMTest` (14 tests) exists; `ActionQueue`, `ModuleConfig`, `Debouncer`, `SnapshotBuilder`, `FSM` `PAUSED` invariant, `HsvAnalyzer`, `BarReader`, `PotionModule`, and `MageFarmModule` still need unit/replay tests.
+2. **Multi-bar HSV & `BarSpec` (Wave 2a):** `BarReader` still checks only `saturation >= 0.15` without HSV hue filtering; `Snapshot` / `MainWorker` need multi-bar support for HP + MP.
+3. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
+4. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
