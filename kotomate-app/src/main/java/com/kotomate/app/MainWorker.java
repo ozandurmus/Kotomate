@@ -12,10 +12,11 @@ import com.kotomate.core.snapshot.SnapshotPublisher;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.vision.CapturedFrame;
 import com.kotomate.vision.CaptureSource;
+import com.kotomate.vision.TemplateMatcher;
 import com.kotomate.vision.VisionEngine;
 import com.kotomate.vision.VisionEngine.Region;
+import com.kotomate.vision.VisionResult;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -37,8 +38,8 @@ public final class MainWorker {
     private final int pollIntervalMs;
 
     private volatile boolean running;
-    private int frameIndex;
-    private Thread thread;
+    private volatile int frameIndex;
+    private volatile Thread thread;
 
     public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
                       List<CapturedFrame> referenceFrames, Region barRegion, String farmTemplateName,
@@ -92,47 +93,33 @@ public final class MainWorker {
 
                 frameIndex++;
 
-                // 1. Görüntü analizi — bar bölgesi + referans frame'ler
-                double barRatio = visionEngine.analyze(frame, barRegion, referenceFrames);
+                // 1. Görüntü analizi — tek geçiş
+                VisionResult vr = visionEngine.analyze(frame, barRegion, referenceFrames);
 
-                // 2. Farm template matching (MageFarmModule için sonuca bak)
-                String foundTemplate = null;
-                if (farmTemplateName != null) {
-                    for (CapturedFrame ref : referenceFrames) {
-                        com.kotomate.vision.TemplateMatcher.Match m = visionEngine.match(frame, ref, farmTemplateName);
-                        if (m != null) {
-                            foundTemplate = m.templateName();
-                            break;
-                        }
-                    }
-                }
+                // 2. Farm template sonucu (MageFarmModule için)
+                String foundTemplate = farmTemplateName == null ? null
+                        : vr.bestMatch(farmTemplateName).map(TemplateMatcher.Match::templateName).orElse(null);
 
-                // 3. Anchor kontrolü
-                List<String> anchorNames = List.of();
-                try {
-                    List<com.kotomate.vision.AnchorMatcher.AnchorStats> hits = visionEngine.checkAnchors(frame);
-                    List<String> names = new ArrayList<>();
-                    for (var hit : hits) {
-                        names.add(hit.name());
-                    }
-                    anchorNames = names;
-                } catch (Exception ignored) {
-                }
-
-                // 4. Snapshot oluştur — bar + template + anchor bilgisi ile
-                Snapshot snapshot = SnapshotBuilder.frame(frameIndex, frame.width(), frame.height())
-                        .barFillRatio(barRatio)
+                // 3. Snapshot oluştur — bar + template + anchor bilgisi ile
+                SnapshotBuilder builder = SnapshotBuilder.frame(frameIndex, frame.width(), frame.height())
+                        .barFillRatio(vr.bar("hp").orElse(1.0))
                         .templateHit(foundTemplate)
                         .state(fsm.current())
-                        .queuedActions(actionQueue.size())
-                        .build();
+                        .queuedActions(actionQueue.size());
+                for (var a : vr.anchorHits()) {
+                    builder = builder.addAnchorHit(a.name());
+                }
+                Snapshot snapshot = builder.build();
 
-                // 5. Modülleri değerlendir
-                for (AutomationModule mod : modules) {
-                    try {
-                        mod.evaluate(snapshot, actionQueue);
-                    } catch (RuntimeException e) {
-                        Log.warn(MainWorker.class, mod.name() + " hata: " + e.getMessage());
+                // 4. Modülleri değerlendir — yalnızca MONITORING / ACTING durumunda
+                FSMState current = fsm.current();
+                if (current == FSMState.MONITORING || current == FSMState.ACTING) {
+                    for (AutomationModule mod : modules) {
+                        try {
+                            mod.evaluate(snapshot, actionQueue);
+                        } catch (RuntimeException e) {
+                            Log.warn(MainWorker.class, mod.name() + " hata: " + e.getMessage());
+                        }
                     }
                 }
 

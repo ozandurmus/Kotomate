@@ -1,7 +1,14 @@
 package com.kotomate.vision;
 
+import static org.bytedeco.opencv.global.opencv_core.CV_8UC3;
+
+import org.bytedeco.javacpp.BytePointer;
+import org.bytedeco.opencv.opencv_core.Mat;
+
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * VisionEngine: tüm görüntü analiz araçlarını tek arayüzde toplar.
@@ -39,30 +46,43 @@ public final class VisionEngine {
     }
 
     public VisionEngine(List<AnchorMatcher> anchors, List<TemplateDef> templates) {
-        this.anchors = anchors;
-        this.templates = templates;
+        this.anchors = new ArrayList<>(anchors != null ? anchors : List.of());
+        this.templates = new ArrayList<>(templates != null ? templates : List.of());
         this.templateMatcher = new TemplateMatcher(0.8);
         this.barReader = new BarReader();
     }
 
     /**
-     * Bölge bilgisiyle analiz — bar okuma bölgesi de belirlenir.
+     * Bölge bilgisiyle analiz — tek geçişte bar, template ve anchor sonuçlarını döner.
+     * Motorun durumunu değiştirmez.
      */
-    public double analyze(CapturedFrame frame, Region barRegion, List<CapturedFrame> referenceFrames) {
+    public VisionResult analyze(CapturedFrame frame, Region barRegion, List<CapturedFrame> referenceFrames) {
+        List<TemplateRef> refs = new ArrayList<>();
+        if (referenceFrames != null) {
+            for (int i = 0; i < referenceFrames.size(); i++) {
+                CapturedFrame ref = referenceFrames.get(i);
+                if (ref == null) continue;
+                TemplateDef def = i < templates.size() ? templates.get(i) : null;
+                refs.add(new TemplateRef(def != null ? def.name() : "ref_" + i, ref));
+            }
+        }
+        return analyzeRefs(frame, barRegion, refs);
+    }
+
+    /** Named-reference variant of {@link #analyze(CapturedFrame, Region, List)}. */
+    public VisionResult analyzeRefs(CapturedFrame frame, Region barRegion, List<TemplateRef> refs) {
         if (frame == null) throw new IllegalArgumentException("frame null olamaz");
-
-        this.barRegion = barRegion;
-        double barRatio = barRegion != null ? barReader.read(frame, barRegion.x(), barRegion.y(), barRegion.width(), barRegion.height()) : 1.0;
-        checkAnchors(frame);
-        matchTemplates(frame, referenceFrames);
-
-        return barRatio;
+        Map<String, Double> bars = new HashMap<>();
+        if (barRegion != null) {
+            bars.put("hp", barReader.read(frame, barRegion.x(), barRegion.y(), barRegion.width(), barRegion.height()));
+        }
+        return new VisionResult(frame.timestampMs(), bars, matchRefs(frame, refs), checkAnchors(frame));
     }
 
     /**
      * Basit analiz — referans frame'leri kullanır, bar bölge info'sundan çıkar.
      */
-    public double analyze(CapturedFrame frame, List<CapturedFrame> referenceFrames) {
+    public VisionResult analyze(CapturedFrame frame, List<CapturedFrame> referenceFrames) {
         return analyze(frame, null, referenceFrames);
     }
 
@@ -79,9 +99,8 @@ public final class VisionEngine {
     public List<AnchorMatcher.AnchorStats> checkAnchors(CapturedFrame frame) {
         List<AnchorMatcher.AnchorStats> hit = new ArrayList<>();
         for (AnchorMatcher a : anchors) {
-            AnchorMatcher.AnchorStats stats = a.stats(frame);
-            if (stats.pixelCount() > 0) {
-                hit.add(stats);
+            if (a.matches(frame)) {
+                hit.add(a.stats(frame));
             }
         }
         return hit;
@@ -91,13 +110,27 @@ public final class VisionEngine {
      * Şablon eşleme — tüm referansları tarar, eşleşenleri döner.
      */
     public List<TemplateMatcher.Match> matchTemplates(CapturedFrame frame, List<CapturedFrame> referenceFrames) {
+        List<TemplateRef> refs = new ArrayList<>();
+        if (referenceFrames != null) {
+            for (int i = 0; i < referenceFrames.size(); i++) {
+                CapturedFrame ref = referenceFrames.get(i);
+                if (ref == null) continue;
+                TemplateDef def = i < templates.size() ? templates.get(i) : null;
+                refs.add(new TemplateRef(def != null ? def.name() : "ref_" + i, ref));
+            }
+        }
+        return matchRefs(frame, refs);
+    }
+
+    private List<TemplateMatcher.Match> matchRefs(CapturedFrame frame, List<TemplateRef> refs) {
         List<TemplateMatcher.Match> matches = new ArrayList<>();
-        if (referenceFrames == null || referenceFrames.isEmpty()) return matches;
-        for (int i = 0; i < referenceFrames.size(); i++) {
-            TemplateDef def = i < templates.size() ? templates.get(i) : null;
-            String name = def != null ? def.name() : "ref_" + i;
-            TemplateMatcher.Match m = templateMatcher.match(frame, referenceFrames.get(i), name);
-            if (m != null) matches.add(m);
+        if (refs == null || refs.isEmpty()) return matches;
+        try (BytePointer framePtr = new BytePointer(frame.pixels());
+             Mat src = new Mat(frame.height(), frame.width(), CV_8UC3, framePtr)) {
+            for (TemplateRef ref : refs) {
+                TemplateMatcher.Match m = templateMatcher.match(src, frame.width(), frame.height(), ref.frame(), ref.name());
+                if (m != null) matches.add(m);
+            }
         }
         return matches;
     }
