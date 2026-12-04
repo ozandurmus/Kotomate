@@ -4,74 +4,104 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Properties;
+import java.util.Map;
 
 /**
- * modules.conf JSON benzeri metin dosyası okuyucu.
- * resources/ klasöründen modül yapılandırmasını yükler.
+ * modules.conf okuyucu — satır tabanlı key=value formatı.
+ * Format:
+ *   bar NAME X Y W H [key=value ...]
+ *   module TYPE NAME [key=value ...]
  */
 public final class ModuleConfig {
 
-    /** Tek bir modül tanımı. */
-    public record ModuleDef(
-            String type,
-            String name,
-            int priority,
-            String[] params) {
-        public ModuleDef {
-            if (type == null || type.isBlank()) throw new IllegalArgumentException("type boş olamaz");
+    private static final int DEFAULT_PRIORITY = 10;
+
+    /** Bar okuma bölgesi tanımı. */
+    public record BarDef(String name, int x, int y, int width, int height, Map<String, String> params) {
+        public BarDef {
+            if (name == null || name.isBlank()) throw new IllegalArgumentException("name boş olamaz");
+            params = params != null ? Map.copyOf(params) : Map.of();
         }
     }
 
-    /** Tüm modül tanımları. */
-    public record ModulesConfig(List<ModuleDef> modules) {
+    /** Tek bir modül tanımı. */
+    public record ModuleDef(String type, String name, int priority, Map<String, String> params) {
+        public ModuleDef {
+            if (type == null || type.isBlank()) throw new IllegalArgumentException("type boş olamaz");
+            params = params != null ? Map.copyOf(params) : Map.of();
+        }
+    }
+
+    /** Tüm bar ve modül tanımları. */
+    public record ModulesConfig(List<BarDef> bars, List<ModuleDef> modules) {
         public ModulesConfig {
-            modules = modules != null ? modules : List.of();
+            bars = bars != null ? List.copyOf(bars) : List.of();
+            modules = modules != null ? List.copyOf(modules) : List.of();
+        }
+
+        public ModulesConfig(List<ModuleDef> modules) {
+            this(List.of(), modules);
         }
     }
 
     private static final String RESOURCE = "modules.conf";
 
-    /**
-     * modules.conf dosyasını oku — basit satır-tabanlı format.
-     * Format:
-     *   # Yorum satırı (atılşır)
-     *   module TYPE NAME [params...]
-     */
+    private ModuleConfig() {}
+
+    /** modules.conf dosyasını classpath'ten oku; yoksa boş config döner. */
     public static ModulesConfig load() throws IOException {
         try (InputStream in = Thread.currentThread().getContextClassLoader().getResourceAsStream(RESOURCE)) {
             if (in == null) {
-                return new ModulesConfig(List.of());
+                return new ModulesConfig(List.of(), List.of());
             }
             return parse(in);
         }
     }
 
-    private static ModulesConfig parse(InputStream in) throws IOException {
-        byte[] data = in.readAllBytes();
-        String text = new String(data, StandardCharsets.UTF_8);
-        List<ModuleDef> modules = new ArrayList<>();
-
-        for (String line : text.split("\\n")) {
-            line = line.trim();
-            if (line.isEmpty() || line.startsWith("#")) continue;
-
-            String[] parts = line.split("\\s+");
-            if (parts.length < 2 || !parts[0].equals("module")) continue;
-
-            String type = parts[1];
-            String name = parts.length > 2 ? parts[2] : type + "_module";
-            String[] params = new String[Math.max(0, parts.length - 3)];
-            System.arraycopy(parts, 3, params, 0, params.length);
-
-            modules.add(new ModuleDef(type, name, 10, params));
-        }
-
-        return new ModulesConfig(modules);
+    public static ModulesConfig parse(InputStream in) throws IOException {
+        return parseText(new String(in.readAllBytes(), StandardCharsets.UTF_8));
     }
 
-    public List<ModuleDef> modules() {
-        return modules();
+    public static ModulesConfig parseText(String text) {
+        List<BarDef> bars = new ArrayList<>();
+        List<ModuleDef> modules = new ArrayList<>();
+        if (text == null) return new ModulesConfig(bars, modules);
+
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] parts = line.split("\\s+");
+
+            try {
+                if (parts[0].equals("bar") && parts.length >= 6) {
+                    bars.add(new BarDef(parts[1],
+                            Integer.parseInt(parts[2]), Integer.parseInt(parts[3]),
+                            Integer.parseInt(parts[4]), Integer.parseInt(parts[5]),
+                            keyValues(parts, 6)));
+                } else if (parts[0].equals("module") && parts.length >= 2) {
+                    String type = parts[1];
+                    String name = parts.length > 2 && !parts[2].contains("=") ? parts[2] : type + "_module";
+                    Map<String, String> params = keyValues(parts, parts.length > 2 && !parts[2].contains("=") ? 3 : 2);
+                    int priority = DEFAULT_PRIORITY;
+                    String p = params.get("priority");
+                    if (p != null) priority = Integer.parseInt(p);
+                    modules.add(new ModuleDef(type, name, priority, params));
+                }
+            } catch (IllegalArgumentException e) {
+                System.err.println("[ModuleConfig] Geçersiz satır atlandı: " + line + " — " + e.getMessage());
+            }
+        }
+        return new ModulesConfig(bars, modules);
+    }
+
+    private static Map<String, String> keyValues(String[] parts, int from) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = from; i < parts.length; i++) {
+            int eq = parts[i].indexOf('=');
+            if (eq > 0) map.put(parts[i].substring(0, eq), parts[i].substring(eq + 1));
+        }
+        return map;
     }
 }
