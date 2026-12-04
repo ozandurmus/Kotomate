@@ -18,7 +18,7 @@ public final class ActionWorker {
     private final FSM fsm;
     private final ActionQueue actionQueue;
     private volatile boolean running;
-    private Thread thread;
+    private volatile Thread thread;
 
     public ActionWorker(FSM fsm, ActionQueue actionQueue) {
         if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
@@ -50,6 +50,10 @@ public final class ActionWorker {
             try {
                 Action action = actionQueue.poll(100);
                 if (action == null) continue;
+
+                // Duraklatılmış veya durdurulmuş iken eylem çalıştırma
+                FSMState state = fsm.current();
+                if (state == FSMState.PAUSED || state == FSMState.IDLE) continue;
 
                 // FSM: ACTING'e geç
                 fsm.transition(new Event.ActionQueued(action.id()));

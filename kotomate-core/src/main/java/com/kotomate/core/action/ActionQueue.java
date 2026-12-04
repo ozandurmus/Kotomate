@@ -44,6 +44,11 @@ public final class ActionQueue {
         return removed;
     }
 
+    public synchronized void clear() {
+        queue.clear();
+        notifyAll();
+    }
+
     public synchronized int size() {
         return queue.size();
     }
