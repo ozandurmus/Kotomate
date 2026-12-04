@@ -23,7 +23,6 @@ import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionEngine.TemplateDef;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -85,29 +84,60 @@ public class AppContext {
         modules = loadModules(inputProvider);
     }
 
+    /** Template referanslarını resources/templates/ altından yükle — hem IDE hem fat JAR için çalışır. */
     private List<CapturedFrame> loadTemplates() {
         try {
-            // Template dosyalarını resources/templates/ altından bul
-            Path templatesDir = Paths.get("src/main/resources/templates");
-            if (!Files.exists(templatesDir)) {
-                templatesDir = Paths.get("target/classes/templates");
+            // Classloader'dan templates/ klasöründeki PNG dosyalarını bul
+            String searchPath = "templates/";
+            java.util.Enumeration<java.net.URL> resources = Thread.currentThread()
+                    .getContextClassLoader().getResources(searchPath);
+
+            List<String> filenames = new ArrayList<>();
+            while (resources.hasMoreElements()) {
+                java.net.URL url = resources.nextElement();
+                String protocol = url.getProtocol();
+
+                if ("file".equals(protocol)) {
+                    // IDE çalışma zamanı — dosya sistemi
+                    String path = url.getPath();
+                    java.nio.file.Path dir = java.nio.file.Paths.get(java.net.URI.create(path));
+                    if (java.nio.file.Files.exists(dir)) {
+                        filenames.addAll(java.nio.file.Files.list(dir)
+                                .filter(p -> p.toString().toLowerCase().endsWith(".png"))
+                                .map(p -> p.toString())
+                                .toList());
+                    }
+                } else if ("jar".equals(protocol)) {
+                    // Fat JAR içinde — jar URL parse et
+                    String jarPath = url.toString();
+                    int innerStart = jarPath.indexOf("!/") + 2;
+                    String jarFile = jarPath.substring(0, innerStart - 1);
+
+                    try (java.util.jar.JarFile jar = new java.util.jar.JarFile(jarFile)) {
+                        java.util.Enumeration<java.util.jar.JarEntry> entries = jar.entries();
+                        while (entries.hasMoreElements()) {
+                            java.util.jar.JarEntry entry = entries.nextElement();
+                            String name = entry.getName();
+                            if (name.startsWith(searchPath)
+                                    && name.endsWith(".png")
+                                    && !entry.isDirectory()) {
+                                filenames.add(name);
+                            }
+                        }
+                    }
+                }
             }
-            if (!Files.exists(templatesDir)) {
-                Log.info("AppContext", "templates/ klasörü yok — referans frame'ler boş");
-                return List.of();
-            }
-            List<String> filenames = Files.list(templatesDir)
-                    .filter(p -> p.toString().toLowerCase().endsWith(".png"))
-                    .map(Path::toString)
-                    .toList();
+
             if (filenames.isEmpty()) {
-                Log.info("AppContext", "templates/ klasörü boş — referans frame'ler yok");
+                Log.info("AppContext", "templates/ klasörü boş veya bulunamadı — referans frame'ler yok");
                 return List.of();
             }
-            TemplateLoader.LoadedTemplates loaded = TemplateLoader.loadAll(filenames);
+
+            Log.info("AppContext", filenames.size() + " template dosyası bulundu: " + filenames);
+            TemplateLoader.LoadedTemplates loaded = TemplateLoader.loadAll(filenames, false);
             return TemplateLoader.toFrames(loaded);
-        } catch (IOException e) {
-            Log.error("AppContext", "template yükleme hatası: " + e.getMessage());
+        } catch (Exception e) {
+            Log.error("AppContext", "template yükleme hatası: " + e.getMessage(), e);
             return List.of();
         }
     }

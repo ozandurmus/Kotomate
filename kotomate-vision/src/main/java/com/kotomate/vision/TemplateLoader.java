@@ -46,12 +46,22 @@ public final class TemplateLoader {
 
     /**
      * Belirtilen filenames ile referans frame'leri yükle.
+     * Filenames sınıfında zaten templates/ ön eki varsa eklenmez.
      */
     public static LoadedTemplates loadAll(List<String> filenames) throws IOException {
+        return loadAll(filenames, true);
+    }
+
+    /**
+     * Belirtilen filenames ile referans frame'leri yükle.
+     * @param filenames PNG dosya isimleri veya yolları
+     * @param prependPrefix templates/ ön eki ekle (false: zaten tam yol)
+     */
+    public static LoadedTemplates loadAll(List<String> filenames, boolean prependPrefix) throws IOException {
         List<TemplateFile> templates = new ArrayList<>();
         for (String filename : filenames) {
             try {
-                String path = TEMPLATE_DIR + filename;
+                String path = prependPrefix ? TEMPLATE_DIR + filename : filename;
                 try (InputStream in = Thread.currentThread().getContextClassLoader().getResourceAsStream(path)) {
                     if (in == null) {
                         System.err.println("[TemplateLoader] Dosya bulunamadı: " + path + " — atlandı");
