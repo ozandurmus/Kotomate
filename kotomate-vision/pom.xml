@@ -22,12 +22,12 @@
         <dependency>
             <groupId>org.bytedeco</groupId>
             <artifactId>opencv</artifactId>
-            <classifier>macosx-arm64</classifier>
+            <classifier>${javacpp.platform}</classifier>
         </dependency>
         <dependency>
             <groupId>org.bytedeco</groupId>
             <artifactId>openblas</artifactId>
-            <classifier>macosx-arm64</classifier>
+            <classifier>${javacpp.platform}</classifier>
         </dependency>
     </dependencies>
 </project>
