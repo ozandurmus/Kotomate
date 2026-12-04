@@ -38,6 +38,6 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 
 ## Wave 3 — P2 Usability & Controls
 
-- [ ] **`p2-ui-controls-and-roi`**
+- [x] **`p2-ui-controls-and-roi`**
   - **Scope:** Add per-module enable/disable toggles, threshold/key configuration controls, and live ROI preview overlay to `MainWindow`.
   - **Files:** `kotomate-app/src/main/java/com/kotomate/app/MainWindow.java`, `kotomate-app/src/main/java/com/kotomate/app/AppContext.java`

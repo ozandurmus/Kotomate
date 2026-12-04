@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B test` PASS (69/69 JUnit 5 tests across 10 test classes including `InputTimingAndHotkeyTest`)
+- **Build & Test Baseline:** `mvn -B test` PASS (70/70 JUnit 5 tests across 11 test classes including `MainWorkerTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -32,8 +32,12 @@
 
 1. **`p1-input-timing-hotkey` (merged):** Added `KeyTiming` (`40–90 ms`), `Sleeper`, `HumanizedInputProvider` decorator, `RobotInputProvider` held-key tracking + `releaseAll()`, listen-only `HotkeyListener` + `NativeHotkeyListener`, `ActionQueue.clear()`, `ActionWorker` `PAUSED`/`IDLE` gating, `AppContext` `F12` `emergencyStop()` / `resume()` / `shutdown()`, `kotomate-app` dependency in `kotomate-test/pom.xml`, and `InputTimingAndHotkeyTest` (69/69 tests passing).
 
-## Remaining Open Gaps (Next: Wave 3)
+## Wave 3 Resolved Items (2026-12-05)
 
-1. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
-2. **Sample PNG placeholders:** The 3 tiny placeholder PNGs in `kotomate-app/src/main/resources/templates/*.png` trigger `Error skipping PNG metadata` in `ImageIO.read` during `AppContext` startup (observed in Wave 2b test run); replace with valid PNGs or real calibrated templates.
-3. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
+1. **`p2-ui-controls-and-roi` (merged):** Added thread-safe `CopyOnWriteArraySet<AutomationModule>` module toggling in `AppContext` & `MainWorker`, per-module `CheckBox` toggles + `Duraklat`/`Devam` buttons + multi-bar live status (`HP`/`MP`, `Kuyruk`, `Acil Durdurma: F12`) in `MainWindow` wired in `Main`, and `MainWorkerTest` (70/70 tests passing).
+
+## Remaining Open Gaps / Calibration Notes
+
+1. **Sample PNG placeholders:** The 3 tiny placeholder PNGs in `kotomate-app/src/main/resources/templates/*.png` trigger `Error skipping PNG metadata` in `ImageIO.read` during `AppContext` startup; replace with real calibrated templates (via `Kalibrasyon` button -> `~/.kotomate/templates`).
+2. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
+3. **Interactive UI & live game verification:** `MainWindow` layout, `CalibrationDialog` drag/crop UX, and live `Robot` / `F12` input against Knight Online require manual desktop testing on macOS/Windows (with macOS Accessibility permission granted).
