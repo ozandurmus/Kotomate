@@ -81,6 +81,11 @@ public class AppContext {
     }
 
     public AppContext(InputProvider inputProvider, HotkeyListener hotkeyListener) {
+        this(inputProvider, hotkeyListener, new RegionCaptureSource(200, 100, 960, 540));
+    }
+
+    public AppContext(InputProvider inputProvider, HotkeyListener hotkeyListener, CaptureSource captureSource) {
+        if (captureSource == null) throw new IllegalArgumentException("captureSource must not be null");
         if (hotkeyListener == null) throw new IllegalArgumentException("hotkeyListener must not be null");
         if (inputProvider == null) throw new IllegalArgumentException("inputProvider must not be null");
         this.fsm = new FSM();
@@ -95,8 +100,8 @@ public class AppContext {
             throw new IllegalStateException("config yüklenemedi", e);
         }
 
-        // Region capture — oyun penceresi 960x540 civarı varsayılır
-        this.captureSource = new RegionCaptureSource(200, 100, 960, 540);
+        // Capture source — varsayılan: oyun penceresi 960x540 civarı bölge
+        this.captureSource = captureSource;
 
         // Template referansları yükle — resources/templates/*.png
         this.referenceFrames = loadTemplates();

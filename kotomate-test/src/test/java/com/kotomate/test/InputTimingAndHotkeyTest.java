@@ -188,7 +188,7 @@ class InputTimingAndHotkeyTest {
             @Override public void register(KeyCode key, Runnable callback) { }
             @Override public void close() { }
         };
-        AppContext ctx = new AppContext(rec, noop);
+        AppContext ctx = new AppContext(rec, noop, new MockCaptureSource(8, 8, new byte[8 * 8 * 3]));
         ctx.fsm().transition(new Event.RunRequested());
         assertEquals(FSMState.MONITORING, ctx.fsm().current());
         ctx.actionQueue().offer(new Action("a", 1, () -> { }));
