@@ -42,7 +42,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 
 ## Wave 4 — P1 Bar Learning, Multi-Mob Combo Engine, Material UI & Windows Portable EXE
 
-- [ ] **`p1-profile-barlearn-and-farm-engine`** (W4a)
+- [x] **`p1-profile-barlearn-and-farm-engine`** (W4a)
   - **Scope:** `ProfileConfig` persistence (`~/.kotomate/profile.properties`, 0 external deps), `BarColorLearner` circular-mean HSV learning from cropped bar image, `VisionEngine.analyzeFull` ROI target nameplate matching, `PotionModule` `F1–F8` skill-bar switching + return, `MageFarmComboModule` (Z speed, skill speed, priority rotation, multi-mob nameplate whitelist), and `Wave4EngineTest`.
   - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-vision/.../BarColorLearner.java`, `VisionEngine.java`, `kotomate-modules/.../PotionModule.java`, `MageFarmComboModule.java`, `kotomate-test/**`
 

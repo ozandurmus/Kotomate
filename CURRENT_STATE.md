@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B test` PASS (70/70 JUnit 5 tests across 11 test classes including `MainWorkerTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (91/91 JUnit 5 tests across 12 test classes including `Wave4EngineTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
