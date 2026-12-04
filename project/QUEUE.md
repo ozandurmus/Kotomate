@@ -22,7 +22,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 
 ## Wave 1.5 — P0 Unit & Replay Tests (After Wave 1 Merge)
 
-- [ ] **`p0-unit-tests-baseline`**
+- [x] **`p0-unit-tests-baseline`**
   - **Scope:** Add deterministic JUnit 5 unit and replay tests for `ActionQueue`, `ModuleConfig`, `Debouncer`, `SnapshotBuilder`, `FSM` (`PAUSED` invariant), `HsvAnalyzer`, `BarReader`, `PotionModule`, and `MageFarmModule`.
   - **Files:** `kotomate-test/src/test/java/com/kotomate/test/**`
 

@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B test` PASS after Wave 1 merges (14/14 JUnit 5 tests in `kotomate-test/src/test/java/com/kotomate/test/FSMTest.java`)
+- **Build & Test Baseline:** `mvn -B test` PASS (47/47 JUnit 5 tests across `FSMTest`, `ActionQueueTest`, `ModuleConfigTest`, `DebouncerTest`, `SnapshotBuilderTest`, `HsvAnalyzerTest`, `VisionEngineTest`, `ModulesTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -20,9 +20,13 @@
 3. **`p0-calibration-ui-fix` (merged):** Fixed `CalibrationDialog` duplicate child crash, attached overlay to `MainWindow` `StackPane`, offloaded capture & `FrameSaver.save` to virtual threads, fixed double-offset crop, replaced double-click with `Kaydet`/`İptal` (`Enter`/`Escape`), updated `FrameSaver` to `~/.kotomate/templates` (`Locale.ROOT`), added `Platform.runLater` coalescing in `MainWindow`, and untracked `kotomate-app/dependency-reduced-pom.xml`.
 4. **`p2-cross-platform-ci` (merged):** Added OS-activated `javacpp.platform` Maven profiles (`macosx-arm64`, `windows-x86_64`, `linux-x86_64`) and `.github/workflows/ci.yml`.
 
-## Remaining Open Gaps (Next: Wave 1.5 → Wave 2)
+## Wave 1.5 Resolved Items (2026-12-05)
 
-1. **Test coverage gap (Wave 1.5):** Only `FSMTest` (14 tests) exists; `ActionQueue`, `ModuleConfig`, `Debouncer`, `SnapshotBuilder`, `FSM` `PAUSED` invariant, `HsvAnalyzer`, `BarReader`, `PotionModule`, and `MageFarmModule` still need unit/replay tests.
-2. **Multi-bar HSV & `BarSpec` (Wave 2a):** `BarReader` still checks only `saturation >= 0.15` without HSV hue filtering; `Snapshot` / `MainWorker` need multi-bar support for HP + MP.
-3. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
+1. **`p0-unit-tests-baseline` (merged):** Added 33 new JUnit 5 tests (total 47 passing) covering `FSM` (`PAUSED` invariant), `ActionQueue`, `ModuleConfig`, `Debouncer`, `SnapshotBuilder` (`tr-TR` locale), `HsvAnalyzer`, `VisionEngine`, `PotionModule`, and `MageFarmModule`.
+
+## Remaining Open Gaps (Next: Wave 2a → Wave 2b → Wave 3)
+
+1. **Multi-bar HSV & `BarSpec` (Wave 2a):** `BarReader` still checks only `saturation >= 0.15` without HSV hue filtering; `Snapshot` / `MainWorker` need multi-bar support for HP + MP.
+2. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
+3. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
 4. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
