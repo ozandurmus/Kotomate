@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (93/93 JUnit 5 tests across 13 test classes including `Wave4AppIntegrationTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (96/96 JUnit 5 tests across 14 test classes including `RegionOverlayTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -41,6 +41,10 @@
 1. **`p1-profile-barlearn-and-farm-engine` (merged):** Added `ProfileConfig` persistence (`~/.kotomate/profile.properties`), `BarColorLearner` circular-mean HSV learning, `VisionEngine.analyzeFull` ROI nameplate matching, `PotionModule` `F1–F8` skill-bar switching, `MageFarmComboModule` (Z speed, skill speed, priority combo, multi-mob nameplate whitelist), and `Wave4EngineTest` (91/91 tests).
 2. **`p1-material-ui-and-calibration-flow` (merged):** Added `Launcher`, `CalibrationDialog` one-click HP/MP bar & multi-mob nameplate screen picker, `AppContext` & `MainWorker` live profile + `BarColorLearner` + `analyzeFull` (`ScreenCaptureSource` default), Material Light `MainWindow` + `kotomate-material.css` with collapsible sidebar, `F1–F8`/`1–0` pickers, multi-mob thumbnails, draggable Mini HUD, and `Wave4AppIntegrationTest` (93/93 tests).
 3. **`p1-windows-portable-exe-ci` (merged):** Updated `maven-shade-plugin` `Launcher` + `ServicesResourceTransformer` and added `.github/workflows/release-windows.yml` (`jpackage --type app-image` -> `Kotomate-Windows-x64.zip`).
+
+## Wave 5 Resolved Items (2026-12-05)
+
+1. **`p2-region-visualizer-overlay` (merged):** Added click-through transparent `RegionOverlay` framing HP (`#EF4444`), MP (`#3B82F6`), and `HEDEF` (`#22C55E`) regions on screen, wired `[ ] Bölgeleri Göster` in `MainWindow` + `Main`, and `RegionOverlayTest` (96/96 tests).
 
 ## Remaining Open Gaps / Calibration Notes
 

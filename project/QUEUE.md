@@ -51,6 +51,20 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
   - **Files:** `kotomate-app/**`, `kotomate-app/src/main/resources/kotomate-material.css`, `kotomate-test/**`
 
 - [x] **`p1-windows-portable-exe-ci`** (W4c — serial after W4b)
+
+## Wave 5 — SEGE-MACRO Region Visualizer Overlay
+
+- [x] **`p2-region-visualizer-overlay`**
+  - **Scope:** Click-through hollow JavaFX `RegionOverlay` framing calibrated HP, MP, and target nameplate ROIs, toggled via `[ ] Bölgeleri Göster` in `MainWindow`.
+  - **Files:** `kotomate-app/.../RegionOverlay.java`, `MainWindow.java`, `Main.java`, `kotomate-test/.../RegionOverlayTest.java`
+
+## Wave 6 — Mage Nova AoE & Mage TP Suite
+
+- [ ] **`p1-mouse-click-and-mage-nova-aoe`** (W6a)
+  - **Scope:** Add `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, and `MainWindow` Farm Nova UI + `Wave6NovaTest`.
+
+- [ ] **`p1-mage-tp-suite`** (W6b — serial after W6a)
+  - **Scope:** `ProfileConfig.TpConfig` + `PartyMember`, `ChatTextReader` + `TesseractCliChatReader`, `MageTpModule` (`mage_text_tp` fuzzy nick + `tp`/`tptp`/`4444` trigger, `mage_pt_cekme` sequential party pull), `Mage TP` UI tab + `MainWorker` wiring, and `MageTpTest`.
   - **Scope:** Update `maven-shade-plugin` to `com.kotomate.app.Launcher`, add `windows-x86_64` JavaFX classifier profile if needed, and add `.github/workflows/release-windows.yml` running `jpackage --type app-image` on `windows-latest` to produce zero-install `Kotomate-Windows-x64.zip` (`Kotomate.exe`).
   - **Files:** `pom.xml`, `kotomate-app/pom.xml`, `.github/workflows/release-windows.yml`
   - **Scope:** Add per-module enable/disable toggles, threshold/key configuration controls, and live ROI preview overlay to `MainWindow`.
