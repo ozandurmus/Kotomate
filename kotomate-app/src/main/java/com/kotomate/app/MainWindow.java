@@ -1,6 +1,7 @@
 package com.kotomate.app;
 
 import com.kotomate.core.fsm.FSMState;
+import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.core.snapshot.SnapshotPublisher;
 import com.kotomate.modules.AutomationModule;
@@ -22,9 +23,11 @@ public class MainWindow {
     private final Label statusLabel;
     private final Button startButton;
     private final Button stopButton;
+    private final Button calibrateButton;
     private final ListView<String> moduleView;
     private Runnable onStart;
     private Runnable onStop;
+    private Runnable onCalibrate;
 
     public MainWindow(List<AutomationModule> modules, SnapshotPublisher publisher) {
         Text title = new Text("Kotomate");
@@ -43,6 +46,12 @@ public class MainWindow {
             if (onStop != null) onStop.run();
         });
 
+        calibrateButton = new Button("Kalibrasyon");
+        calibrateButton.setOnAction(e -> {
+            if (onCalibrate != null) onCalibrate.run();
+        });
+        calibrateButton.setStyle("-fx-text-fill: #ff9800; -fx-border-color: #ff9800;");
+
         moduleView = new ListView<>(FXCollections.observableArrayList(
                 modules.stream().map(AutomationModule::name)
                         .collect(java.util.stream.Collectors.toList())));
@@ -52,9 +61,21 @@ public class MainWindow {
 
         VBox infoBox = new VBox(5, title, statusLabel);
 
-        root = new VBox(10, infoBox, moduleScroll, startButton, stopButton);
+        root = new VBox(10, infoBox, moduleScroll, calibrateButton, startButton, stopButton);
         root.setSpacing(10);
         root.setStyle("-fx-padding: 15;");
+    }
+
+    /** Son frame yakalandı — UI güncelle. */
+    public void onCalibrated(String name) {
+        Log.info("MainWindow", "Yeni template eklendi: " + name);
+        // Mevcut modül listesine yeni template'i ekle
+        java.util.List<String> current = moduleView.getItems();
+        java.util.ArrayList<String> updated = new java.util.ArrayList<>(current);
+        if (!updated.contains("cal:" + name)) {
+            updated.add("cal:" + name);
+            moduleView.setItems(FXCollections.observableArrayList(updated));
+        }
     }
 
     public void updateStatus(Snapshot snapshot) {
@@ -70,6 +91,10 @@ public class MainWindow {
 
     public void setOnStop(Runnable onStop) {
         this.onStop = onStop;
+    }
+
+    public void setOnCalibrate(Runnable onCalibrate) {
+        this.onCalibrate = onCalibrate;
     }
 
     public VBox getRoot() {

@@ -14,6 +14,8 @@ import javafx.stage.Stage;
 public class Main extends Application {
     private AppContext context;
     private MainWorker mainWorker;
+    private MainWindow window;
+    private CalibrationDialog calibDialog;
 
     @Override
     public void start(Stage stage) {
@@ -22,7 +24,7 @@ public class Main extends Application {
         Log.info(Main.class, context.productConfig().name() + " " + context.productConfig().version());
         Log.info(Main.class, "Starting: " + context.productConfig().tagline());
 
-        MainWindow window = new MainWindow(
+        window = new MainWindow(
                 context.modules(),
                 context.snapshotPublisher());
 
@@ -34,6 +36,18 @@ public class Main extends Application {
         window.setOnStop(() -> {
             context.stop();
             Log.info(Main.class, "Kotomate durdu");
+        });
+
+        // Kalibrasyon callback
+        window.setOnCalibrate(() -> {
+            if (calibDialog == null) {
+                calibDialog = new CalibrationDialog(
+                        window.getRoot(),
+                        context.captureSource(),
+                        context.referenceFrames(),
+                        window::onCalibrated);
+            }
+            calibDialog.show();
         });
 
         context.snapshotPublisher().subscribe(window::updateStatus);
