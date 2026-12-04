@@ -38,16 +38,26 @@ public final class TemplateMatcher {
         if (templateName == null || templateName.isBlank()) throw new IllegalArgumentException("templateName must not be blank");
         if (reference.width() > frame.width() || reference.height() > frame.height()) return null;
         try (BytePointer framePtr = new BytePointer(frame.pixels());
-             BytePointer refPtr = new BytePointer(reference.pixels());
-             Mat src = new Mat(frame.height(), frame.width(), CV_8UC3, framePtr);
+             Mat src = new Mat(frame.height(), frame.width(), CV_8UC3, framePtr)) {
+            return match(src, frame.width(), frame.height(), reference, templateName);
+        }
+    }
+
+    /** Matches against an already-allocated source Mat so callers can reuse it across templates. */
+    Match match(Mat src, int frameWidth, int frameHeight, CapturedFrame reference, String templateName) {
+        if (src == null) throw new IllegalArgumentException("src must not be null");
+        if (reference == null) return null;
+        if (templateName == null || templateName.isBlank()) throw new IllegalArgumentException("templateName must not be blank");
+        if (reference.width() > frameWidth || reference.height() > frameHeight) return null;
+        try (BytePointer refPtr = new BytePointer(reference.pixels());
              Mat templ = new Mat(reference.height(), reference.width(), CV_8UC3, refPtr);
-             Mat result = new Mat()) {
+             Mat result = new Mat();
+             DoublePointer minVal = new DoublePointer(1);
+             DoublePointer maxVal = new DoublePointer(1);
+             Point minLoc = new Point();
+             Point maxLoc = new Point();
+             Mat mask = new Mat()) {
             matchTemplate(src, templ, result, TM_CCOEFF_NORMED);
-            DoublePointer minVal = new DoublePointer(1);
-            DoublePointer maxVal = new DoublePointer(1);
-            Point minLoc = new Point();
-            Point maxLoc = new Point();
-            Mat mask = new Mat();
             minMaxLoc(result, minVal, maxVal, minLoc, maxLoc, mask);
             double confidence = maxVal.get(0);
             if (confidence < threshold) return null;
