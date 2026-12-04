@@ -9,3 +9,5 @@ out/
 .eclipse/
 .classpath
 .project
+.kotomate/
+dependency-reduced-pom.xml
