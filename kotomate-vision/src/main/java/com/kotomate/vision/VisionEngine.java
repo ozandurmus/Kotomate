@@ -2,11 +2,12 @@ package com.kotomate.vision;
 
 import static org.bytedeco.opencv.global.opencv_core.CV_8UC3;
 
+import com.kotomate.core.config.BarSpec;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.opencv.opencv_core.Mat;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -69,10 +70,40 @@ public final class VisionEngine {
         return analyzeRefs(frame, barRegion, refs);
     }
 
+    /** Multi-bar variant: measures every {@link BarSpec} into {@code VisionResult.bars()}. */
+    public VisionResult analyzeBars(CapturedFrame frame, List<BarSpec> bars, List<CapturedFrame> referenceFrames) {
+        return analyzeRefs(frame, bars, toRefs(referenceFrames));
+    }
+
+    /** Multi-bar named-reference variant. */
+    public VisionResult analyzeRefs(CapturedFrame frame, List<BarSpec> bars, List<TemplateRef> refs) {
+        if (frame == null) throw new IllegalArgumentException("frame null olamaz");
+        Map<String, Double> result = new LinkedHashMap<>();
+        if (bars != null) {
+            for (BarSpec spec : bars) {
+                result.put(spec.name(), barReader.read(frame, spec));
+            }
+        }
+        return new VisionResult(frame.timestampMs(), result, matchRefs(frame, refs), checkAnchors(frame));
+    }
+
+    private List<TemplateRef> toRefs(List<CapturedFrame> referenceFrames) {
+        List<TemplateRef> refs = new ArrayList<>();
+        if (referenceFrames != null) {
+            for (int i = 0; i < referenceFrames.size(); i++) {
+                CapturedFrame ref = referenceFrames.get(i);
+                if (ref == null) continue;
+                TemplateDef def = i < templates.size() ? templates.get(i) : null;
+                refs.add(new TemplateRef(def != null ? def.name() : "ref_" + i, ref));
+            }
+        }
+        return refs;
+    }
+
     /** Named-reference variant of {@link #analyze(CapturedFrame, Region, List)}. */
     public VisionResult analyzeRefs(CapturedFrame frame, Region barRegion, List<TemplateRef> refs) {
         if (frame == null) throw new IllegalArgumentException("frame null olamaz");
-        Map<String, Double> bars = new HashMap<>();
+        Map<String, Double> bars = new LinkedHashMap<>();
         if (barRegion != null) {
             bars.put("hp", barReader.read(frame, barRegion.x(), barRegion.y(), barRegion.width(), barRegion.height()));
         }
@@ -83,7 +114,7 @@ public final class VisionEngine {
      * Basit analiz — referans frame'leri kullanır, bar bölge info'sundan çıkar.
      */
     public VisionResult analyze(CapturedFrame frame, List<CapturedFrame> referenceFrames) {
-        return analyze(frame, null, referenceFrames);
+        return analyze(frame, (Region) null, referenceFrames);
     }
 
     /**

@@ -24,9 +24,14 @@ public sealed interface Event permits Event.FrameCaptured, Event.AnchorHit, Even
         }
     }
 
-    record BarRead(double fillRatio) implements Event {
+    record BarRead(String barName, double fillRatio) implements Event {
         public BarRead {
+            if (barName == null || barName.isBlank()) throw new IllegalArgumentException("barName must not be blank");
             if (fillRatio < 0.0 || fillRatio > 1.0) throw new IllegalArgumentException("fillRatio must be in [0,1]");
+        }
+
+        public BarRead(double fillRatio) {
+            this("hp", fillRatio);
         }
     }
 

@@ -52,4 +52,9 @@ public final class HsvAnalyzer {
         if (!frame.inBounds(x, y)) return 0.0;
         return rgbToHsv(frame.red(x, y), frame.green(x, y), frame.blue(x, y))[1];
     }
+
+    public double[] hsvAt(CapturedFrame frame, int x, int y) {
+        if (!frame.inBounds(x, y)) return new double[]{0.0, 0.0, 0.0};
+        return rgbToHsv(frame.red(x, y), frame.green(x, y), frame.blue(x, y));
+    }
 }
