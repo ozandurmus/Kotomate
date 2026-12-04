@@ -32,7 +32,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
   - **Scope:** Add `BarSpec` in `kotomate-core` with HSV hue/saturation/value ranges (including hue wrap-around for red HP), column-based `BarReader.read(frame, spec)`, multi-bar `Snapshot` (`Map<String, Double>` + backwards-compatible `barFillRatio()`), `PotionModule` bound to named bar, and `MainWorker` wiring.
   - **Files:** `kotomate-core/**`, `kotomate-vision/**`, `kotomate-modules/**`, `kotomate-app/.../MainWorker.java`, `kotomate-test/**`
 
-- [ ] **`p1-input-timing-hotkey`** (W2b — serial after W2a)
+- [x] **`p1-input-timing-hotkey`** (W2b — serial after W2a)
   - **Scope:** `Robot` sends keys only (`HumanizedInputProvider` decorator with 40–90 ms hold jitter), `JNativeHook` listens only (`HotkeyListener` / `NativeHotkeyListener`), `F12` global Emergency Stop (`PauseRequested` + `ActionQueue.clear()` + `input.releaseAll()`), and `ActionWorker` FSM gating.
   - **Files:** `kotomate-input/**`, `kotomate-core/.../ActionQueue.java`, `kotomate-app/.../ActionWorker.java`, `kotomate-app/.../AppContext.java`, `kotomate-app/.../Main.java`, `kotomate-test/**`
 

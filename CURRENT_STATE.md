@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B test` PASS (61/61 JUnit 5 tests across 9 test classes including `MultiBarTest`)
+- **Build & Test Baseline:** `mvn -B test` PASS (69/69 JUnit 5 tests across 10 test classes including `InputTimingAndHotkeyTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -28,8 +28,12 @@
 
 1. **`p1-multi-bar-hsv` (merged):** Added `BarSpec` with HSV hue wrap-around (`340..20`), column-based `BarReader.read(frame, BarSpec)`, `VisionEngine.analyzeBars(...)`, multi-bar `Snapshot` + `SnapshotBuilder` (preserving `barFillRatio()` compatibility), `PotionModule` bound to named bar (`hp`/`mp`), `modules.conf` `hp`+`mp` config, `kotomate-core` dependency in `kotomate-vision/pom.xml`, and `MultiBarTest` (61/61 tests passing).
 
-## Remaining Open Gaps (Next: Wave 2b → Wave 3)
+## Wave 2b Resolved Items (2026-12-05)
 
-1. **Humanized input & F12 hotkey (Wave 2b):** `HumanizedInputProvider` (`40–90 ms`), `ActionQueue.clear()`, `ActionWorker` gating, and `F12` global `NativeHotkeyListener` remain to be implemented.
-2. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
+1. **`p1-input-timing-hotkey` (merged):** Added `KeyTiming` (`40–90 ms`), `Sleeper`, `HumanizedInputProvider` decorator, `RobotInputProvider` held-key tracking + `releaseAll()`, listen-only `HotkeyListener` + `NativeHotkeyListener`, `ActionQueue.clear()`, `ActionWorker` `PAUSED`/`IDLE` gating, `AppContext` `F12` `emergencyStop()` / `resume()` / `shutdown()`, `kotomate-app` dependency in `kotomate-test/pom.xml`, and `InputTimingAndHotkeyTest` (69/69 tests passing).
+
+## Remaining Open Gaps (Next: Wave 3)
+
+1. **UI Controls (Wave 3):** Per-module enable/disable toggles, live multi-bar display, and Pause/Resume controls in `MainWindow`.
+2. **Sample PNG placeholders:** The 3 tiny placeholder PNGs in `kotomate-app/src/main/resources/templates/*.png` trigger `Error skipping PNG metadata` in `ImageIO.read` during `AppContext` startup (observed in Wave 2b test run); replace with valid PNGs or real calibrated templates.
 3. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
