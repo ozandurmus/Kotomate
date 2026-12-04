@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (102/102 JUnit 5 tests across 15 test classes including `Wave6NovaTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (109/109 JUnit 5 tests across 16 test classes including `MageTpTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -49,6 +49,7 @@
 ## Wave 6 Resolved Items (2026-12-05)
 
 1. **`p1-mouse-click-and-mage-nova-aoe` (merged):** Added `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, Farm Nova UI controls, and `Wave6NovaTest` (102/102 tests).
+2. **`p1-mage-tp-suite` (merged):** Added `ProfileConfig.TpConfig` + `PartyMember`, `ChatTextReader` + `TesseractCliChatReader` (safe no-op if `tesseract` absent), `MageTpModule` (`matchChatTrigger` fuzzy Levenshtein nick + trigger words, `evaluateChat`, `pullParty`), async OCR hook in `AppContext` + `MainWorker`, `CHAT` box in `RegionOverlay`, `Mage TP` UI tab in `MainWindow` + `Main`, and `MageTpTest` (109/109 tests).
 
 ## Remaining Open Gaps / Calibration Notes
 

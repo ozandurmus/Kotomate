@@ -63,7 +63,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`p1-mouse-click-and-mage-nova-aoe`** (W6a)
   - **Scope:** Add `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, and `MainWindow` Farm Nova UI + `Wave6NovaTest`.
 
-- [ ] **`p1-mage-tp-suite`** (W6b — serial after W6a)
+- [x] **`p1-mage-tp-suite`** (W6b — serial after W6a)
   - **Scope:** `ProfileConfig.TpConfig` + `PartyMember`, `ChatTextReader` + `TesseractCliChatReader`, `MageTpModule` (`mage_text_tp` fuzzy nick + `tp`/`tptp`/`4444` trigger, `mage_pt_cekme` sequential party pull), `Mage TP` UI tab + `MainWorker` wiring, and `MageTpTest`.
   - **Scope:** Update `maven-shade-plugin` to `com.kotomate.app.Launcher`, add `windows-x86_64` JavaFX classifier profile if needed, and add `.github/workflows/release-windows.yml` running `jpackage --type app-image` on `windows-latest` to produce zero-install `Kotomate-Windows-x64.zip` (`Kotomate.exe`).
   - **Files:** `pom.xml`, `kotomate-app/pom.xml`, `.github/workflows/release-windows.yml`
