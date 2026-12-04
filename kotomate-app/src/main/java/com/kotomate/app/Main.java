@@ -15,6 +15,7 @@ public class Main extends Application {
     private MainWorker mainWorker;
     private MainWindow window;
     private CalibrationDialog calibDialog;
+    private RegionOverlay regionOverlay;
 
     @Override
     public void start(Stage stage) {
@@ -35,6 +36,11 @@ public class Main extends Application {
             Log.info(Main.class, "Kotomate durdu");
         });
 
+        regionOverlay = new RegionOverlay();
+        regionOverlay.update(context.profile());
+        window.setOnToggleRegions(regionOverlay::setVisible);
+        context.addProfileListener(regionOverlay::update);
+
         window.setOnPause(context::emergencyStop);
         window.setOnResume(context::resume);
 
@@ -54,6 +60,7 @@ public class Main extends Application {
 
     @Override
     public void stop() {
+        if (regionOverlay != null) regionOverlay.close();
         if (context != null) context.shutdown();
     }
 

@@ -100,6 +100,7 @@ public class MainWindow {
     private Runnable onStop;
     private Runnable onPause;
     private Runnable onResume;
+    private Consumer<Boolean> onToggleRegions;
     private Consumer<String> onPickBar;
     private Runnable onPickMob;
 
@@ -141,6 +142,10 @@ public class MainWindow {
         mpBar.getStyleClass().add("km-mp");
         CheckBox hud = new CheckBox("Mini HUD");
         hud.selectedProperty().addListener((o, a, on) -> setHudVisible(on));
+        CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
+        regionsBox.selectedProperty().addListener((o, a, on) -> {
+            if (onToggleRegions != null) onToggleRegions.accept(on);
+        });
 
         startButton.getStyleClass().add("km-pill");
         startButton.setOnAction(e -> {
@@ -157,7 +162,7 @@ public class MainWindow {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox bar = new HBox(12, toggle, title, new Label("HP"), hpBar, hpLabel, new Label("MP"), mpBar, mpLabel,
-                hud, spacer, startButton, pauseButton);
+                hud, regionsBox, spacer, startButton, pauseButton);
         bar.getStyleClass().add("km-topbar");
         return bar;
     }
@@ -595,6 +600,10 @@ public class MainWindow {
 
     public void setOnStop(Runnable onStop) {
         this.onStop = onStop;
+    }
+
+    public void setOnToggleRegions(Consumer<Boolean> onToggleRegions) {
+        this.onToggleRegions = onToggleRegions;
     }
 
     public void setOnPause(Runnable onPause) {
