@@ -7,9 +7,13 @@ import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
+/**
+ * Kotomate JavaFX uygulama giriş noktası.
+ * UI thread'i boş kalır — tüm iş sanal iş parçacıklarında (MainWorker, ActionWorker) yapılır.
+ */
 public class Main extends Application {
     private AppContext context;
-    private Thread mainWorker;
+    private MainWorker mainWorker;
 
     @Override
     public void start(Stage stage) {
@@ -23,11 +27,14 @@ public class Main extends Application {
                 context.snapshotPublisher());
 
         window.setOnStart(() -> {
-            context.setRunning(true);
-            startMainWorker();
+            mainWorker = context.start();
+            Log.info(Main.class, "Kotomate başlatıldı — MainWorker frameIndex: " + mainWorker.frameIndex());
         });
 
-        window.setOnStop(() -> context.setRunning(false));
+        window.setOnStop(() -> {
+            context.stop();
+            Log.info(Main.class, "Kotomate durdu");
+        });
 
         context.snapshotPublisher().subscribe(window::updateStatus);
 
@@ -37,25 +44,9 @@ public class Main extends Application {
         stage.show();
     }
 
-    private void startMainWorker() {
-        mainWorker = Thread.ofVirtual().start(() -> {
-            while (context.isRunning()) {
-                try {
-                    Thread.sleep(context.appConfig().pollIntervalMs());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
-        });
-    }
-
     @Override
     public void stop() {
-        context.setRunning(false);
-        if (mainWorker != null) {
-            try { mainWorker.join(2000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        }
+        context.stop();
     }
 
     public static void main(String[] args) { launch(args); }

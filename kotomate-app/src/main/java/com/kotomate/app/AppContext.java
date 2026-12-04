@@ -11,10 +11,19 @@ import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.MageFarmModule;
 import com.kotomate.modules.PotionModule;
+import com.kotomate.vision.AnchorMatcher;
+import com.kotomate.vision.CapturedFrame;
+import com.kotomate.vision.ScreenCaptureSource;
+import com.kotomate.vision.VisionEngine;
+import com.kotomate.vision.VisionEngine.Region;
 
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Uygulama bağlamı — tüm modüllerin ve worker'ların ortak sahip olduğu durum.
+ * MainWorker, ActionWorker ve UI tarafından okunur/yazılır.
+ */
 public class AppContext {
     private final FSM fsm;
     private final ActionQueue actionQueue;
@@ -23,7 +32,12 @@ public class AppContext {
     private final List<AutomationModule> modules;
     private final AppConfig appConfig;
     private final ProductConfig productConfig;
+    private final ScreenCaptureSource captureSource;
+    private final VisionEngine visionEngine;
     private volatile boolean running;
+
+    private MainWorker mainWorker;
+    private ActionWorker actionWorker;
 
     public AppContext() {
         this(new RobotInputProvider());
@@ -42,6 +56,11 @@ public class AppContext {
         } catch (java.io.IOException e) {
             throw new IllegalStateException("config yüklenemedi", e);
         }
+
+        // Vision araçları — boş liste ile başlar, calibration ile doldurulur
+        List<AnchorMatcher> anchors = List.of();
+        this.visionEngine = new VisionEngine(anchors, List.of());
+        this.captureSource = new ScreenCaptureSource();
 
         modules = new ArrayList<>();
         modules.add(new PotionModule(inputProvider, 0.3, KeyCode.Q, 2000));
@@ -74,6 +93,39 @@ public class AppContext {
 
     public ProductConfig productConfig() {
         return productConfig;
+    }
+
+    /** Ekran yakalama kaynağı — oyun penceresi koordinatlarıyla yapılandırılabilir. */
+    public ScreenCaptureSource captureSource() {
+        return captureSource;
+    }
+
+    /** Görüntü analiz motoru — template matching, bar okuma, anchor kontrolü. */
+    public VisionEngine visionEngine() {
+        return visionEngine;
+    }
+
+    /** MainWorker başlat — MainWorker gerçek yakalama-analiz-döngüsünü yürütür. */
+    public MainWorker start() {
+        if (mainWorker == null) {
+            mainWorker = new MainWorker(
+                    captureSource, visionEngine, List.of(), null, null,
+                    fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs());
+        }
+        mainWorker.start();
+        if (actionWorker == null) {
+            actionWorker = new ActionWorker(fsm, actionQueue);
+        }
+        actionWorker.start();
+        setRunning(true);
+        return mainWorker;
+    }
+
+    /** MainWorker ve ActionWorker durdur. */
+    public void stop() {
+        setRunning(false);
+        if (mainWorker != null) mainWorker.stop();
+        if (actionWorker != null) actionWorker.stop();
     }
 
     public boolean isRunning() {
