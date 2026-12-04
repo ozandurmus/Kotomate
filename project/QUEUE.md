@@ -60,7 +60,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 
 ## Wave 6 — Mage Nova AoE & Mage TP Suite
 
-- [ ] **`p1-mouse-click-and-mage-nova-aoe`** (W6a)
+- [x] **`p1-mouse-click-and-mage-nova-aoe`** (W6a)
   - **Scope:** Add `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, and `MainWindow` Farm Nova UI + `Wave6NovaTest`.
 
 - [ ] **`p1-mage-tp-suite`** (W6b — serial after W6a)

@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (96/96 JUnit 5 tests across 14 test classes including `RegionOverlayTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (102/102 JUnit 5 tests across 15 test classes including `Wave6NovaTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -45,6 +45,10 @@
 ## Wave 5 Resolved Items (2026-12-05)
 
 1. **`p2-region-visualizer-overlay` (merged):** Added click-through transparent `RegionOverlay` framing HP (`#EF4444`), MP (`#3B82F6`), and `HEDEF` (`#22C55E`) regions on screen, wired `[ ] Bölgeleri Göster` in `MainWindow` + `Main`, and `RegionOverlayTest` (96/96 tests).
+
+## Wave 6 Resolved Items (2026-12-05)
+
+1. **`p1-mouse-click-and-mage-nova-aoe` (merged):** Added `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, Farm Nova UI controls, and `Wave6NovaTest` (102/102 tests).
 
 ## Remaining Open Gaps / Calibration Notes
 
