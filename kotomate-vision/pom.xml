@@ -12,7 +12,7 @@
 
     <artifactId>kotomate-vision</artifactId>
     <name>Kotomate Vision</name>
-    <description>CaptureSource, AnchorMatcher, TemplateMatcher, Debouncer, HsvAnalyzer, BarReader</description>
+    <description>CaptureSource, TemplateMatcher, AnchorMatcher, BarReader, Debouncer, HsvAnalyzer</description>
 
     <dependencies>
         <dependency>

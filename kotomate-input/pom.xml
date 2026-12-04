@@ -12,7 +12,7 @@
 
     <artifactId>kotomate-input</artifactId>
     <name>Kotomate Input</name>
-    <description>InputProvider interface + RobotInputProvider (+ NativeHookProvider)</description>
+    <description>InputProvider, KeyCode, RobotInputProvider, NativeHookProvider</description>
 
     <dependencies>
         <dependency>

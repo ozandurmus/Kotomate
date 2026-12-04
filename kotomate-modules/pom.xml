@@ -12,7 +12,7 @@
 
     <artifactId>kotomate-modules</artifactId>
     <name>Kotomate Modules</name>
-    <description>MageFarmModule, PotionModule (MVP)</description>
+    <description>AutomationModule, PotionModule, MageFarmModule</description>
 
     <dependencies>
         <dependency>

@@ -12,7 +12,7 @@
 
     <artifactId>kotomate-core</artifactId>
     <name>Kotomate Core</name>
-    <description>FSM, Snapshot, ActionQueue, config, logging</description>
+    <description>FSM, Snapshot, ActionQueue, Configuration, Logging</description>
 
     <build>
         <resources>

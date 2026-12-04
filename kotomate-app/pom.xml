@@ -12,7 +12,7 @@
 
     <artifactId>kotomate-app</artifactId>
     <name>Kotomate App</name>
-    <description>Main, AppContext, MainWindow (JavaFX), workers (virtual threads)</description>
+    <description>Main, AppContext, MainWindow (JavaFX), Workers (virtual threads)</description>
 
     <dependencies>
         <dependency>
@@ -55,6 +55,10 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.openjfx</groupId>
                 <artifactId>javafx-maven-plugin</artifactId>
