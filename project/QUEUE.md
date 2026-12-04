@@ -50,7 +50,7 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
   - **Scope:** `Launcher` entrypoint, `CalibrationDialog` one-click HP/MP bar & multi-mob nameplate screen picker with thumbnails, `AppContext` & `MainWorker` live profile + `BarColorLearner` + `analyzeFull` wiring (`ScreenCaptureSource` in prod), Material Light JavaFX `MainWindow` with collapsible sidebar (`Farm`, `Autopot`, `Rpr & Değiştir`, `VIP Kasa`), `F1–F8` / `1–0` pickers, multi-mob list, combo editor, and draggable Mini HUD.
   - **Files:** `kotomate-app/**`, `kotomate-app/src/main/resources/kotomate-material.css`, `kotomate-test/**`
 
-- [ ] **`p1-windows-portable-exe-ci`** (W4c — serial after W4b)
+- [x] **`p1-windows-portable-exe-ci`** (W4c — serial after W4b)
   - **Scope:** Update `maven-shade-plugin` to `com.kotomate.app.Launcher`, add `windows-x86_64` JavaFX classifier profile if needed, and add `.github/workflows/release-windows.yml` running `jpackage --type app-image` on `windows-latest` to produce zero-install `Kotomate-Windows-x64.zip` (`Kotomate.exe`).
   - **Files:** `pom.xml`, `kotomate-app/pom.xml`, `.github/workflows/release-windows.yml`
   - **Scope:** Add per-module enable/disable toggles, threshold/key configuration controls, and live ROI preview overlay to `MainWindow`.

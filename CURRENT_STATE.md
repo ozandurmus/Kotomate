@@ -36,6 +36,12 @@
 
 1. **`p2-ui-controls-and-roi` (merged):** Added thread-safe `CopyOnWriteArraySet<AutomationModule>` module toggling in `AppContext` & `MainWorker`, per-module `CheckBox` toggles + `Duraklat`/`Devam` buttons + multi-bar live status (`HP`/`MP`, `Kuyruk`, `Acil Durdurma: F12`) in `MainWindow` wired in `Main`, and `MainWorkerTest` (70/70 tests passing).
 
+## Wave 4 Resolved Items (2026-12-05)
+
+1. **`p1-profile-barlearn-and-farm-engine` (merged):** Added `ProfileConfig` persistence (`~/.kotomate/profile.properties`), `BarColorLearner` circular-mean HSV learning, `VisionEngine.analyzeFull` ROI nameplate matching, `PotionModule` `F1–F8` skill-bar switching, `MageFarmComboModule` (Z speed, skill speed, priority combo, multi-mob nameplate whitelist), and `Wave4EngineTest` (91/91 tests).
+2. **`p1-material-ui-and-calibration-flow` (merged):** Added `Launcher`, `CalibrationDialog` one-click HP/MP bar & multi-mob nameplate screen picker, `AppContext` & `MainWorker` live profile + `BarColorLearner` + `analyzeFull` (`ScreenCaptureSource` default), Material Light `MainWindow` + `kotomate-material.css` with collapsible sidebar, `F1–F8`/`1–0` pickers, multi-mob thumbnails, draggable Mini HUD, and `Wave4AppIntegrationTest` (93/93 tests).
+3. **`p1-windows-portable-exe-ci` (merged):** Updated `maven-shade-plugin` `Launcher` + `ServicesResourceTransformer` and added `.github/workflows/release-windows.yml` (`jpackage --type app-image` -> `Kotomate-Windows-x64.zip`).
+
 ## Remaining Open Gaps / Calibration Notes
 
 1. **Sample PNG placeholders:** The 3 tiny placeholder PNGs in `kotomate-app/src/main/resources/templates/*.png` trigger `Error skipping PNG metadata` in `ImageIO.read` during `AppContext` startup; replace with real calibrated templates (via `Kalibrasyon` button -> `~/.kotomate/templates`).
