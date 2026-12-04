@@ -1,0 +1,47 @@
+name: Windows Portable EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Test
+        run: mvn -B -P windows-x86_64 -Djava.awt.headless=true test
+
+      - name: Package fat JAR
+        run: mvn -B -P windows-x86_64 package -DskipTests
+
+      - name: Build portable app image
+        run: |
+          New-Item -ItemType Directory -Force -Path jpackage-in, dist | Out-Null
+          Copy-Item kotomate-app/target/kotomate-app-0.1.0-SNAPSHOT.jar jpackage-in/
+          jpackage --type app-image `
+            --name Kotomate `
+            --app-version 0.2.0 `
+            --input jpackage-in `
+            --main-jar kotomate-app-0.1.0-SNAPSHOT.jar `
+            --main-class com.kotomate.app.Launcher `
+            --dest dist
+          Compress-Archive -Path dist/Kotomate -DestinationPath dist/Kotomate-Windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kotomate-Windows-x64
+          path: dist/Kotomate-Windows-x64.zip
+          retention-days: 30
