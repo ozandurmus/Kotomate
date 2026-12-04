@@ -4,6 +4,7 @@ import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.AppConfig;
 import com.kotomate.core.config.ModuleConfig;
 import com.kotomate.core.config.ProductConfig;
+import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.SnapshotPublisher;
@@ -23,11 +24,20 @@ import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionEngine.TemplateDef;
 
 import java.io.IOException;
+import java.net.JarURLConnection;
+import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 /**
  * Uygulama bağlamı — tüm modüllerin ve worker'ların ortak sahip olduğu durum.
@@ -47,6 +57,9 @@ public class AppContext {
     private final CaptureSource captureSource;
     private final VisionEngine visionEngine;
     private final List<CapturedFrame> referenceFrames;
+    private final List<String> templateNames = new ArrayList<>();
+    private Region barRegion;
+    private String farmTemplateName;
     private volatile boolean running;
 
     private MainWorker mainWorker;
@@ -77,78 +90,85 @@ public class AppContext {
         this.referenceFrames = loadTemplates();
 
         // VisionEngine yapılandır — template referansları + boş anchor
-        this.visionEngine = new VisionEngine(List.of(), List.of());
+        this.visionEngine = new VisionEngine(new ArrayList<>(), new ArrayList<>());
         setupVisionEngine();
 
         // Modül yapılandırması — modules.conf'tan yükle veya varsayılanlar
         modules = loadModules(inputProvider);
     }
 
-    /** Template referanslarını resources/templates/ altından yükle — hem IDE hem fat JAR için çalışır. */
+    /** Template referanslarını classpath (IDE / fat JAR) ve harici dizinden yükle. */
     private List<CapturedFrame> loadTemplates() {
+        List<CapturedFrame> frames = new CopyOnWriteArrayList<>();
+        // İsme göre tekilleştir — harici dizin classpath'i ezer
+        Map<String, TemplateLoader.TemplateFile> byName = new LinkedHashMap<>();
+        String searchPath = "templates/";
         try {
-            // Classloader'dan templates/ klasöründeki PNG dosyalarını bul
-            String searchPath = "templates/";
-            java.util.Enumeration<java.net.URL> resources = Thread.currentThread()
+            Enumeration<URL> resources = Thread.currentThread()
                     .getContextClassLoader().getResources(searchPath);
-
-            List<String> filenames = new ArrayList<>();
             while (resources.hasMoreElements()) {
-                java.net.URL url = resources.nextElement();
-                String protocol = url.getProtocol();
-
-                if ("file".equals(protocol)) {
-                    // IDE çalışma zamanı — dosya sistemi
-                    String path = url.getPath();
-                    java.nio.file.Path dir = java.nio.file.Paths.get(java.net.URI.create(path));
-                    if (java.nio.file.Files.exists(dir)) {
-                        filenames.addAll(java.nio.file.Files.list(dir)
-                                .filter(p -> p.toString().toLowerCase().endsWith(".png"))
-                                .map(p -> p.toString())
-                                .toList());
-                    }
-                } else if ("jar".equals(protocol)) {
-                    // Fat JAR içinde — jar URL parse et
-                    String jarPath = url.toString();
-                    int innerStart = jarPath.indexOf("!/") + 2;
-                    String jarFile = jarPath.substring(0, innerStart - 1);
-
-                    try (java.util.jar.JarFile jar = new java.util.jar.JarFile(jarFile)) {
-                        java.util.Enumeration<java.util.jar.JarEntry> entries = jar.entries();
-                        while (entries.hasMoreElements()) {
-                            java.util.jar.JarEntry entry = entries.nextElement();
-                            String name = entry.getName();
-                            if (name.startsWith(searchPath)
-                                    && name.endsWith(".png")
-                                    && !entry.isDirectory()) {
-                                filenames.add(name);
+                URL url = resources.nextElement();
+                try {
+                    if ("file".equals(url.getProtocol())) {
+                        Path dir = Paths.get(url.toURI());
+                        if (Files.isDirectory(dir)) {
+                            for (TemplateLoader.TemplateFile tf : TemplateLoader.loadFromDirectory(dir).templates()) {
+                                byName.put(tf.name(), tf);
                             }
                         }
+                    } else if ("jar".equals(url.getProtocol())) {
+                        JarURLConnection conn = (JarURLConnection) url.openConnection();
+                        conn.setUseCaches(false);
+                        List<String> entryNames = new ArrayList<>();
+                        try (JarFile jar = conn.getJarFile()) {
+                            Enumeration<JarEntry> entries = jar.entries();
+                            while (entries.hasMoreElements()) {
+                                JarEntry entry = entries.nextElement();
+                                String name = entry.getName();
+                                if (!entry.isDirectory() && name.startsWith(searchPath)
+                                        && name.toLowerCase().endsWith(".png")) {
+                                    entryNames.add(name);
+                                }
+                            }
+                        }
+                        for (TemplateLoader.TemplateFile tf : TemplateLoader.loadAll(entryNames, false).templates()) {
+                            byName.put(tf.name(), tf);
+                        }
                     }
+                } catch (Exception e) {
+                    Log.error("AppContext", "template kaynağı okunamadı: " + url + " — " + e.getMessage(), e);
                 }
             }
 
-            if (filenames.isEmpty()) {
-                Log.info("AppContext", "templates/ klasörü boş veya bulunamadı — referans frame'ler yok");
-                return List.of();
+            Path external = Paths.get(System.getProperty("kotomate.templates.dir",
+                    System.getProperty("user.home") + "/.kotomate/templates"));
+            if (Files.isDirectory(external)) {
+                for (TemplateLoader.TemplateFile tf : TemplateLoader.loadFromDirectory(external).templates()) {
+                    byName.put(tf.name(), tf);
+                }
             }
-
-            Log.info("AppContext", filenames.size() + " template dosyası bulundu: " + filenames);
-            TemplateLoader.LoadedTemplates loaded = TemplateLoader.loadAll(filenames, false);
-            return TemplateLoader.toFrames(loaded);
         } catch (Exception e) {
             Log.error("AppContext", "template yükleme hatası: " + e.getMessage(), e);
-            return List.of();
         }
+
+        if (byName.isEmpty()) {
+            Log.info("AppContext", "templates/ klasörü boş veya bulunamadı — referans frame'ler yok");
+        } else {
+            Log.info("AppContext", byName.size() + " template yüklendi: " + byName.keySet());
+        }
+        for (TemplateLoader.TemplateFile tf : byName.values()) {
+            frames.add(new CapturedFrame(tf.width(), tf.height(), System.currentTimeMillis(), tf.pixels()));
+            templateNames.add(tf.name());
+        }
+        return frames;
     }
 
     /** VisionEngine'i referanslar ve moduleConfig'tan yapılandır. */
     private void setupVisionEngine() {
-        // Template tanımı ekle — her referans frame için TemplateDef oluştur
+        // Gerçek template adıyla TemplateDef kaydet
         for (int i = 0; i < referenceFrames.size(); i++) {
             CapturedFrame ref = referenceFrames.get(i);
-            String name = ref.width() < 500 ? "farm_ready" : "ref_" + i;
-            visionEngine.addTemplate(new TemplateDef(name, ref.width(), ref.height()));
+            visionEngine.addTemplate(new TemplateDef(templateNames.get(i), ref.width(), ref.height()));
         }
     }
 
@@ -157,8 +177,17 @@ public class AppContext {
         List<AutomationModule> mods = new ArrayList<>();
         try {
             ModuleConfig.ModulesConfig config = ModuleConfig.load();
+            if (!config.bars().isEmpty()) {
+                ModuleConfig.BarDef bar = config.bars().get(0);
+                this.barRegion = new Region(bar.x(), bar.y(), bar.width(), bar.height());
+            }
             for (ModuleConfig.ModuleDef def : config.modules()) {
-                mods.add(buildModule(inputProvider, def));
+                try {
+                    AutomationModule m = buildModule(inputProvider, def);
+                    if (m != null) mods.add(m);
+                } catch (IllegalArgumentException e) {
+                    Log.error("AppContext", "modül atlandı (" + def.name() + "): " + e.getMessage());
+                }
             }
         } catch (IOException e) {
             Log.error("AppContext", "modules.conf okunamadı: " + e.getMessage());
@@ -169,33 +198,33 @@ public class AppContext {
             Log.info("AppContext", "modules.conf boş — varsayılan modüller yükleniyor");
             mods.add(new PotionModule(inputProvider, 0.3, KeyCode.Q, 2000));
             mods.add(new MageFarmModule(inputProvider, "farm_ready", KeyCode.ENTER, 5000));
+            this.farmTemplateName = "farm_ready";
         }
         return mods;
     }
 
-    /** Tek bir module tanımından AutomationModule oluştur. */
+    /** Tek bir module tanımından AutomationModule oluştur; bilinmeyen tip için null. */
     private AutomationModule buildModule(InputProvider inputProvider, ModuleConfig.ModuleDef def) {
-        return switch (def.type()) {
-            case "potion" -> {
-                // Parametreler: barX barY barW barH key debounceMs priority
-                int barX = def.params().length > 0 ? Integer.parseInt(def.params()[0]) : 10;
-                int barY = def.params().length > 1 ? Integer.parseInt(def.params()[1]) : 15;
-                String keyName = def.params().length > 2 ? def.params()[2] : "Q";
-                long debounce = def.params().length > 3 ? Integer.parseInt(def.params()[3]) : 2000;
-                int priority = def.params().length > 4 ? Integer.parseInt(def.params()[4]) : 20;
-                KeyCode key = KeyCode.valueOf(keyName.toUpperCase());
-                yield new PotionModule(inputProvider, 0.3, key, debounce, priority);
+        Map<String, String> p = def.params();
+        switch (def.type()) {
+            case "potion": {
+                double threshold = Double.parseDouble(p.getOrDefault("threshold", "0.3"));
+                KeyCode key = KeyCode.valueOf(p.getOrDefault("key", "Q").toUpperCase());
+                long debounce = Long.parseLong(p.getOrDefault("debounce", "2000"));
+                return new PotionModule(inputProvider, threshold, key, debounce, def.priority());
             }
-            case "farm" -> {
-                // Parametreler: templateName key debounceMs priority
-                String name = def.params().length > 0 ? def.params()[0] : "farm_ready";
-                String keyName = def.params().length > 1 ? def.params()[1] : "ENTER";
-                long debounce = def.params().length > 2 ? Integer.parseInt(def.params()[2]) : 5000;
-                int priority = def.params().length > 3 ? Integer.parseInt(def.params()[3]) : 10;
-                yield new MageFarmModule(inputProvider, name, KeyCode.valueOf(keyName.toUpperCase()), debounce, priority);
+            case "farm":
+            case "magefarm": {
+                String template = p.getOrDefault("template", "farm_ready");
+                KeyCode key = KeyCode.valueOf(p.getOrDefault("key", "ENTER").toUpperCase());
+                long debounce = Long.parseLong(p.getOrDefault("debounce", "5000"));
+                if (farmTemplateName == null) farmTemplateName = template;
+                return new MageFarmModule(inputProvider, template, key, debounce, def.priority());
             }
-            default -> null;
-        };
+            default:
+                Log.info("AppContext", "bilinmeyen modül tipi atlandı: " + def.type());
+                return null;
+        }
     }
 
     public FSM fsm() {
@@ -242,12 +271,13 @@ public class AppContext {
     /** MainWorker başlat — MainWorker gerçek yakalama-analiz-döngüsünü yürütür. */
     public MainWorker start() {
         if (mainWorker == null) {
-            Region barRegion = referenceFrames.isEmpty() ? null : new Region(10, 15, 100, 8);
+            Region region = barRegion != null ? barRegion : new Region(10, 15, 100, 8);
             mainWorker = new MainWorker(
-                    captureSource, visionEngine, referenceFrames, barRegion,
-                    referenceFrames.isEmpty() ? null : referenceFrames.get(0).width() < 500 ? "farm_ready" : null,
+                    captureSource, visionEngine, referenceFrames, region,
+                    referenceFrames.isEmpty() ? null : farmTemplateName,
                     fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs());
         }
+        fsm.transition(new Event.RunRequested());
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);

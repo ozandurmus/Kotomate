@@ -16,14 +16,14 @@ public final class SnapshotBuilder {
     private final int frameIndex;
     private final int width;
     private final int height;
-    private final String barResult;
+    private final double barResult;
     private final List<String> anchorHits;
     private final String templateHit;
     private final int queuedActions;
     private final FSMState state;
 
     private SnapshotBuilder(long timestampMs, int frameIndex, int width, int height,
-                            String barResult, List<String> anchorHits,
+                            double barResult, List<String> anchorHits,
                             String templateHit, int queuedActions, FSMState state) {
         this.timestampMs = timestampMs;
         this.frameIndex = frameIndex;
@@ -38,12 +38,12 @@ public final class SnapshotBuilder {
 
     public static SnapshotBuilder frame(int frameIndex, int width, int height) {
         return new SnapshotBuilder(System.currentTimeMillis(), frameIndex, width, height,
-                null, null, null, 0, FSMState.IDLE);
+                1.0, null, null, 0, FSMState.IDLE);
     }
 
     public SnapshotBuilder barFillRatio(double barFillRatio) {
         return new SnapshotBuilder(timestampMs, frameIndex, width, height,
-                String.format("%.2f", barFillRatio), anchorHits, templateHit, queuedActions, state);
+                barFillRatio, anchorHits, templateHit, queuedActions, state);
     }
 
     public SnapshotBuilder addAnchorHit(String anchorName) {
@@ -73,14 +73,7 @@ public final class SnapshotBuilder {
      * Bar sonuçları float'a çevrilir; anchor hit varsa isimlerinden ilki kullanılır.
      */
     public Snapshot build() {
-        double barRatio = 1.0;
-        if (barResult != null) {
-            try {
-                barRatio = Double.parseDouble(barResult);
-            } catch (NumberFormatException ignored) {
-                barRatio = 1.0;
-            }
-        }
+        double barRatio = barResult;
         String firstAnchor = (anchorHits == null || anchorHits.isEmpty()) ? null : anchorHits.get(0);
         return new Snapshot(
                 timestampMs, frameIndex, width, height, state,

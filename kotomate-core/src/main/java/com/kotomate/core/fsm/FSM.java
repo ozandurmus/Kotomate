@@ -18,7 +18,7 @@ public final class FSM {
                     state == FSMState.IDLE ? FSMState.MONITORING
                             : state == FSMState.PAUSED ? FSMState.PAUSED
                             : state;
-            case Event.ActionQueued ignored -> FSMState.ACTING;
+            case Event.ActionQueued ignored -> state == FSMState.PAUSED ? FSMState.PAUSED : FSMState.ACTING;
             case Event.ActionCompleted ignored -> state == FSMState.ACTING ? FSMState.MONITORING : state;
             case Event.AnchorHit ignored -> state == FSMState.IDLE ? FSMState.MONITORING : state;
             case Event.TemplateHit ignored -> state == FSMState.IDLE ? FSMState.MONITORING : state;

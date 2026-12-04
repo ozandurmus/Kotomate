@@ -18,8 +18,8 @@ public final class Debouncer {
     }
 
     public synchronized boolean trigger(String key, long nowMs) {
-        long last = lastTriggerByKey.getOrDefault(key, Long.MIN_VALUE);
-        if (nowMs - last >= windowMs) {
+        Long last = lastTriggerByKey.get(key);
+        if (last == null || (nowMs - last) >= windowMs) {
             lastTriggerByKey.put(key, nowMs);
             return true;
         }

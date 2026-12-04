@@ -3,6 +3,9 @@ package com.kotomate.vision;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -77,6 +80,31 @@ public final class TemplateLoader {
         return new LoadedTemplates(templates);
     }
 
+    /** Dosya sisteminden tek bir PNG yükle. */
+    public static TemplateFile loadFromPath(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            return loadFromStream(in, file.getFileName().toString());
+        }
+    }
+
+    /** Dizindeki tüm .png dosyalarını yükle (bozuk dosyalar atlanır). */
+    public static LoadedTemplates loadFromDirectory(Path dir) throws IOException {
+        List<Path> files;
+        try (Stream<Path> s = Files.list(dir)) {
+            files = s.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".png"))
+                    .sorted().toList();
+        }
+        List<TemplateFile> templates = new ArrayList<>();
+        for (Path p : files) {
+            try {
+                templates.add(loadFromPath(p));
+            } catch (IOException e) {
+                System.err.println("[TemplateLoader] Hata: " + p + " — " + e.getMessage());
+            }
+        }
+        return new LoadedTemplates(templates);
+    }
+
     private static TemplateFile loadFromStream(InputStream in, String filename) throws IOException {
         BufferedImage img = javax.imageio.ImageIO.read(in);
         if (img == null) {
@@ -100,8 +128,10 @@ public final class TemplateLoader {
     }
 
     private static String stripExtension(String filename) {
-        int dot = filename.lastIndexOf('.');
-        return dot > 0 ? filename.substring(0, dot) : filename;
+        String base = filename.substring(filename.lastIndexOf('/') + 1);
+        base = base.substring(base.lastIndexOf('\\') + 1);
+        int dot = base.lastIndexOf('.');
+        return dot > 0 ? base.substring(0, dot) : base;
     }
 
     /** LoadedTemplates'dan CapturedFrame listesi üretir. */
