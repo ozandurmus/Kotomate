@@ -15,7 +15,46 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <javacpp.platform>macosx-arm64</javacpp.platform>
     </properties>
+
+    <profiles>
+        <profile>
+            <id>macosx-arm64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <javacpp.platform>macosx-arm64</javacpp.platform>
+            </properties>
+        </profile>
+        <profile>
+            <id>windows-x86_64</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                </os>
+            </activation>
+            <properties>
+                <javacpp.platform>windows-x86_64</javacpp.platform>
+            </properties>
+        </profile>
+        <profile>
+            <id>linux-x86_64</id>
+            <activation>
+                <os>
+                    <family>unix</family>
+                    <name>Linux</name>
+                </os>
+            </activation>
+            <properties>
+                <javacpp.platform>linux-x86_64</javacpp.platform>
+            </properties>
+        </profile>
+    </profiles>
 
     <modules>
         <module>kotomate-core</module>
@@ -37,13 +76,13 @@
                 <groupId>org.bytedeco</groupId>
                 <artifactId>opencv</artifactId>
                 <version>4.10.0-1.5.11</version>
-                <classifier>macosx-arm64</classifier>
+                <classifier>${javacpp.platform}</classifier>
             </dependency>
             <dependency>
                 <groupId>org.bytedeco</groupId>
                 <artifactId>openblas</artifactId>
                 <version>0.3.28-1.5.11</version>
-                <classifier>macosx-arm64</classifier>
+                <classifier>${javacpp.platform}</classifier>
             </dependency>
             <dependency>
                 <groupId>com.github.kwhat</groupId>
