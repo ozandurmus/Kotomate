@@ -21,6 +21,7 @@ import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionResult;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -48,6 +49,7 @@ public final class MainWorker {
     private final Supplier<Region> liveRegion;
     private final Supplier<ProfileConfig.Profile> liveProfile;
     private final Runnable onCritGuard;
+    private final Consumer<CapturedFrame> onFrameCaptured;
 
     private volatile boolean running;
     private volatile int frameIndex;
@@ -84,7 +86,7 @@ public final class MainWorker {
                       List<AutomationModule> modules, int pollIntervalMs,
                       Predicate<AutomationModule> isModuleEnabled) {
         this(captureSource, visionEngine, referenceFrames, barSpecs, farmTemplateName, fsm, actionQueue,
-                snapshotPublisher, modules, pollIntervalMs, isModuleEnabled, null, null, null, null, null);
+                snapshotPublisher, modules, pollIntervalMs, isModuleEnabled, null, null, null, null, null, null);
     }
 
     /** Live constructor: bars, mob templates, search ROI and crit-guard profile are supplied per frame. */
@@ -95,8 +97,22 @@ public final class MainWorker {
                       FSM fsm, ActionQueue actionQueue, SnapshotPublisher snapshotPublisher,
                       List<AutomationModule> modules, int pollIntervalMs,
                       Predicate<AutomationModule> isModuleEnabled) {
+        this(captureSource, visionEngine, bars, mobRefs, targetRegion, profile, onCritGuard, fsm, actionQueue,
+                snapshotPublisher, modules, pollIntervalMs, isModuleEnabled, null);
+    }
+
+    /** Live constructor with a per-frame hook (called while MONITORING / ACTING), e.g. for chat OCR. */
+    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
+                      Supplier<List<BarSpec>> bars, Supplier<List<TemplateRef>> mobRefs,
+                      Supplier<Region> targetRegion, Supplier<ProfileConfig.Profile> profile,
+                      Runnable onCritGuard,
+                      FSM fsm, ActionQueue actionQueue, SnapshotPublisher snapshotPublisher,
+                      List<AutomationModule> modules, int pollIntervalMs,
+                      Predicate<AutomationModule> isModuleEnabled,
+                      Consumer<CapturedFrame> onFrameCaptured) {
         this(captureSource, visionEngine, null, null, null, fsm, actionQueue, snapshotPublisher, modules,
-                pollIntervalMs, isModuleEnabled, bars, mobRefs, targetRegion, profile, onCritGuard);
+                pollIntervalMs, isModuleEnabled, bars, mobRefs, targetRegion, profile, onCritGuard,
+                onFrameCaptured);
     }
 
     private MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
@@ -106,7 +122,7 @@ public final class MainWorker {
                        Predicate<AutomationModule> isModuleEnabled,
                        Supplier<List<BarSpec>> liveBars, Supplier<List<TemplateRef>> liveMobRefs,
                        Supplier<Region> liveRegion, Supplier<ProfileConfig.Profile> liveProfile,
-                       Runnable onCritGuard) {
+                       Runnable onCritGuard, Consumer<CapturedFrame> onFrameCaptured) {
         if (captureSource == null) throw new IllegalArgumentException("captureSource null olamaz");
         if (visionEngine == null) throw new IllegalArgumentException("visionEngine null olamaz");
         if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
@@ -129,6 +145,7 @@ public final class MainWorker {
         this.liveRegion = liveRegion;
         this.liveProfile = liveProfile;
         this.onCritGuard = onCritGuard;
+        this.onFrameCaptured = onFrameCaptured;
     }
 
     /** Döngüyü başlatır — sanal iş parçacığında çalışır. */
@@ -206,6 +223,13 @@ public final class MainWorker {
                             mod.evaluate(snapshot, actionQueue);
                         } catch (RuntimeException e) {
                             Log.warn(MainWorker.class, mod.name() + " hata: " + e.getMessage());
+                        }
+                    }
+                    if (onFrameCaptured != null) {
+                        try {
+                            onFrameCaptured.accept(frame);
+                        } catch (RuntimeException e) {
+                            Log.warn(MainWorker.class, "frame hook hata: " + e.getMessage());
                         }
                     }
                 }

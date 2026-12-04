@@ -51,11 +51,33 @@ public final class ProfileConfig {
         }
     }
 
+    public record PartyMember(String nick, int slotX, int slotY, boolean enabled) {
+    }
+
+    public record TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
+                           long cooldownMs, List<String> triggerWords, Rect chatRegion,
+                           List<PartyMember> members) {
+        public TpConfig {
+            triggerWords = triggerWords == null ? List.of() : List.copyOf(triggerWords);
+            members = members == null ? List.of() : List.copyOf(members);
+        }
+    }
+
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
-                          boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm) {
+                          boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                          TpConfig tp) {
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm,
+                    defaultTpConfig());
+        }
     }
 
     private ProfileConfig() {
+    }
+
+    public static TpConfig defaultTpConfig() {
+        return new TpConfig(false, "F1", "DIGIT_8", true, 3000, List.of("tp", "tptp", "4444"), null, List.of());
     }
 
     public static Profile defaultProfile() {
@@ -127,12 +149,37 @@ public final class ProfileConfig {
                 getLong(p, "farm.zSpeedMs", df.zSpeedMs()), getLong(p, "farm.skillSpeedMs", df.skillSpeedMs()),
                 getBool(p, "farm.requireTargetMatch", df.requireTargetMatch()), region, skills, mobs,
                 novaPoints, getBool(p, "farm.novaSwCancel", df.novaSwCancel()));
+        TpConfig dt = d.tp();
+        Rect chat = null;
+        if (p.containsKey("tp.chat.width")) {
+            chat = new Rect(getInt(p, "tp.chat.x", 0), getInt(p, "tp.chat.y", 0),
+                    getInt(p, "tp.chat.width", 1), getInt(p, "tp.chat.height", 1));
+        }
+        List<String> words = new ArrayList<>();
+        if (p.containsKey("tp.triggerWords")) {
+            for (String w : p.getProperty("tp.triggerWords").split(",")) {
+                if (!w.isBlank()) words.add(w.trim());
+            }
+        } else {
+            words.addAll(dt.triggerWords());
+        }
+        List<PartyMember> members = new ArrayList<>();
+        int memberCount = getInt(p, "tp.members.count", 0);
+        for (int i = 0; i < memberCount; i++) {
+            String k = "tp.member." + i + ".";
+            members.add(new PartyMember(p.getProperty(k + "nick", ""), getInt(p, k + "x", 0),
+                    getInt(p, k + "y", 0), getBool(p, k + "enabled", true)));
+        }
+        TpConfig tp = new TpConfig(getBool(p, "tp.enabled", dt.enabled()),
+                p.getProperty("tp.barKey", dt.tpBarKey()), p.getProperty("tp.slotKey", dt.tpSlotKey()),
+                getBool(p, "tp.returnToMainBar", dt.returnToMainBar()), getLong(p, "tp.cooldownMs", dt.cooldownMs()),
+                words, chat, members);
         return new Profile(
                 p.getProperty("mainSkillBar", d.mainSkillBar()),
                 readBar(p, "hpBar", d.hpBar()), readBar(p, "mpBar", d.mpBar()),
                 readPot(p, "hpPot", d.hpPot()), readPot(p, "mpPot", d.mpPot()),
                 getBool(p, "crit.enabled", d.critGuardEnabled()), getDouble(p, "crit.threshold", d.critThreshold()),
-                p.getProperty("crit.action", d.critAction()), farm);
+                p.getProperty("crit.action", d.critAction()), farm, tp);
     }
 
     public static void save(Profile profile) throws IOException {
@@ -186,6 +233,29 @@ public final class ProfileConfig {
             String k = "farm.mob." + i + ".";
             p.setProperty(k + "name", m.name());
             p.setProperty(k + "template", m.templateName());
+            p.setProperty(k + "enabled", Boolean.toString(m.enabled()));
+        }
+        TpConfig t = profile.tp() == null ? defaultTpConfig() : profile.tp();
+        p.setProperty("tp.enabled", Boolean.toString(t.enabled()));
+        p.setProperty("tp.barKey", t.tpBarKey());
+        p.setProperty("tp.slotKey", t.tpSlotKey());
+        p.setProperty("tp.returnToMainBar", Boolean.toString(t.returnToMainBar()));
+        p.setProperty("tp.cooldownMs", Long.toString(t.cooldownMs()));
+        p.setProperty("tp.triggerWords", String.join(",", t.triggerWords()));
+        if (t.chatRegion() != null) {
+            Rect r = t.chatRegion();
+            p.setProperty("tp.chat.x", Integer.toString(r.x()));
+            p.setProperty("tp.chat.y", Integer.toString(r.y()));
+            p.setProperty("tp.chat.width", Integer.toString(r.width()));
+            p.setProperty("tp.chat.height", Integer.toString(r.height()));
+        }
+        p.setProperty("tp.members.count", Integer.toString(t.members().size()));
+        for (int i = 0; i < t.members().size(); i++) {
+            PartyMember m = t.members().get(i);
+            String k = "tp.member." + i + ".";
+            p.setProperty(k + "nick", m.nick());
+            p.setProperty(k + "x", Integer.toString(m.slotX()));
+            p.setProperty(k + "y", Integer.toString(m.slotY()));
             p.setProperty(k + "enabled", Boolean.toString(m.enabled()));
         }
         Path parent = path.toAbsolutePath().getParent();

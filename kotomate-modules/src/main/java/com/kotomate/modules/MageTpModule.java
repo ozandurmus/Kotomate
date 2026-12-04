@@ -1,0 +1,160 @@
+package com.kotomate.modules;
+
+import com.kotomate.core.action.Action;
+import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.config.ProfileConfig.PartyMember;
+import com.kotomate.core.config.ProfileConfig.TpConfig;
+import com.kotomate.core.snapshot.Snapshot;
+import com.kotomate.input.InputProvider;
+import com.kotomate.input.KeyCode;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+/** Teleports party members on chat trigger (OCR driven) or on demand (pull whole party). */
+public final class MageTpModule implements AutomationModule {
+    static final double MIN_SIMILARITY = 0.72;
+    private static final Pattern BRACKETS = Pattern.compile("\\[[^\\]]*\\]");
+    private static final Pattern TIMESTAMP = Pattern.compile("\\b\\d{1,2}:\\d{2}(:\\d{2})?\\b");
+    private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
+
+    private final InputProvider input;
+    private final Supplier<TpConfig> tpSupplier;
+    private final Supplier<KeyCode> mainBarSupplier;
+    private final Map<String, Long> lastTpMs = new HashMap<>();
+
+    public MageTpModule(InputProvider input, Supplier<TpConfig> tpSupplier, Supplier<KeyCode> mainBarSupplier) {
+        if (input == null) throw new IllegalArgumentException("input must not be null");
+        if (tpSupplier == null) throw new IllegalArgumentException("tpSupplier must not be null");
+        this.input = input;
+        this.tpSupplier = tpSupplier;
+        this.mainBarSupplier = mainBarSupplier != null ? mainBarSupplier : () -> null;
+    }
+
+    @Override
+    public String name() {
+        return "MageTpModule";
+    }
+
+    /** Chat OCR runs at its own cadence via {@link #evaluateChat}. */
+    @Override
+    public void evaluate(Snapshot snapshot, ActionQueue queue) {
+    }
+
+    public static Optional<PartyMember> matchChatTrigger(List<String> chatLines, List<String> triggerWords,
+                                                         List<PartyMember> members) {
+        if (chatLines == null || triggerWords == null || members == null) return Optional.empty();
+        List<String> triggers = triggerWords.stream().filter(w -> w != null && !w.isBlank())
+                .map(w -> w.strip().toLowerCase(Locale.ROOT)).toList();
+        PartyMember best = null;
+        double bestScore = -1;
+        for (String raw : chatLines) {
+            if (raw == null) continue;
+            String line = TIMESTAMP.matcher(BRACKETS.matcher(raw).replaceAll(" ")).replaceAll(" ");
+            int colon = line.indexOf(':');
+            if (colon < 0) continue;
+            String sender = line.substring(0, colon).strip().toLowerCase(Locale.ROOT);
+            String message = line.substring(colon + 1).toLowerCase(Locale.ROOT);
+            if (!hasTrigger(message, triggers)) continue;
+            int sp = sender.lastIndexOf(' ');
+            if (sp >= 0) sender = sender.substring(sp + 1);
+            if (sender.isEmpty()) continue;
+            for (PartyMember m : members) {
+                if (m == null || !m.enabled() || m.nick() == null || m.nick().isBlank()) continue;
+                String nick = m.nick().strip().toLowerCase(Locale.ROOT);
+                double score = similarity(sender, nick);
+                if (sender.contains(nick) || (sender.length() >= 3 && nick.contains(sender))) {
+                    score = Math.max(score, 1.0);
+                }
+                if (score >= MIN_SIMILARITY && score > bestScore) {
+                    best = m;
+                    bestScore = score;
+                }
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static boolean hasTrigger(String message, List<String> triggers) {
+        for (String token : NON_WORD.split(message)) {
+            if (!token.isEmpty() && triggers.contains(token)) return true;
+        }
+        return false;
+    }
+
+    static double similarity(String a, String b) {
+        int max = Math.max(a.length(), b.length());
+        if (max == 0) return 1.0;
+        return 1.0 - (double) levenshtein(a, b) / max;
+    }
+
+    static int levenshtein(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[b.length()];
+    }
+
+    public void evaluateChat(List<String> chatLines, long nowMs, ActionQueue queue) {
+        TpConfig cfg = tpSupplier.get();
+        if (cfg == null || !cfg.enabled()) return;
+        Optional<PartyMember> match = matchChatTrigger(chatLines, cfg.triggerWords(), cfg.members());
+        if (match.isEmpty()) return;
+        PartyMember m = match.get();
+        if (m.slotX() <= 0 || m.slotY() <= 0) return;
+        synchronized (lastTpMs) {
+            Long last = lastTpMs.get(m.nick());
+            if (last != null && nowMs - last < cfg.cooldownMs()) return;
+            if (queue.offer(tpAction("tp-" + m.nick(), 25, m, cfg))) lastTpMs.put(m.nick(), nowMs);
+        }
+    }
+
+    /** Enqueues one TP action per enabled party member that has a calibrated slot; returns the count. */
+    public int pullParty(ActionQueue queue) {
+        TpConfig cfg = tpSupplier.get();
+        if (cfg == null) return 0;
+        int count = 0;
+        int i = 0;
+        for (PartyMember m : cfg.members()) {
+            if (!m.enabled() || m.slotX() <= 0 || m.slotY() <= 0) continue;
+            if (queue.offer(tpAction("tp-pull-" + i + "-" + m.nick(), 24, m, cfg))) count++;
+            i++;
+        }
+        return count;
+    }
+
+    private Action tpAction(String id, int priority, PartyMember m, TpConfig cfg) {
+        KeyCode tpBar = key(cfg.tpBarKey(), KeyCode.F1);
+        KeyCode tpSlot = key(cfg.tpSlotKey(), KeyCode.DIGIT_8);
+        KeyCode mainBar = mainBarSupplier.get();
+        return new Action(id, priority, () -> {
+            input.leftClick(m.slotX(), m.slotY());
+            if (mainBar != null && !tpBar.equals(mainBar)) input.tap(tpBar);
+            input.tap(tpSlot);
+            if (cfg.returnToMainBar() && mainBar != null && !tpBar.equals(mainBar)) input.tap(mainBar);
+        });
+    }
+
+    private static KeyCode key(String name, KeyCode fallback) {
+        try {
+            return KeyCode.valueOf(name);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+}

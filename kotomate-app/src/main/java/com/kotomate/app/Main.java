@@ -53,6 +53,11 @@ public class Main extends Application {
         window.setOnPickNovaPoint(() -> calibDialog.showForPoint("Nova Düşme Noktası Seç",
                 pt -> Thread.ofVirtual().start(() -> context.onNovaPointPicked(pt))));
 
+        window.setOnPickChatRegion(() -> calibDialog.showForBar("chat",
+                sel -> Thread.ofVirtual().start(() -> context.onChatRegionCalibrated(sel))));
+        window.setOnPickPartySlot(nick -> calibDialog.showForPoint("Parti Slotu Seç: " + nick,
+                pt -> Thread.ofVirtual().start(() -> context.onPartyMemberAdded(nick, pt))));
+
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
         Scene scene = new Scene(window.getRoot(), 920, 640);
         var css = Main.class.getResource("/kotomate-material.css");
