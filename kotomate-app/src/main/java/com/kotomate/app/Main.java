@@ -2,7 +2,6 @@ package com.kotomate.app;
 
 import com.kotomate.core.config.ProductConfig;
 import com.kotomate.core.logging.Log;
-import com.kotomate.input.RobotInputProvider;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
@@ -19,7 +18,7 @@ public class Main extends Application {
 
     @Override
     public void start(Stage stage) {
-        context = new AppContext(new RobotInputProvider());
+        context = new AppContext();
 
         Log.info(Main.class, context.productConfig().name() + " " + context.productConfig().version());
         Log.info(Main.class, "Starting: " + context.productConfig().tagline());
@@ -60,7 +59,7 @@ public class Main extends Application {
 
     @Override
     public void stop() {
-        context.stop();
+        if (context != null) context.shutdown();
     }
 
     public static void main(String[] args) { launch(args); }

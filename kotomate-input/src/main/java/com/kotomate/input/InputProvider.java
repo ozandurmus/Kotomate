@@ -5,6 +5,9 @@ public interface InputProvider {
 
     void releaseKey(KeyCode key);
 
+    default void releaseAll() {
+    }
+
     default void tap(KeyCode key) {
         pressKey(key);
         releaseKey(key);

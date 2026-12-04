@@ -9,8 +9,11 @@ import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.SnapshotPublisher;
+import com.kotomate.input.HotkeyListener;
+import com.kotomate.input.HumanizedInputProvider;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
+import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.MageFarmModule;
@@ -51,6 +54,7 @@ public class AppContext {
     private final ActionQueue actionQueue;
     private final SnapshotPublisher snapshotPublisher;
     private final InputProvider inputProvider;
+    private final HotkeyListener hotkeyListener;
     private final List<AutomationModule> modules;
     private final AppConfig appConfig;
     private final ProductConfig productConfig;
@@ -66,10 +70,15 @@ public class AppContext {
     private ActionWorker actionWorker;
 
     public AppContext() {
-        this(new RobotInputProvider());
+        this(new HumanizedInputProvider(new RobotInputProvider()));
     }
 
     public AppContext(InputProvider inputProvider) {
+        this(inputProvider, new NativeHotkeyListener());
+    }
+
+    public AppContext(InputProvider inputProvider, HotkeyListener hotkeyListener) {
+        if (hotkeyListener == null) throw new IllegalArgumentException("hotkeyListener must not be null");
         if (inputProvider == null) throw new IllegalArgumentException("inputProvider must not be null");
         this.fsm = new FSM();
         try {
@@ -95,6 +104,10 @@ public class AppContext {
 
         // Modül yapılandırması — modules.conf'tan yükle veya varsayılanlar
         modules = loadModules(inputProvider);
+
+        // Acil durdurma: F12 (yalnızca dinleme)
+        this.hotkeyListener = hotkeyListener;
+        this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
     }
 
     /** Template referanslarını classpath (IDE / fat JAR) ve harici dizinden yükle. */
@@ -315,6 +328,25 @@ public class AppContext {
         setRunning(false);
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
+    }
+
+    /** Acil durdurma: FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
+    public void emergencyStop() {
+        fsm.transition(new Event.PauseRequested());
+        actionQueue.clear();
+        inputProvider.releaseAll();
+        Log.warn("AppContext", "Acil durdurma (F12) tetiklendi");
+    }
+
+    /** Duraklatılmış FSM'i devam ettir. */
+    public void resume() {
+        fsm.transition(new Event.ResumeRequested());
+    }
+
+    /** Uygulama kapanışı: worker'ları durdur ve global kısayol dinleyicisini kapat. */
+    public void shutdown() {
+        stop();
+        hotkeyListener.close();
     }
 
     public boolean isRunning() {
