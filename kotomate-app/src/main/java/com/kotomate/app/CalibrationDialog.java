@@ -6,15 +6,28 @@ import com.kotomate.vision.CaptureSource;
 import javafx.application.Platform;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+import com.kotomate.vision.RegionCaptureSource;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -48,6 +61,16 @@ public final class CalibrationDialog {
 
     /** Kalibrasyon sonuçları — seçilen bölge bilgisi. */
     public record CalibrationResult(String name, int x, int y, int width, int height) {
+    }
+
+    /** Ekrandan seçilen bölge: ad, ekran koordinatı, boyut ve kırpılmış görüntü. */
+    public record CapturedSelection(String name, int screenX, int screenY, int width, int height,
+                                    CapturedFrame crop) {
+    }
+
+    /** Yalnızca showForBar / showForMob akışları için (overlay kullanılmaz). */
+    public CalibrationDialog(CaptureSource captureSource) {
+        this(new Pane(), captureSource, new ArrayList<>(), null);
     }
 
     public CalibrationDialog(Pane parent, CaptureSource captureSource,
@@ -290,5 +313,157 @@ public final class CalibrationDialog {
                 Platform.runLater(() -> onCalibrated.accept(name));
             }
         });
+    }
+
+    // ---- Wave 4b: tam ekran önizleme penceresi ile tek tıkla bölge seçimi ------------------------
+
+    /** HP/MP bar bölgesi seç ("hp" veya "mp") — isim sorulmaz. */
+    public void showForBar(String barName, Consumer<CapturedSelection> onPicked) {
+        openPicker(barName, onPicked);
+    }
+
+    /** Canavar isim plakası seç; seçimden sonra canavar adı sorulur. */
+    public void showForMob(Consumer<CapturedSelection> onPicked) {
+        openPicker(null, onPicked);
+    }
+
+    private void openPicker(String fixedName, Consumer<CapturedSelection> onPicked) {
+        // Açık tüm pencereleri yakalama süresince şeffaflaştır (kendimizi yakalamayalım).
+        List<Window> hidden = new ArrayList<>();
+        List<Double> opacities = new ArrayList<>();
+        Runnable hide = () -> {
+            for (Window w : new ArrayList<>(Window.getWindows())) {
+                if (!w.isShowing()) continue;
+                hidden.add(w);
+                opacities.add(w.getOpacity());
+                w.setOpacity(0);
+            }
+        };
+        Runnable restore = () -> {
+            for (int i = 0; i < hidden.size(); i++) hidden.get(i).setOpacity(opacities.get(i));
+        };
+        if (Platform.isFxApplicationThread()) hide.run();
+        else Platform.runLater(hide);
+
+        Thread.ofVirtual().start(() -> {
+            CapturedFrame frame = null;
+            try {
+                Thread.sleep(350);
+                frame = captureSource.capture();
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            CapturedFrame captured = frame;
+            Platform.runLater(() -> {
+                restore.run();
+                if (captured == null) {
+                    Log.error("CalibrationDialog", "Ekran yakalama başarısız");
+                    return;
+                }
+                buildPickerStage(captured, fixedName, onPicked).show();
+            });
+        });
+    }
+
+    private Stage buildPickerStage(CapturedFrame frame, String fixedName, Consumer<CapturedSelection> onPicked) {
+        double stageW = 1000, stageH = 640;
+        try {
+            var vb = Screen.getPrimary().getVisualBounds();
+            stageW = Math.max(640, vb.getWidth() * 0.8);
+            stageH = Math.max(480, vb.getHeight() * 0.8);
+        } catch (RuntimeException ignored) {
+            // headless — varsayılan 1000x640
+        }
+        double canvasMaxW = stageW - 20, canvasMaxH = stageH - 80;
+        double scale = Math.min(canvasMaxW / frame.width(), canvasMaxH / frame.height());
+        Canvas cv = new Canvas(frame.width() * scale, frame.height() * scale);
+        GraphicsContext g = cv.getGraphicsContext2D();
+        WritableImage img = toImage(frame);
+        double[] sel = new double[4]; // x0,y0,x1,y1 (canvas px)
+        boolean[] has = new boolean[1];
+
+        Label readout = new Label("Bölgeyi sürükleyerek seçin");
+        Runnable redraw = () -> {
+            g.clearRect(0, 0, cv.getWidth(), cv.getHeight());
+            g.drawImage(img, 0, 0, cv.getWidth(), cv.getHeight());
+            if (!has[0]) return;
+            double rx = Math.min(sel[0], sel[2]), ry = Math.min(sel[1], sel[3]);
+            double rw = Math.abs(sel[2] - sel[0]), rh = Math.abs(sel[3] - sel[1]);
+            g.setStroke(Color.LIMEGREEN);
+            g.setLineWidth(2);
+            g.strokeRect(rx, ry, rw, rh);
+            readout.setText((int) (rw / scale) + "×" + (int) (rh / scale)
+                    + " @ (" + (int) (rx / scale) + "," + (int) (ry / scale) + ")");
+        };
+        redraw.run();
+
+        Stage stage = new Stage();
+        stage.setTitle(fixedName == null ? "Canavar İsmi Seç" : fixedName.toUpperCase() + " Barı Seç");
+        Runnable confirm = () -> {
+            if (!has[0]) return;
+            int fx = (int) (Math.min(sel[0], sel[2]) / scale);
+            int fy = (int) (Math.min(sel[1], sel[3]) / scale);
+            int fw = (int) (Math.abs(sel[2] - sel[0]) / scale);
+            int fh = (int) (Math.abs(sel[3] - sel[1]) / scale);
+            if (fw < MIN_SIZE || fh < MIN_SIZE) {
+                readout.setText("Bölge çok küçük: " + fw + "×" + fh);
+                return;
+            }
+            CapturedFrame crop = cropRegion(frame, fx, fy, fw, fh);
+            if (crop == null) {
+                readout.setText("Bölge geçersiz");
+                return;
+            }
+            String name = fixedName;
+            if (name == null) {
+                TextInputDialog input = new TextInputDialog("Apostle");
+                input.setTitle("Canavar Adı");
+                input.setHeaderText(null);
+                input.setContentText("Canavar adı (ör: Apostle):");
+                input.initOwner(stage);
+                Optional<String> r = input.showAndWait().map(String::trim).filter(x -> !x.isBlank());
+                if (r.isEmpty()) return;
+                name = r.get();
+            }
+            int sx = captureSource instanceof RegionCaptureSource rcs ? rcs.x() + fx : fx;
+            int sy = captureSource instanceof RegionCaptureSource rcs ? rcs.y() + fy : fy;
+            stage.close();
+            if (onPicked != null) onPicked.accept(new CapturedSelection(name, sx, sy, crop.width(), crop.height(), crop));
+        };
+
+        cv.setOnMousePressed(e -> {
+            sel[0] = sel[2] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
+            sel[1] = sel[3] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
+            has[0] = true;
+            redraw.run();
+        });
+        cv.setOnMouseDragged(e -> {
+            sel[2] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
+            sel[3] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
+            redraw.run();
+        });
+
+        Button save = new Button("Kaydet");
+        save.setDefaultButton(true);
+        save.setOnAction(e -> confirm.run());
+        Button cancel = new Button("İptal");
+        cancel.setCancelButton(true);
+        cancel.setOnAction(e -> stage.close());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox bottom = new HBox(10, readout, spacer, save, cancel);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        bottom.setPadding(new Insets(8, 10, 8, 10));
+
+        BorderPane rootPane = new BorderPane();
+        rootPane.setCenter(new StackPane(cv));
+        rootPane.setBottom(bottom);
+        Scene scene = new Scene(rootPane, stageW, stageH);
+        scene.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ENTER) confirm.run();
+            else if (e.getCode() == KeyCode.ESCAPE) stage.close();
+        });
+        stage.setScene(scene);
+        return stage;
     }
 }

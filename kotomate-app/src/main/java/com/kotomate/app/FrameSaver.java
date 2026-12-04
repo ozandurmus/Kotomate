@@ -31,8 +31,7 @@ public final class FrameSaver {
         if (frame == null) throw new IllegalArgumentException("frame null olamaz");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("name boş olamaz");
 
-        String filename = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_") + ".png";
-        Path path = findTemplatesDir().resolve(filename);
+        Path path = pathFor(name);
 
         // CapturedFrame (RGB byte[]) → BufferedImage
         BufferedImage img = toBufferedImage(frame);
@@ -42,6 +41,17 @@ public final class FrameSaver {
 
         Log.info("FrameSaver", "Template kaydedildi: " + path);
         return path;
+    }
+
+    /** Dosya sistemi icin guvenli template adi: kucuk harf, [a-z0-9_] disindakiler '_' olur. */
+    public static String safeName(String name) {
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("name boş olamaz");
+        return name.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
+    }
+
+    /** ~/.kotomate/templates/&lt;safeName&gt;.png yolu (dizin olusturulur, dosya olusturulmaz). */
+    public static Path pathFor(String name) throws IOException {
+        return findTemplatesDir().resolve(safeName(name) + ".png");
     }
 
     /** Templates dizinini bul ve gerekirse olustur. */
@@ -91,6 +101,11 @@ public final class FrameSaver {
             }
         }
         return new CapturedFrame(w, h, System.currentTimeMillis(), pixels);
+    }
+
+    /** PNG dosyasından CapturedFrame oluştur (Path ile). */
+    public static CapturedFrame load(Path path) throws IOException {
+        return load(path.toFile());
     }
 
     /** PNG dosyasından CapturedFrame oluştur (path ile). */

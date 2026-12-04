@@ -1,0 +1,107 @@
+/* Kotomate - Material Design 3 Light */
+.root {
+    -km-bg: #F4F7FB;
+    -km-card: #FFFFFF;
+    -km-border: #DCE3EE;
+    -km-primary: #2563EB;
+    -km-active: #16A34A;
+    -km-danger: #DC2626;
+    -km-rail: #EEF3FA;
+    -km-text: #1F2937;
+    -km-muted: #6B7280;
+    -fx-base: #F4F7FB;
+    -fx-background: #F4F7FB;
+    -fx-font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    -fx-font-size: 13px;
+    -fx-text-fill: -km-text;
+}
+
+.km-root { -fx-background-color: -km-bg; }
+
+.km-topbar {
+    -fx-background-color: -km-card;
+    -fx-border-color: transparent transparent -km-border transparent;
+    -fx-padding: 10 16 10 12;
+    -fx-spacing: 12;
+    -fx-alignment: center-left;
+}
+
+.km-title { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: -km-primary; }
+
+.km-sidebar {
+    -fx-background-color: -km-rail;
+    -fx-border-color: transparent -km-border transparent transparent;
+    -fx-padding: 12 8 12 8;
+    -fx-spacing: 6;
+    -fx-min-width: 168;
+    -fx-pref-width: 168;
+}
+
+.km-nav {
+    -fx-background-color: transparent;
+    -fx-background-radius: 20;
+    -fx-text-fill: -km-text;
+    -fx-alignment: center-left;
+    -fx-padding: 8 14 8 14;
+    -fx-cursor: hand;
+    -fx-max-width: infinity;
+}
+.km-nav:hover { -fx-background-color: #E1EAF7; }
+.km-nav-selected { -fx-background-color: #D6E4FF; -fx-font-weight: bold; }
+.km-dot { -fx-text-fill: -km-active; -fx-font-size: 11px; }
+
+.km-card {
+    -fx-background-color: -km-card;
+    -fx-background-radius: 14;
+    -fx-border-color: -km-border;
+    -fx-border-radius: 14;
+    -fx-padding: 14;
+    -fx-spacing: 10;
+}
+.km-card-title { -fx-font-size: 15px; -fx-font-weight: bold; }
+.km-muted { -fx-text-fill: -km-muted; }
+
+.km-pill {
+    -fx-background-color: -km-primary;
+    -fx-background-radius: 20;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-padding: 7 18 7 18;
+    -fx-cursor: hand;
+}
+.km-pill:hover { -fx-background-color: #1D4FD8; }
+.km-pill-stop { -fx-background-color: -km-danger; }
+.km-pill-stop:hover { -fx-background-color: #B91C1C; }
+.km-pill-tonal {
+    -fx-background-color: #E3ECFB;
+    -fx-text-fill: -km-primary;
+}
+.km-pill-tonal:hover { -fx-background-color: #D3E1F8; }
+.km-danger-text { -fx-text-fill: -km-danger; }
+
+.km-hp .bar { -fx-background-color: -km-danger; -fx-background-radius: 6; -fx-background-insets: 0; }
+.km-mp .bar { -fx-background-color: -km-primary; -fx-background-radius: 6; -fx-background-insets: 0; }
+.progress-bar .track { -fx-background-color: #E5EAF2; -fx-background-radius: 6; -fx-background-insets: 0; }
+.progress-bar { -fx-pref-height: 12; -fx-pref-width: 90; }
+
+.text-field, .combo-box-base {
+    -fx-background-color: white;
+    -fx-background-radius: 8;
+    -fx-border-color: -km-border;
+    -fx-border-radius: 8;
+}
+.text-field:focused, .combo-box-base:focused { -fx-border-color: -km-primary; }
+.check-box:selected .mark { -fx-background-color: white; }
+.check-box:selected .box { -fx-background-color: -km-primary; -fx-border-color: -km-primary; }
+
+.scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; }
+
+.km-hud {
+    -fx-background-color: rgba(255,255,255,0.96);
+    -fx-background-radius: 12;
+    -fx-border-color: -km-border;
+    -fx-border-radius: 12;
+    -fx-padding: 6 14 6 14;
+}
+.km-hud-label { -fx-font-weight: bold; -fx-font-size: 12px; }
+.km-running-dot { -fx-text-fill: -km-active; }
