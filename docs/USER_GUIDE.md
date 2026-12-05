@@ -1,0 +1,135 @@
+# Kotomate — User Guide
+
+How to install, calibrate and run Kotomate, plus a step-by-step plan for the first live test.
+UI labels are quoted in Turkish exactly as they appear in the app.
+
+## 1. How it works (30 seconds)
+
+```
+Screen capture (every 100 ms) → read HP/MP bars + match mob nameplate → modules decide → key/mouse actions
+```
+
+- **Capture:** the whole screen is captured ~10 times per second.
+- **Vision:** the HP and MP bars are read as a fill ratio (0–100 %) inside the regions you calibrated,
+  using the bar colour learned during calibration. Mob nameplates are matched with OpenCV inside a
+  search region around the nameplate you picked.
+- **Modules:** `HP Pot`, `MP Pot`, `Farm` (Z + skill combo + Nova clicks) and `Mage TP` (chat OCR) add
+  actions to a priority queue. One worker presses the keys with human-like 40–90 ms hold times.
+- **Safety:** `F12` pauses everything instantly (queue cleared, held keys released). The crit guard
+  pauses when HP drops under the crit threshold. Start is refused while setup is incomplete.
+
+Settings are saved automatically to `~/.kotomate/profile.properties`; calibration images go to
+`~/.kotomate/templates/`. Delete that folder to start from scratch.
+
+## 2. Install / start
+
+### Windows (portable EXE)
+1. Download `Kotomate-Windows-x64.zip` from the GitHub Actions run (`Windows Portable EXE`) and unzip it.
+2. Run `Kotomate\Kotomate.exe`. Java is bundled; nothing to install. A console window opens next to the
+   app and shows the log — keep it open during the test.
+3. **If the game runs as administrator, start `Kotomate.exe` as administrator too** (right-click →
+   *Run as administrator*). Otherwise Windows silently drops the key presses sent to the game.
+4. Optional, for `Mage TP`: install Tesseract OCR to `C:\Program Files\Tesseract-OCR\`.
+
+### macOS
+1. Open `dist/Kotomate.app` (or run `./run_kotomate.command` from the repo).
+2. Grant permissions in *System Settings → Privacy & Security*:
+   - **Screen Recording** — without it, captures do not contain other apps' windows and every bar reads 0 %.
+   - **Accessibility** — needed to send keys/mouse and for the global `F12` hotkey.
+   Restart Kotomate after granting.
+3. Optional, for `Mage TP`: `brew install tesseract`.
+
+## 3. The window
+
+| Area | What it shows |
+|---|---|
+| Top bar | `Kotomate`, state chip (`HAZIR` / `İZLİYOR` / `EYLEMDE` / `DURAKLATILDI`), `▶ BAŞLAT` / `■ DURDUR`, `Duraklat (F12)` / `Devam` |
+| Vitals strip | Live HP / MP bars and %, queue size, frame counter (`Önizleme` while stopped) |
+| Red / amber banner | Red = blocks start, amber = warning. Disappears once fixed. |
+| Sidebar | `Farm`, `Autopot`, `Mage TP` (+ two upcoming views). Green dot = module running. |
+| `GÖRÜNÜM` | `Mini HUD` (always-on-top draggable status) and `Bölgeleri Göster` (frames the calibrated regions on screen) |
+
+## 4. Calibration (do this once per resolution / UI layout)
+
+Put the game in the window mode and resolution you will play with. If you change resolution or move the
+game window, calibrate again.
+
+### HP and MP bars — `Autopot`
+1. Fill HP and MP first: the bar colour is learned from the selected pixels, so a full bar gives the best result.
+2. Click `Ekrandan HP Barı Seç`. A screenshot opens: drag a tight rectangle **over the coloured part of the
+   HP bar only** (no frame, no text). `Enter` / `Kaydet` saves, `Esc` / `İptal` cancels.
+3. Repeat with `Ekrandan MP Barı Seç`.
+4. Check the **`CANLI ÖNİZLEME`** box in each card: it shows the live screen crop of the region and the
+   value being read (`Canlı okuma: %…`). Drink a potion / take damage in game and watch the value follow.
+   If the crop is not the bar, or the value does not move, calibrate again.
+
+### Mobs — `Farm`
+1. Target a mob in game so its nameplate is visible.
+2. `+ Canavar İsmi Seç (Ekrandan)` → drag around the nameplate text → give it a name → save.
+3. Repeat for every mob you want to farm. Each mob row can be toggled `Aktif` or deleted.
+4. Turn on `Sadece Seçili Canavarlara Saldır` to attack only these mobs.
+
+### Nova points (optional, area skills)
+`+ Nova Noktası Seç (Ekrandan)` → click where the AoE should land. Add several points to rotate.
+Mark a skill as `Alan` so it clicks the next point after the key press.
+
+### Mage TP (optional)
+1. `Chat Bölgesi Seç (Ekrandan)` → drag around the chat text area.
+2. Type a nick, `Parti Slotu Seç & Ekle` → click that member's party slot. Repeat per member.
+3. Trigger words default to `tp, tptp, 4444`.
+
+## 5. Settings reference
+
+| Setting | Meaning |
+|---|---|
+| `Aktif` | Module on/off (saved immediately) |
+| `Skill Bar` / `Slot` | Which `F1–F8` bar and `1–0` slot the potion/skill sits on |
+| `Ana bara dön` | After pressing a slot on another bar, switch back to `Ana Skill Bar` |
+| `Eşik (%)` | Drink when the bar is **below** this percentage |
+| `Bekleme (ms)` | Minimum time between two uses |
+| `Kritik eşik (%)` | With `Kritik Can Güvenliği` on, HP at or below this pauses everything |
+| `Z Hızı (ms)` | How often `Z` (next target) is pressed |
+| `Skill Hızı (ms)` | Minimum gap between two combo skills |
+| Combo order | Top = highest priority; the first enabled skill that is off cooldown is used |
+| `Nova Sonrası S+W İptal` | Presses `S` then `W` after an area-skill click |
+
+Press `Enter` or leave a number field to apply it.
+
+## 6. Running
+
+1. `▶ BAŞLAT`. If a red banner/dialog appears, fix what it lists (usually: calibrate HP/MP, or turn the
+   related module off). Amber warnings ask for confirmation.
+2. Click into the game window so it has keyboard focus.
+3. `F12` = emergency pause (works while the game has focus). `Devam` resumes.
+4. `■ DURDUR` stops completely (queue cleared, keys released).
+
+## 7. First live test plan
+
+Do the steps in order; only go on when the current one behaves.
+
+1. **Permissions / launch** — app opens, log console visible (Windows), no red errors.
+2. **Bar reading** — calibrate HP/MP, watch `CANLI ÖNİZLEME` follow the in-game bars.
+3. **Regions** — `Bölgeleri Göster`: the red/blue frames must sit exactly on the bars.
+4. **F12** — turn every module off, `▶ BAŞLAT`, click into the game, press `F12` → state chip `DURAKLATILDI`.
+5. **HP pot only** — enable `HP Pot` with a high threshold (e.g. 90 %), take damage, confirm one potion
+   per `Bekleme` period, then set the real threshold.
+6. **MP pot** — same for MP.
+7. **Crit guard** — set `Kritik eşik` just under current HP in a safe place, confirm it pauses.
+8. **Farm, Z only** — farm on, all skills off, `Z Aktif`: targeting cycles.
+9. **Farm combo** — enable one skill at a time; then `Sadece Seçili Canavarlara Saldır` with your mobs.
+10. **Nova / TP** — only after everything above is stable.
+
+Write down for each step: works / does not work + what the log console says.
+
+## 8. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Start refused, red banner | Do what the banner says (calibrate, or disable the module) |
+| HP/MP always 0 % (macOS) | Screen Recording permission missing → grant and restart |
+| Live preview shows the wrong spot | Game window moved / resolution changed → calibrate again |
+| Bars read but no keys reach the game (Windows) | Run `Kotomate.exe` as administrator |
+| `F12` does nothing | macOS: Accessibility permission. Use the `Duraklat` button meanwhile |
+| Mob never matched | Re-pick the nameplate tighter; make sure the mob row is `Aktif` |
+| `Mage TP` never triggers | Install tesseract; re-pick a chat region that contains only chat text |
+| Want a clean start | Close the app and delete `~/.kotomate/` |
