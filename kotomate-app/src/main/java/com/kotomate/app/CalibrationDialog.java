@@ -328,12 +328,23 @@ public final class CalibrationDialog {
         openPicker(null, onPicked);
     }
 
+    /** A picked point in screen coordinates, the same point in frame coordinates, and the captured frame. */
+    public record PointPick(ProfileConfig.Point2D screen, ProfileConfig.Point2D local, CapturedFrame frame) {
+    }
+
     /** Ekran önizlemesinde tek tıkla bir nokta (x, y) seç; RegionCaptureSource ofseti eklenir. */
     public void showForPoint(String title, Consumer<ProfileConfig.Point2D> onPicked) {
+        showForPointPick(title, pick -> {
+            if (onPicked != null) onPicked.accept(pick.screen());
+        });
+    }
+
+    /** Like {@link #showForPoint} but also returns the frame the point was picked on (e.g. to learn a sample). */
+    public void showForPointPick(String title, Consumer<PointPick> onPicked) {
         captureThen(frame -> buildPointStage(frame, title, onPicked).show());
     }
 
-    private Stage buildPointStage(CapturedFrame frame, String title, Consumer<ProfileConfig.Point2D> onPicked) {
+    private Stage buildPointStage(CapturedFrame frame, String title, Consumer<PointPick> onPicked) {
         double stageW = 1000, stageH = 640;
         try {
             var vb = Screen.getPrimary().getVisualBounds();
@@ -371,7 +382,10 @@ public final class CalibrationDialog {
             int sx = captureSource instanceof RegionCaptureSource rcs ? rcs.x() + fx : fx;
             int sy = captureSource instanceof RegionCaptureSource rcs ? rcs.y() + fy : fy;
             stage.close();
-            if (onPicked != null) onPicked.accept(new ProfileConfig.Point2D(sx, sy));
+            if (onPicked != null) {
+                onPicked.accept(new PointPick(new ProfileConfig.Point2D(sx, sy), new ProfileConfig.Point2D(fx, fy),
+                        frame));
+            }
         };
         cv.setOnMouseClicked(e -> {
             pos[0] = Math.max(0, Math.min(cv.getWidth(), e.getX()));

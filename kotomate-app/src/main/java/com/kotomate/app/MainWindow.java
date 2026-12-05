@@ -5,6 +5,8 @@ import com.kotomate.app.ui.FarmView;
 import com.kotomate.app.ui.MageTpView;
 import com.kotomate.app.ui.MiniHud;
 import com.kotomate.app.ui.ProfileView;
+import com.kotomate.app.ui.RepairView;
+import com.kotomate.app.ui.VipView;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.fsm.FSMState;
 import com.kotomate.core.snapshot.Snapshot;
@@ -20,7 +22,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.kotomate.app.ui.UiKit.card;
@@ -47,6 +49,8 @@ import static com.kotomate.app.ui.UiKit.title;
  */
 public class MainWindow {
     private static final int AUTOPOT_VIEW = 1;
+    private static final int REPAIR_VIEW = 3;
+    private static final int VIP_VIEW = 4;
 
     private final AppContext ctx;
     private final BorderPane root = new BorderPane();
@@ -70,11 +74,15 @@ public class MainWindow {
     private final Label farmDot = dot();
     private final Label potDot = dot();
     private final Label tpDot = dot();
+    private final Label repairDot = dot();
+    private final Label vipDot = dot();
     private final List<Button> navButtons = new ArrayList<>();
     private final StackPane content = new StackPane();
     private final List<Node> pages = new ArrayList<>();
     private final List<ProfileView> profileViews = new ArrayList<>();
     private final AutopotView autopotView;
+    private final RepairView repairView;
+    private final VipView vipView;
     private final MiniHud hud = new MiniHud();
     private int selectedView;
 
@@ -92,6 +100,7 @@ public class MainWindow {
     private Runnable onPickNovaPoint;
     private Runnable onPickChatRegion;
     private Consumer<String> onPickPartySlot;
+    private BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
@@ -99,10 +108,13 @@ public class MainWindow {
         FarmView farm = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint));
         autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar));
         MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick));
-        profileViews.addAll(List.of(farm, autopotView, tp));
+        BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pick = (title, cb) -> {
+            if (pointPicker != null) pointPicker.accept(title, cb);
+        };
+        repairView = new RepairView(ctx, sink, pick);
+        vipView = new VipView(ctx, sink, pick);
+        profileViews.addAll(List.of(farm, autopotView, tp, repairView, vipView));
         for (ProfileView v : profileViews) pages.add(v.node());
-        pages.add(placeholder("Rpr & Değiştir"));
-        pages.add(placeholder("VIP Kasa"));
         content.getChildren().addAll(pages);
 
         root.getStyleClass().add("km-root");
@@ -192,16 +204,11 @@ public class MainWindow {
     private VBox buildSidebar() {
         sidebar.getStyleClass().add("km-sidebar");
         String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa"};
-        boolean[] soon = {false, false, false, true, true};
-        Label[] dots = {farmDot, potDot, tpDot, null, null};
+        Label[] dots = {farmDot, potDot, tpDot, repairDot, vipDot};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             Button b = new Button(names[i]);
             b.getStyleClass().add("km-nav");
-            if (soon[i]) {
-                b.getStyleClass().add("km-nav-soon");
-                b.setTooltip(new Tooltip("Yakında"));
-            }
             b.setOnAction(e -> select(idx));
             navButtons.add(b);
             Label d = dots[i] != null ? dots[i] : dot();
@@ -239,10 +246,6 @@ public class MainWindow {
         return l;
     }
 
-    private static Node placeholder(String name) {
-        return new VBox(card(title(name), muted("Bu özellik henüz hazır değil (sonraki faz).")));
-    }
-
     private void select(int index) {
         selectedView = index;
         for (int i = 0; i < pages.size(); i++) pages.get(i).setVisible(i == index);
@@ -262,8 +265,27 @@ public class MainWindow {
     }
 
     private void requestPreview() {
-        if (selectedView != AUTOPOT_VIEW || root.getScene() == null || root.getScene().getWindow() == null
+        int view = selectedView;
+        if (root.getScene() == null || root.getScene().getWindow() == null
                 || !root.getScene().getWindow().isShowing()) return;
+        if (view == REPAIR_VIEW || view == VIP_VIEW) {
+            if (!previewBusy.compareAndSet(false, true)) return;
+            Thread.ofVirtual().name("ProbePreview").start(() -> {
+                try {
+                    AppContext.ProbePreview p = view == REPAIR_VIEW ? ctx.previewRepair() : ctx.previewVip();
+                    Platform.runLater(() -> {
+                        if (view == REPAIR_VIEW) repairView.showLive(p);
+                        else vipView.showLive(p);
+                    });
+                } catch (RuntimeException ex) {
+                    // preview is best effort
+                } finally {
+                    previewBusy.set(false);
+                }
+            });
+            return;
+        }
+        if (view != AUTOPOT_VIEW) return;
         if (!previewBusy.compareAndSet(false, true)) return;
         Thread.ofVirtual().name("BarPreview").start(() -> {
             try {
@@ -310,6 +332,8 @@ public class MainWindow {
         farmDot.setVisible(running && p.farm().enabled());
         potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
         tpDot.setVisible(running && p.tp() != null && p.tp().enabled());
+        repairDot.setVisible(running && p.repair().enabled());
+        vipDot.setVisible(running && p.vip().enabled());
     }
 
     /** Shows blocking setup problems (red) and hints (amber) while the bot is stopped. */
@@ -438,6 +462,11 @@ public class MainWindow {
 
     public void setOnPickPartySlot(Consumer<String> onPickPartySlot) {
         this.onPickPartySlot = onPickPartySlot;
+    }
+
+    /** Opens a point picker with a title; the callback receives the picked point and its frame. */
+    public void setPointPicker(BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker) {
+        this.pointPicker = pointPicker;
     }
 
     public BorderPane getRoot() {

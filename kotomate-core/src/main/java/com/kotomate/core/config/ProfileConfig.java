@@ -166,9 +166,221 @@ public final class ProfileConfig {
         }
     }
 
+    /** Broken-weapon watch: red-tint probe around the equipped weapon, hammer repair and backup item swap. */
+    public record RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
+                               boolean useHammer, String hammerBarKey, String hammerSlotKey,
+                               boolean returnToMainBar, boolean swapEnabled, List<Point2D> swapItems,
+                               boolean toggleInventory, long cooldownMs) {
+        public RepairConfig {
+            swapItems = swapItems == null ? List.of() : List.copyOf(swapItems);
+            probeSize = Math.max(4, probeSize);
+        }
+
+        public RepairConfig withEnabled(boolean v) {
+            return new RepairConfig(v, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withWeaponSlot(Point2D v) {
+            return new RepairConfig(enabled, v, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withProbeSize(int v) {
+            return new RepairConfig(enabled, weaponSlot, v, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withBrokenThreshold(double v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, v, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withUseHammer(boolean v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, v, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withHammerSlot(String bar, String slot) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, bar,
+                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withReturnToMainBar(boolean v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withSwapEnabled(boolean v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withSwapItems(List<Point2D> v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs);
+        }
+
+        public RepairConfig withToggleInventory(boolean v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs);
+        }
+
+        public RepairConfig withCooldownMs(long v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v);
+        }
+    }
+
+    /**
+     * VIP storage dump: a 7x4 inventory grid calibrated from slot 1 and slot 28, a "bag full" check slot compared
+     * with a learned empty-slot sample, protected slots that are never deposited, auto or timer mode.
+     */
+    public record VipConfig(boolean enabled, Point2D slot1, Point2D slotLast, Point2D vipButton, Point2D vipSlot1,
+                            int checkSlot, double emptySimilarity, List<Integer> protectedSlots, boolean timerMode,
+                            long intervalMs, boolean doubleClickButton, boolean enterAfterEach,
+                            boolean closeWithEsc, long stepDelayMs) {
+        public static final int COLS = 7;
+        public static final int ROWS = 4;
+        public static final int SLOTS = COLS * ROWS;
+
+        public VipConfig {
+            protectedSlots = protectedSlots == null ? List.of()
+                    : protectedSlots.stream().filter(n -> n != null && n >= 1 && n <= SLOTS).distinct().sorted()
+                    .toList();
+            checkSlot = Math.max(1, Math.min(SLOTS, checkSlot));
+        }
+
+        /** True once slot 1 and slot 28 are picked, so every slot centre can be computed. */
+        public boolean gridCalibrated() {
+            return slot1 != null && slotLast != null && slotLast.x() > slot1.x() && slotLast.y() > slot1.y();
+        }
+
+        public double spacingX() {
+            return gridCalibrated() ? (slotLast.x() - slot1.x()) / (double) (COLS - 1) : 0;
+        }
+
+        public double spacingY() {
+            return gridCalibrated() ? (slotLast.y() - slot1.y()) / (double) (ROWS - 1) : 0;
+        }
+
+        /** Side of the square sampled around a slot centre (60 % of the smaller spacing). */
+        public int probeSize() {
+            return Math.max(6, (int) Math.round(Math.min(spacingX(), spacingY()) * 0.6));
+        }
+
+        /**
+         * Centre of slot {@code n} (1..28, row-major). With {@code vipOpen} the grid is shifted by the offset
+         * measured from {@link #vipSlot1} (the inventory moves when the VIP window opens); null if uncalibrated.
+         */
+        public Point2D slotCenter(int n, boolean vipOpen) {
+            if (!gridCalibrated() || n < 1 || n > SLOTS) return null;
+            int col = (n - 1) % COLS;
+            int row = (n - 1) / COLS;
+            int dx = vipOpen && vipSlot1 != null ? vipSlot1.x() - slot1.x() : 0;
+            int dy = vipOpen && vipSlot1 != null ? vipSlot1.y() - slot1.y() : 0;
+            return new Point2D((int) Math.round(slot1.x() + col * spacingX()) + dx,
+                    (int) Math.round(slot1.y() + row * spacingY()) + dy);
+        }
+
+        public boolean isProtected(int n) {
+            return protectedSlots.contains(n);
+        }
+
+        public VipConfig withEnabled(boolean v) {
+            return new VipConfig(v, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withSlot1(Point2D v) {
+            return new VipConfig(enabled, v, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withSlotLast(Point2D v) {
+            return new VipConfig(enabled, slot1, v, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withVipButton(Point2D v) {
+            return new VipConfig(enabled, slot1, slotLast, v, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withVipSlot1(Point2D v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, v, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withCheckSlot(int v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, v, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withEmptySimilarity(double v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, v,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
+                    stepDelayMs);
+        }
+
+        public VipConfig withProtectedSlots(List<Integer> v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    v, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
+        }
+
+        public VipConfig withTimerMode(boolean v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, v, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
+        }
+
+        public VipConfig withIntervalMs(long v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, v, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
+        }
+
+        public VipConfig withDoubleClickButton(boolean v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, v, enterAfterEach, closeWithEsc, stepDelayMs);
+        }
+
+        public VipConfig withEnterAfterEach(boolean v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, v, closeWithEsc, stepDelayMs);
+        }
+
+        public VipConfig withCloseWithEsc(boolean v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, v, stepDelayMs);
+        }
+
+        public VipConfig withStepDelayMs(long v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
+                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, v);
+        }
+    }
+
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
-                          TpConfig tp) {
+                          TpConfig tp, RepairConfig repair, VipConfig vip) {
+        public Profile {
+            if (tp == null) tp = defaultTpConfig();
+            if (repair == null) repair = defaultRepairConfig();
+            if (vip == null) vip = defaultVipConfig();
+        }
+
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    null, null);
+        }
+
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                        boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm,
@@ -176,45 +388,55 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp);
+                    farm, tp, repair, vip);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp);
+                    farm, tp, repair, vip);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp);
+                    farm, tp, repair, vip);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp);
+                    farm, tp, repair, vip);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp);
+                    v, tp, repair, vip);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v);
+                    farm, v, repair, vip);
+        }
+
+        public Profile withRepair(RepairConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, v, vip);
+        }
+
+        public Profile withVip(VipConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, v);
         }
     }
 
@@ -223,6 +445,15 @@ public final class ProfileConfig {
 
     public static TpConfig defaultTpConfig() {
         return new TpConfig(false, "F1", "DIGIT_8", true, 3000, List.of("tp", "tptp", "4444"), null, List.of());
+    }
+
+    public static RepairConfig defaultRepairConfig() {
+        return new RepairConfig(false, null, 20, 0.70, true, "F2", "DIGIT_7", true, false, List.of(), true, 8000);
+    }
+
+    public static VipConfig defaultVipConfig() {
+        return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
+                true, false, true, 450);
     }
 
     public static Profile defaultProfile() {
@@ -324,7 +555,7 @@ public final class ProfileConfig {
                 readBar(p, "hpBar", d.hpBar()), readBar(p, "mpBar", d.mpBar()),
                 readPot(p, "hpPot", d.hpPot()), readPot(p, "mpPot", d.mpPot()),
                 getBool(p, "crit.enabled", d.critGuardEnabled()), getDouble(p, "crit.threshold", d.critThreshold()),
-                p.getProperty("crit.action", d.critAction()), farm, tp);
+                p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -403,11 +634,103 @@ public final class ProfileConfig {
             p.setProperty(k + "y", Integer.toString(m.slotY()));
             p.setProperty(k + "enabled", Boolean.toString(m.enabled()));
         }
+        writeRepair(p, profile.repair());
+        writeVip(p, profile.vip());
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) Files.createDirectories(parent);
         try (OutputStream out = Files.newOutputStream(path)) {
             p.store(out, "Kotomate profile");
         }
+    }
+
+    private static void writeRepair(Properties p, RepairConfig r) {
+        p.setProperty("repair.enabled", Boolean.toString(r.enabled()));
+        writePoint(p, "repair.weapon", r.weaponSlot());
+        p.setProperty("repair.probeSize", Integer.toString(r.probeSize()));
+        p.setProperty("repair.brokenThreshold", fmt(r.brokenThreshold()));
+        p.setProperty("repair.useHammer", Boolean.toString(r.useHammer()));
+        p.setProperty("repair.hammerBarKey", r.hammerBarKey());
+        p.setProperty("repair.hammerSlotKey", r.hammerSlotKey());
+        p.setProperty("repair.returnToMainBar", Boolean.toString(r.returnToMainBar()));
+        p.setProperty("repair.swapEnabled", Boolean.toString(r.swapEnabled()));
+        writePoints(p, "repair.swap", r.swapItems());
+        p.setProperty("repair.toggleInventory", Boolean.toString(r.toggleInventory()));
+        p.setProperty("repair.cooldownMs", Long.toString(r.cooldownMs()));
+    }
+
+    private static RepairConfig readRepair(Properties p, RepairConfig d) {
+        return new RepairConfig(getBool(p, "repair.enabled", d.enabled()), readPoint(p, "repair.weapon"),
+                getInt(p, "repair.probeSize", d.probeSize()),
+                getDouble(p, "repair.brokenThreshold", d.brokenThreshold()),
+                getBool(p, "repair.useHammer", d.useHammer()),
+                p.getProperty("repair.hammerBarKey", d.hammerBarKey()),
+                p.getProperty("repair.hammerSlotKey", d.hammerSlotKey()),
+                getBool(p, "repair.returnToMainBar", d.returnToMainBar()),
+                getBool(p, "repair.swapEnabled", d.swapEnabled()), readPoints(p, "repair.swap"),
+                getBool(p, "repair.toggleInventory", d.toggleInventory()),
+                getLong(p, "repair.cooldownMs", d.cooldownMs()));
+    }
+
+    private static void writeVip(Properties p, VipConfig v) {
+        p.setProperty("vip.enabled", Boolean.toString(v.enabled()));
+        writePoint(p, "vip.slot1", v.slot1());
+        writePoint(p, "vip.slotLast", v.slotLast());
+        writePoint(p, "vip.button", v.vipButton());
+        writePoint(p, "vip.vipSlot1", v.vipSlot1());
+        p.setProperty("vip.checkSlot", Integer.toString(v.checkSlot()));
+        p.setProperty("vip.emptySimilarity", fmt(v.emptySimilarity()));
+        p.setProperty("vip.protected", String.join(",",
+                v.protectedSlots().stream().map(String::valueOf).toList()));
+        p.setProperty("vip.timerMode", Boolean.toString(v.timerMode()));
+        p.setProperty("vip.intervalMs", Long.toString(v.intervalMs()));
+        p.setProperty("vip.doubleClick", Boolean.toString(v.doubleClickButton()));
+        p.setProperty("vip.enterAfterEach", Boolean.toString(v.enterAfterEach()));
+        p.setProperty("vip.closeWithEsc", Boolean.toString(v.closeWithEsc()));
+        p.setProperty("vip.stepDelayMs", Long.toString(v.stepDelayMs()));
+    }
+
+    private static VipConfig readVip(Properties p, VipConfig d) {
+        List<Integer> prot = new ArrayList<>();
+        for (String s : p.getProperty("vip.protected", "").split(",")) {
+            try {
+                if (!s.isBlank()) prot.add(Integer.parseInt(s.trim()));
+            } catch (NumberFormatException ignored) {
+                // skip malformed entry
+            }
+        }
+        return new VipConfig(getBool(p, "vip.enabled", d.enabled()), readPoint(p, "vip.slot1"),
+                readPoint(p, "vip.slotLast"), readPoint(p, "vip.button"), readPoint(p, "vip.vipSlot1"),
+                getInt(p, "vip.checkSlot", d.checkSlot()), getDouble(p, "vip.emptySimilarity", d.emptySimilarity()),
+                prot, getBool(p, "vip.timerMode", d.timerMode()), getLong(p, "vip.intervalMs", d.intervalMs()),
+                getBool(p, "vip.doubleClick", d.doubleClickButton()),
+                getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
+                getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+    }
+
+    private static void writePoint(Properties p, String k, Point2D pt) {
+        if (pt == null) return;
+        p.setProperty(k + ".x", Integer.toString(pt.x()));
+        p.setProperty(k + ".y", Integer.toString(pt.y()));
+    }
+
+    private static Point2D readPoint(Properties p, String k) {
+        if (!p.containsKey(k + ".x") || !p.containsKey(k + ".y")) return null;
+        return new Point2D(getInt(p, k + ".x", 0), getInt(p, k + ".y", 0));
+    }
+
+    private static void writePoints(Properties p, String k, List<Point2D> pts) {
+        p.setProperty(k + ".count", Integer.toString(pts.size()));
+        for (int i = 0; i < pts.size(); i++) writePoint(p, k + "." + i, pts.get(i));
+    }
+
+    private static List<Point2D> readPoints(Properties p, String k) {
+        List<Point2D> out = new ArrayList<>();
+        int n = getInt(p, k + ".count", 0);
+        for (int i = 0; i < n; i++) {
+            Point2D pt = readPoint(p, k + "." + i);
+            if (pt != null) out.add(pt);
+        }
+        return out;
     }
 
     private static void writeBar(Properties p, String k, BarSpec b) {

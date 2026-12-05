@@ -13,8 +13,8 @@ Screen capture (every 100 ms) → read HP/MP bars + match mob nameplate → modu
 - **Vision:** the HP and MP bars are read as a fill ratio (0–100 %) inside the regions you calibrated,
   using the bar colour learned during calibration. Mob nameplates are matched with OpenCV inside a
   search region around the nameplate you picked.
-- **Modules:** `HP Pot`, `MP Pot`, `Farm` (Z + skill combo + Nova clicks) and `Mage TP` (chat OCR) add
-  actions to a priority queue. One worker presses the keys with human-like 40–90 ms hold times.
+- **Modules:** `HP Pot`, `MP Pot`, `Farm` (Z + skill combo + Nova clicks), `Mage TP` (chat OCR),
+  `Rpr & Değiştir` (broken weapon) and `VIP Kasa` (inventory dump) add actions to a priority queue. One worker presses the keys with human-like 40–90 ms hold times.
 - **Safety:** `F12` pauses everything instantly (queue cleared, held keys released). The crit guard
   pauses when HP drops under the crit threshold. Start is refused while setup is incomplete.
 
@@ -46,7 +46,7 @@ Settings are saved automatically to `~/.kotomate/profile.properties`; calibratio
 | Top bar | `Kotomate`, state chip (`HAZIR` / `İZLİYOR` / `EYLEMDE` / `DURAKLATILDI`), `▶ BAŞLAT` / `■ DURDUR`, `Duraklat (F12)` / `Devam` |
 | Vitals strip | Live HP / MP bars and %, queue size, frame counter (`Önizleme` while stopped) |
 | Red / amber banner | Red = blocks start, amber = warning. Disappears once fixed. |
-| Sidebar | `Farm`, `Autopot`, `Mage TP` (+ two upcoming views). Green dot = module running. |
+| Sidebar | `Farm`, `Autopot`, `Mage TP`, `Rpr & Değiştir`, `VIP Kasa`. Green dot = module running. |
 | `GÖRÜNÜM` | `Mini HUD` (always-on-top draggable status) and `Bölgeleri Göster` (frames the calibrated regions on screen) |
 
 ## 4. Calibration (do this once per resolution / UI layout)
@@ -78,6 +78,31 @@ Mark a skill as `Alan` so it clicks the next point after the key press.
 2. Type a nick, `Parti Slotu Seç & Ekle` → click that member's party slot. Repeat per member.
 3. Trigger words default to `tp, tptp, 4444`.
 
+### Rpr & Değiştir (optional)
+A broken item gets a red tint on its icon. The module measures the share of red pixels in a small square
+around the equipped weapon.
+1. `Silah Slotunu Seç (Ekrandan)` → click the **centre** of the equipped weapon icon (character window
+   or wherever the weapon is visible while you farm).
+2. Watch `CANLI ÖNİZLEME`: `Kırmızı %… → SAĞLAM / KIRIK`. Note the value with a healthy and with a broken
+   weapon and put `Kırık eşiği (%)` between the two (default 70 %).
+3. `Tamir`: the bar / slot of the repair hammer. On a break it is pressed once.
+4. `Yedek İtemler` (optional): open the inventory, `+ Yedek İtem Seç (Ekrandan)` → click each backup item.
+   If the weapon is still broken after `Bekleme (ms)`, the next backup is equipped (right-click), in turn.
+   `Envanteri I ile aç / kapat` presses `I` before and after. `Listeyi Şimdi Giy` equips the whole list once
+   (classic "item change"; only while running).
+
+### VIP Kasa (optional)
+1. Open the inventory. `1. Slotu Seç` → centre of the top-left slot; `28. Slotu Seç` → centre of the
+   bottom-right slot. The 7×4 grid and the sample size are computed (`Slot aralığı: …`).
+2. `VIP Butonunu Seç` → the button that opens VIP storage.
+3. If the inventory moves when the VIP window opens: open it and use `VIP Açıkken 1. Slotu Seç`.
+4. `Boş Slot Örneği Al` → click an **empty** inventory slot. This sample is how "empty" is recognised.
+5. `Korumalı Slotlar`: click the slots that must never be deposited (pots, hammer, TP…) → they turn orange.
+6. Mode: `Otomatik` dumps when the `Kontrol slotu` (default 28) is no longer empty — the inventory must be
+   visible for this; `Süreli` dumps every `Süre (dk)` minutes.
+7. A dump: click VIP button → right-click every non-protected, non-empty slot → `Esc`.
+   `Her slottan sonra Enter` is only for stack-count dialogs: without a dialog `Enter` opens the chat.
+
 ## 5. Settings reference
 
 | Setting | Meaning |
@@ -92,6 +117,10 @@ Mark a skill as `Alan` so it clicks the next point after the key press.
 | `Skill Hızı (ms)` | Minimum gap between two combo skills |
 | Combo order | Top = highest priority; the first enabled skill that is off cooldown is used |
 | `Nova Sonrası S+W İptal` | Presses `S` then `W` after an area-skill click |
+| `Kırık eşiği (%)` | Red share around the weapon at or above which it counts as broken |
+| `Kutu (px)` | Side of the square sampled around the weapon centre |
+| `Boş benzerliği (%)` | A slot at or above this similarity to the empty sample counts as empty |
+| `Adım arası (ms)` | Wait between VIP clicks; raise it on a slow PC or connection |
 
 Press `Enter` or leave a number field to apply it.
 
@@ -118,6 +147,9 @@ Do the steps in order; only go on when the current one behaves.
 8. **Farm, Z only** — farm on, all skills off, `Z Aktif`: targeting cycles.
 9. **Farm combo** — enable one skill at a time; then `Sadece Seçili Canavarlara Saldır` with your mobs.
 10. **Nova / TP** — only after everything above is stable.
+11. **Rpr & Değiştir** — read the live red % with a healthy and a broken weapon, set the threshold, then test
+    with the hammer only before adding backup items.
+12. **VIP Kasa** — protect pots / hammer first, then `Şimdi Boşalt` once while watching; only then `Aktif`.
 
 Write down for each step: works / does not work + what the log console says.
 
@@ -132,4 +164,7 @@ Write down for each step: works / does not work + what the log console says.
 | `F12` does nothing | macOS: Accessibility permission. Use the `Duraklat` button meanwhile |
 | Mob never matched | Re-pick the nameplate tighter; make sure the mob row is `Aktif` |
 | `Mage TP` never triggers | Install tesseract; re-pick a chat region that contains only chat text |
+| Repair never triggers | Re-pick the weapon centre; compare the live red % healthy vs broken |
+| VIP clicks miss the slots | Pick `VIP Açıkken 1. Slotu Seç`; raise `Adım arası (ms)` |
+| VIP dumps although bag is not full | Retake `Boş Slot Örneği Al`; lower `Boş benzerliği (%)` slightly |
 | Want a clean start | Close the app and delete `~/.kotomate/` |

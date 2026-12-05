@@ -66,6 +66,16 @@ public final class RobotInputProvider implements InputProvider {
     }
 
     @Override
+    public void pressRightMouse() {
+        robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+    }
+
+    @Override
+    public void releaseRightMouse() {
+        robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+    }
+
+    @Override
     public void releaseAll() {
         List<KeyCode> snapshot;
         synchronized (held) {

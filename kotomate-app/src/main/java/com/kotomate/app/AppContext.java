@@ -24,11 +24,14 @@ import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PotionModule;
+import com.kotomate.modules.RepairSwapModule;
+import com.kotomate.modules.VipStorageModule;
 import com.kotomate.vision.AnchorMatcher;
 import com.kotomate.vision.BarColorLearner;
 import com.kotomate.vision.BarReader;
 import com.kotomate.vision.TesseractCliChatReader;
 import com.kotomate.vision.ScreenCaptureSource;
+import com.kotomate.vision.SlotProbe;
 import com.kotomate.vision.TemplateRef;
 import com.kotomate.vision.CapturedFrame;
 import com.kotomate.vision.CaptureSource;
@@ -44,6 +47,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +88,10 @@ public class AppContext {
     private volatile PotionModule mpPotModule;
     private volatile MageFarmComboModule farmModule;
     private volatile MageTpModule tpModule;
+    private volatile RepairSwapModule repairModule;
+    private volatile VipStorageModule vipModule;
+    private volatile CapturedFrame vipEmptySample;
+    static final String VIP_EMPTY_TEMPLATE = "vip_empty";
     private final TesseractCliChatReader chatReader = new TesseractCliChatReader();
     private final BarReader barReader = new BarReader();
     private final AtomicBoolean chatBusy = new AtomicBoolean();
@@ -143,6 +151,7 @@ public class AppContext {
         this.profile = loaded;
         this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
         loadMobRefs(loaded);
+        loadVipEmptySample();
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
@@ -344,6 +353,139 @@ public class AppContext {
         updateProfile(p.withFarm(f.withNovaPoints(pts)));
     }
 
+    // ---- Rpr & Değiştir / VIP Kasa --------------------------------------------------------------
+
+    public RepairSwapModule repairModule() {
+        return repairModule;
+    }
+
+    public VipStorageModule vipModule() {
+        return vipModule;
+    }
+
+    public synchronized void onRepairWeaponPicked(ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        updateProfile(profile.withRepair(profile.repair().withWeaponSlot(pt)));
+    }
+
+    public synchronized void onSwapItemPicked(ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().swapItems());
+        items.add(pt);
+        updateProfile(profile.withRepair(profile.repair().withSwapItems(items)));
+    }
+
+    public synchronized void removeSwapItem(int index) {
+        List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().swapItems());
+        if (index < 0 || index >= items.size()) return;
+        items.remove(index);
+        updateProfile(profile.withRepair(profile.repair().withSwapItems(items)));
+    }
+
+    /** Manual item change: equips every listed item now (only while running, so the action worker executes it). */
+    public boolean equipSwapItemsNow() {
+        return running && repairModule.equipAll(actionQueue);
+    }
+
+    /** Stores one VIP calibration point: slot1, slotLast, button or vipSlot1. */
+    public synchronized void onVipPointPicked(String kind, ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        ProfileConfig.VipConfig v = profile.vip();
+        ProfileConfig.VipConfig updated = switch (kind) {
+            case "slot1" -> v.withSlot1(pt);
+            case "slotLast" -> v.withSlotLast(pt);
+            case "button" -> v.withVipButton(pt);
+            case "vipSlot1" -> v.withVipSlot1(pt);
+            default -> throw new IllegalArgumentException("unknown VIP point: " + kind);
+        };
+        updateProfile(profile.withVip(updated));
+    }
+
+    /**
+     * Learns the empty-slot sample from a picked point on a captured frame (point in frame coordinates);
+     * the sample is the grid's probe square, saved as {@value #VIP_EMPTY_TEMPLATE}.png.
+     */
+    public synchronized boolean onVipEmptySlotPicked(ProfileConfig.Point2D framePt, CapturedFrame frame) {
+        ProfileConfig.VipConfig v = profile.vip();
+        if (framePt == null || frame == null || !v.gridCalibrated()) return false;
+        int size = v.probeSize();
+        CapturedFrame sample = SlotProbe.cropCentered(frame, framePt.x(), framePt.y(), size, size);
+        if (sample == null) return false;
+        try {
+            FrameSaver.save(sample, VIP_EMPTY_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "boş slot örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        vipEmptySample = sample;
+        notifyProfile(profile);
+        return true;
+    }
+
+    public CapturedFrame vipEmptySample() {
+        return vipEmptySample;
+    }
+
+    /** Manual dump (only while running). */
+    public boolean dumpVipNow() {
+        return running && vipModule.dumpNow(actionQueue);
+    }
+
+    private void loadVipEmptySample() {
+        try {
+            Path png = FrameSaver.pathFor(VIP_EMPTY_TEMPLATE);
+            if (Files.exists(png)) vipEmptySample = FrameSaver.load(png);
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", "boş slot örneği yüklenemedi: " + e.getMessage());
+        }
+    }
+
+    /** Per-frame probe values for the repair and VIP modules (only for enabled, calibrated modules). */
+    Map<String, Double> probes(CapturedFrame frame) {
+        Map<String, Double> out = new HashMap<>();
+        ProfileConfig.RepairConfig r = profile.repair();
+        if (r.enabled() && r.weaponSlot() != null) {
+            out.put(RepairSwapModule.PROBE, SlotProbe.redRatio(frame, r.weaponSlot().x(), r.weaponSlot().y(),
+                    r.probeSize()));
+        }
+        ProfileConfig.VipConfig v = profile.vip();
+        CapturedFrame empty = vipEmptySample;
+        if (v.enabled() && !v.timerMode() && empty != null && v.gridCalibrated()) {
+            ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
+            out.put(VipStorageModule.PROBE, SlotProbe.similarity(frame, c.x(), c.y(), empty));
+        }
+        return out;
+    }
+
+    /** One live probe reading for the UI: the sampled square, its value and whether setup is complete. */
+    public record ProbePreview(CapturedFrame crop, double value, boolean calibrated) {
+    }
+
+    /** Red ratio around the weapon slot plus a wider crop for display. Never call on the FX thread. */
+    public ProbePreview previewRepair() {
+        ProfileConfig.RepairConfig r = profile.repair();
+        if (r.weaponSlot() == null) return new ProbePreview(null, 0, false);
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return new ProbePreview(null, 0, false);
+        int x = r.weaponSlot().x();
+        int y = r.weaponSlot().y();
+        int s = r.probeSize();
+        return new ProbePreview(crop(frame, new Rect(x - s / 2, y - s / 2, s, s)),
+                SlotProbe.redRatio(frame, x, y, s), true);
+    }
+
+    /** Similarity of the check slot to the empty sample (inventory layout). Never call on the FX thread. */
+    public ProbePreview previewVip() {
+        ProfileConfig.VipConfig v = profile.vip();
+        if (!v.gridCalibrated()) return new ProbePreview(null, 0, false);
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return new ProbePreview(null, 0, false);
+        ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
+        int s = v.probeSize();
+        CapturedFrame empty = vipEmptySample;
+        double sim = empty == null ? 0 : SlotProbe.similarity(frame, c.x(), c.y(), empty);
+        return new ProbePreview(crop(frame, new Rect(c.x() - s / 2, c.y() - s / 2, s, s)), sim, empty != null);
+    }
+
     // ---- Mage TP ------------------------------------------------------------------------------
 
     public MageTpModule tpModule() {
@@ -479,7 +621,11 @@ public class AppContext {
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
-            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule, tpModule));
+            repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
+                    () -> key(profile.mainSkillBar(), KeyCode.F1), null);
+            vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
+                    () -> vipEmptySample, null);
+            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule, tpModule, repairModule, vipModule));
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
@@ -491,6 +637,8 @@ public class AppContext {
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == farmModule) return profile.farm().enabled();
         if (m == tpModule) return profile.tp().enabled();
+        if (m == repairModule) return profile.repair().enabled();
+        if (m == vipModule) return profile.vip().enabled();
         return true;
     }
 
@@ -548,6 +696,7 @@ public class AppContext {
                     .pollIntervalMs(appConfig.pollIntervalMs())
                     .moduleEnabled(this::isModuleEnabled)
                     .onFrameCaptured(this::onFrameForChat)
+                    .liveProbes(this::probes)
                     .build();
         }
         fsm.transition(new Event.RunRequested());
@@ -608,6 +757,20 @@ public class AppContext {
         if (t.enabled() && t.chatRegion() == null) {
             issues.add("Mage TP açık ama chat bölgesi seçilmedi.");
         }
+        ProfileConfig.RepairConfig r = p.repair();
+        if (r.enabled() && r.weaponSlot() == null) {
+            issues.add("Rpr & Değiştir açık ama silah slotu seçilmedi.");
+        }
+        if (r.enabled() && !r.useHammer() && (!r.swapEnabled() || r.swapItems().isEmpty())) {
+            issues.add("Rpr & Değiştir açık ama ne tamir (hammer) ne de yedek item var.");
+        }
+        ProfileConfig.VipConfig v = p.vip();
+        if (v.enabled() && !VipStorageModule.ready(v)) {
+            issues.add("VIP Kasa açık ama 1. slot, 28. slot ve VIP butonu seçilmedi.");
+        }
+        if (v.enabled() && !v.timerMode() && vipEmptySample == null) {
+            issues.add("VIP Kasa otomatik modda ama boş slot örneği alınmadı (ya da Süreli moda geçin).");
+        }
         if (t.enabled() && !chatReader.isAvailable()) {
             issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");
         }
@@ -624,6 +787,13 @@ public class AppContext {
         }
         if (f.enabled() && !f.requireTargetMatch()) {
             warnings.add("Farm hedef doğrulaması olmadan çalışacak (her hedefe saldırır).");
+        }
+        ProfileConfig.VipConfig v = profile.vip();
+        if (v.enabled() && v.enterAfterEach()) {
+            warnings.add("VIP Kasa her slottan sonra Enter basacak: onay penceresi yoksa chat açılabilir.");
+        }
+        if (v.enabled() && vipEmptySample == null) {
+            warnings.add("Boş slot örneği yok: VIP Kasa korumasız tüm slotlara (boş olsalar da) sağ tıklar.");
         }
         return warnings;
     }

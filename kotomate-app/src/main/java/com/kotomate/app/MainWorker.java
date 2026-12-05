@@ -21,7 +21,9 @@ import com.kotomate.vision.VisionEngine.Region;
 import com.kotomate.vision.VisionResult;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -50,6 +52,7 @@ public final class MainWorker {
     private final Supplier<ProfileConfig.Profile> liveProfile;
     private final Runnable onCritGuard;
     private final Consumer<CapturedFrame> onFrameCaptured;
+    private final Function<CapturedFrame, Map<String, Double>> liveProbes;
 
     private volatile boolean running;
     private volatile int frameIndex;
@@ -73,6 +76,7 @@ public final class MainWorker {
         this.liveProfile = b.liveProfile;
         this.onCritGuard = b.onCritGuard;
         this.onFrameCaptured = b.onFrameCaptured;
+        this.liveProbes = b.liveProbes;
     }
 
     /** Starts a builder with the required collaborators; everything else is optional. */
@@ -104,6 +108,7 @@ public final class MainWorker {
         private Supplier<ProfileConfig.Profile> liveProfile;
         private Runnable onCritGuard;
         private Consumer<CapturedFrame> onFrameCaptured;
+        private Function<CapturedFrame, Map<String, Double>> liveProbes;
 
         private Builder(CaptureSource captureSource, VisionEngine visionEngine, FSM fsm, ActionQueue actionQueue,
                         SnapshotPublisher snapshotPublisher) {
@@ -188,6 +193,12 @@ public final class MainWorker {
             return this;
         }
 
+        /** Extra per-frame measurements (0..1, e.g. repair / VIP probes) added to the snapshot's values. */
+        public Builder liveProbes(Function<CapturedFrame, Map<String, Double>> probes) {
+            this.liveProbes = probes;
+            return this;
+        }
+
         public MainWorker build() {
             return new MainWorker(this);
         }
@@ -246,6 +257,19 @@ public final class MainWorker {
                         .queuedActions(actionQueue.size());
                 for (var bar : vr.bars().entrySet()) {
                     builder = builder.bar(bar.getKey(), bar.getValue());
+                }
+                if (liveProbes != null) {
+                    try {
+                        Map<String, Double> extra = liveProbes.apply(frame);
+                        if (extra != null) {
+                            for (var e : extra.entrySet()) {
+                                double v = e.getValue() == null ? 0.0 : e.getValue();
+                                builder = builder.bar(e.getKey(), Math.max(0.0, Math.min(1.0, v)));
+                            }
+                        }
+                    } catch (RuntimeException e) {
+                        Log.warn(MainWorker.class, "probe hata: " + e.getMessage());
+                    }
                 }
                 for (var a : vr.anchorHits()) {
                     builder = builder.addAnchorHit(a.name());

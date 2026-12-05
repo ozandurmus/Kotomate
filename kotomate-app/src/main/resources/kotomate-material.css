@@ -70,6 +70,20 @@
 .km-section-label { -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: -km-muted; }
 .km-hint { -fx-font-size: 11px; -fx-text-fill: -km-muted; }
 .km-nav-soon { -fx-text-fill: #9CA3AF; }
+.km-slot {
+    -fx-background-color: #F1F4F9;
+    -fx-background-radius: 8;
+    -fx-border-color: #D8DEE8;
+    -fx-border-radius: 8;
+    -fx-text-fill: #374151;
+}
+.km-slot:hover { -fx-background-color: #E3ECFB; }
+.km-slot:selected {
+    -fx-background-color: #F59E0B;
+    -fx-border-color: #D97706;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
 
 .km-sidebar {
     -fx-background-color: -km-rail;

@@ -27,4 +27,16 @@ public interface InputProvider {
         pressLeftMouse();
         releaseLeftMouse();
     }
+
+    default void pressRightMouse() {
+    }
+
+    default void releaseRightMouse() {
+    }
+
+    default void rightClick(int x, int y) {
+        moveMouse(x, y);
+        pressRightMouse();
+        releaseRightMouse();
+    }
 }

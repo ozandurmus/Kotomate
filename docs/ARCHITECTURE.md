@@ -31,10 +31,10 @@ MainWindow (JavaFX)   ActionQueue (PriorityBlockingQueue + dedup)
 | Module | Dependencies | Key Classes | Responsibility |
 |---|---|---|---|
 | `kotomate-core` | None (JDK 25 only) | `FSM`, `FSMState`, `Event`, `Snapshot`, `SnapshotBuilder`, `SnapshotPublisher`, `Action`, `ActionQueue`, `AppConfig`, `ModuleConfig`, `ProductConfig`, `Log` | State machine, immutable frame snapshots, prioritized action queue, config parsing, logging |
-| `kotomate-vision` | `kotomate-core`, OpenCV (`org.bytedeco:opencv`) | `CaptureSource`, `CapturedFrame`, `ScreenCaptureSource`, `RegionCaptureSource`, `VisionEngine`, `TemplateMatcher`, `TemplateLoader`, `AnchorMatcher`, `BarReader`, `HsvAnalyzer`, `Debouncer` | Screen/ROI capture, OpenCV `TM_CCOEFF_NORMED` template matching, HSV bar reading, cooldown debouncing |
+| `kotomate-vision` | `kotomate-core`, OpenCV (`org.bytedeco:opencv`) | `CaptureSource`, `CapturedFrame`, `ScreenCaptureSource`, `RegionCaptureSource`, `VisionEngine`, `TemplateMatcher`, `TemplateLoader`, `AnchorMatcher`, `BarReader`, `HsvAnalyzer`, `SlotProbe`, `Debouncer` | Screen/ROI capture, OpenCV `TM_CCOEFF_NORMED` template matching, HSV bar reading, cooldown debouncing |
 | `kotomate-input` | `kotomate-core`, JNativeHook, AWT `Robot` | `InputProvider`, `KeyCode`, `RobotInputProvider`, `NativeHookProvider` | OS-level keyboard press/release/tap abstraction |
-| `kotomate-modules` | `core`, `vision`, `input` | `AutomationModule`, `PotionModule`, `MageFarmModule` | Rule evaluation over `Snapshot` to enqueue prioritized `Action`s |
-| `kotomate-app` | `core`, `vision`, `input`, `modules`, JavaFX 27 | `Main`, `AppContext`, `MainWindow`, `ui.*View` (`FarmView`, `AutopotView`, `MageTpView`), `MainWorker` (builder), `ActionWorker`, `CalibrationDialog`, `FrameSaver` | Application wiring, virtual thread worker loops, JavaFX UI, interactive region calibration |
+| `kotomate-modules` | `core`, `vision`, `input` | `AutomationModule`, `PotionModule`, `MageFarmComboModule`, `MageTpModule`, `RepairSwapModule`, `VipStorageModule` | Rule evaluation over `Snapshot` to enqueue prioritized `Action`s |
+| `kotomate-app` | `core`, `vision`, `input`, `modules`, JavaFX 27 | `Main`, `AppContext`, `MainWindow`, `ui.*View` (`FarmView`, `AutopotView`, `MageTpView`, `RepairView`, `VipView`), `MainWorker` (builder), `ActionWorker`, `CalibrationDialog`, `FrameSaver` | Application wiring, virtual thread worker loops, JavaFX UI, interactive region calibration |
 | `kotomate-test` | All modules, JUnit 5.12.2 | `FSMTest`, `FrameReplayer`, `MockCaptureSource` | Offline deterministic unit and frame-replay testing |
 
 ## 3. Threading & Concurrency Model

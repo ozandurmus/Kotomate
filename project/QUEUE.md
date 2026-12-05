@@ -81,3 +81,9 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`java25-refactor`**
   - **Scope:** Java 25 LTS + JavaFX 27.0.1 toolchain (Maven, CI, Windows EXE, launcher, docs, `AGENTS.md` with PO approval), `withX` copy methods on profile records, `MainWorker.Builder`, `MainWindow` split into `com.kotomate.app.ui` views, `ProfileWithersTest`.
   - **Files:** `pom.xml`, `.github/workflows/*.yml`, `run_kotomate.command`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `kotomate-core/.../ProfileConfig.java`, `kotomate-app/.../{AppContext,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/*.java`, `kotomate-test/.../{MainWorkerTest,PreLiveHardeningTest,ProfileWithersTest}.java`
+
+## Wave 9 — Repair & VIP Storage
+
+- [x] **`repair-vip`**
+  - **Scope:** `Rpr & Değiştir` (broken-weapon red-tint probe, hammer repair, backup item swap, manual item change) and `VIP Kasa` (inventory grid calibration, bag-full check against a learned empty-slot sample, protected slots, auto / timer dump), right-click input, per-frame probes in `MainWorker`, live previews, `RepairVipTest`.
+  - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-input/.../{InputProvider,RobotInputProvider,HumanizedInputProvider}.java`, `kotomate-vision/.../SlotProbe.java`, `kotomate-modules/.../{RepairSwapModule,VipStorageModule}.java`, `kotomate-app/.../{AppContext,CalibrationDialog,Main,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/{RepairView,VipView}.java`, `kotomate-material.css`, `docs/USER_GUIDE.md`, `kotomate-test/.../{RepairVipTest,MainWorkerTest}.java`

@@ -11,6 +11,7 @@ import com.kotomate.vision.VisionEngine;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -58,6 +59,28 @@ class MainWorkerTest {
             int base = publisher.latest().frameIndex();
             awaitFrames(publisher, base + 3);
             assertTrue(module.calls.get() > 0, "re-enabled module must be evaluated");
+        } finally {
+            worker.stop();
+        }
+    }
+
+    @Test
+    void liveProbesAreClampedIntoTheSnapshot() throws Exception {
+        FSM fsm = new FSM();
+        fsm.transition(new Event.RunRequested());
+        SnapshotPublisher publisher = new SnapshotPublisher();
+        MainWorker worker = MainWorker.builder(new MockCaptureSource(8, 8, new byte[8 * 8 * 3]), new VisionEngine(),
+                        fsm, new ActionQueue(16), publisher)
+                .liveBars(List::of)
+                .liveProbes(frame -> Map.of("repair.red", 0.75, "vip.empty", 1.4))
+                .pollIntervalMs(1)
+                .build();
+        worker.start();
+        try {
+            awaitFrames(publisher, 2);
+            Snapshot s = publisher.latest();
+            assertEquals(0.75, s.bar("repair.red").orElseThrow(), 1e-9);
+            assertEquals(1.0, s.bar("vip.empty").orElseThrow(), 1e-9);
         } finally {
             worker.stop();
         }

@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (119/119 JUnit 5 tests across 18 test classes including `PreLiveHardeningTest` and `ProfileWithersTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (134/134 JUnit 5 tests across 19 test classes including `PreLiveHardeningTest`, `ProfileWithersTest` and `RepairVipTest`)
 - **Toolchain Verified:** Temurin OpenJDK `25.0.5.1` (LTS), JavaFX `27.0.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -58,8 +58,12 @@
 ## Remaining Open Gaps / Calibration Notes
 
 2. **Live game verification:** First real calibration + pot / farm / TP run against the game is still pending (see `docs/USER_GUIDE.md` test plan).
-3. **Unimplemented views:** `Rpr & Değiştir` and `VIP Kasa` are placeholders.
+3. **Repair / VIP live check:** `Rpr & Değiştir` and `VIP Kasa` are implemented and unit-tested but not yet verified against the game (red-tint threshold, VIP window shift, stack-count dialog).
 
 ## Wave 8 Resolved Items (2026-12-05)
 
 1. **`java25-refactor`:** PO-approved toolchain move to Java 25 LTS + JavaFX 27.0.1 (`maven.compiler.release=25`, CI and Windows EXE on Temurin 25, `Enable-Native-Access: ALL-UNNAMED` in the fat JAR manifest, `--enable-native-access` in the jpackage launcher, `AGENTS.md` / `docs/ARCHITECTURE.md` / `README.md` updated). Refactors: `withX(...)` copy methods on `Profile`, `PotConfig`, `FarmConfig`, `TpConfig`; `MainWorker.builder(...)` replaces five public constructors; `MainWindow` (1011 lines) split into a shell plus `com.kotomate.app.ui` (`ProfileView`, `FarmView`, `AutopotView`, `MageTpView`, `MiniHud`, `UiKit`). `ProfileWithersTest` (119/119 tests).
+
+## Wave 9 Resolved Items (2026-12-05)
+
+1. **`repair-vip`:** `Rpr & Değiştir` and `VIP Kasa`, logic adapted from SEGE-MACRO (MIT) `otorpr.py`, `itemchange.py` and `vip_storage.py`, with its bugs fixed. `ProfileConfig.RepairConfig` / `VipConfig` (withers, persistence, 7x4 grid from slot 1 + slot 28, VIP-open offset, protected slots); `SlotProbe` (red-tint ratio, empty-slot similarity, pure Java); `RepairSwapModule` (hammer first, then rotate backup items, manual equip-all) and `VipStorageModule` (auto / timer mode, skips protected and empty slots, single queued action per dump); `InputProvider.rightClick`; `MainWorker.Builder.liveProbes`; `CalibrationDialog.showForPointPick`; `RepairView` / `VipView` with live previews; pre-flight checks. `RepairVipTest` + probe test in `MainWorkerTest` (134/134 tests).

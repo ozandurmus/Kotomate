@@ -64,6 +64,8 @@ public class Main extends Application {
         window.setOnPickPartySlot(nick -> calibDialog.showForPoint("Parti Slotu Seç: " + nick,
                 pt -> Thread.ofVirtual().start(() -> context.onPartyMemberAdded(nick, pt))));
 
+        window.setPointPicker(calibDialog::showForPointPick);
+
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
         Scene scene = new Scene(window.getRoot(), 920, 640);
         var css = Main.class.getResource("/kotomate-material.css");
