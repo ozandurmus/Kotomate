@@ -78,11 +78,6 @@ class PreLiveHardeningTest {
         return new AppContext(rec, NOOP, new MockCaptureSource(8, 8, px));
     }
 
-    private static Profile withBars(Profile p, BarSpec hp, BarSpec mp) {
-        return new Profile(p.mainSkillBar(), hp, mp, p.hpPot(), p.mpPot(), p.critGuardEnabled(),
-                p.critThreshold(), p.critAction(), p.farm(), p.tp());
-    }
-
     @Test
     void defaultProfileKeepsFarmOff() {
         assertFalse(ProfileConfig.defaultProfile().farm().enabled());
@@ -97,8 +92,8 @@ class PreLiveHardeningTest {
         assertTrue(issues.get(1).startsWith("MP"));
 
         Profile p = ctx.profile();
-        ctx.updateProfile(withBars(p, new BarSpec("hp", 0, 0, 4, 2, 340, 20, 0.35, 0.25),
-                new BarSpec("mp", 0, 4, 4, 2, 200, 250, 0.35, 0.25)));
+        ctx.updateProfile(p.withHpBar(new BarSpec("hp", 0, 0, 4, 2, 340, 20, 0.35, 0.25))
+                .withMpBar(new BarSpec("mp", 0, 4, 4, 2, 200, 250, 0.35, 0.25)));
         assertEquals(List.of(), ctx.preflightIssues());
     }
 
@@ -107,10 +102,7 @@ class PreLiveHardeningTest {
         AppContext ctx = context(new Rec());
         Profile p = ctx.profile();
         TpConfig t = p.tp();
-        ctx.updateProfile(new Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
-                p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm(),
-                new TpConfig(true, t.tpBarKey(), t.tpSlotKey(), t.returnToMainBar(), t.cooldownMs(),
-                        t.triggerWords(), null, t.members())));
+        ctx.updateProfile(p.withTp(t.withEnabled(true).withChatRegion(null)));
         assertTrue(ctx.preflightIssues().stream().anyMatch(s -> s.contains("chat bölgesi")));
     }
 
@@ -134,7 +126,7 @@ class PreLiveHardeningTest {
         assertFalse(before.get(0).calibrated());
 
         Profile p = ctx.profile();
-        ctx.updateProfile(withBars(p, new BarSpec("hp", 0, 0, 4, 2, 340, 20, 0.35, 0.25), p.mpBar()));
+        ctx.updateProfile(p.withHpBar(new BarSpec("hp", 0, 0, 4, 2, 340, 20, 0.35, 0.25)));
         AppContext.BarPreview hp = ctx.previewBars().get(0);
         assertTrue(hp.calibrated());
         assertNotNull(hp.crop());

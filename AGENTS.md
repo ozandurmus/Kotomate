@@ -4,7 +4,7 @@ This file is the single constitutional authority for all AI sessions (Product Ow
 
 ## 1. Project Overview
 
-Kotomate is a non-invasive desktop automation system built on **Java 21**, **JavaFX 24**, **OpenCV (JavaCPP 4.10.0)**, and **JNativeHook 2.2.2**.
+Kotomate is a non-invasive desktop automation system built on **Java 25 (LTS)**, **JavaFX 27**, **OpenCV (JavaCPP 4.10.0)**, and **JNativeHook 2.2.2**.
 It observes the screen (`CaptureSource` → `VisionEngine`), makes state-driven decisions (`FSM` + `AutomationModule`), and dispatches OS-level inputs (`ActionQueue` → `ActionWorker` → `InputProvider`) without memory reading or DLL injection.
 
 ## 2. Module Dependency Architecture
@@ -31,7 +31,7 @@ Strict unidirectional module boundaries MUST be preserved:
 
 ## 4. Technical Invariants
 
-1. **Java 21 idioms:** Prefer immutable `record` types, `sealed interface` hierarchies, and Java 21 virtual threads (`Thread.ofVirtual()`) where appropriate.
+1. **Java 25 idioms:** Prefer immutable `record` types, `sealed interface` hierarchies, and virtual threads (`Thread.ofVirtual()`) where appropriate.
 2. **Deterministic native resource cleanup:** Every JavaCPP/OpenCV native object (`Mat`, `BytePointer`, `DoublePointer`, `Point`, etc.) MUST be managed inside `try-with-resources` so native memory cannot leak during long-running capture loops.
 3. **JavaFX thread safety:** Background workers (`MainWorker`, `ActionWorker`) MUST NEVER mutate JavaFX scene-graph nodes directly; every UI update MUST be dispatched via `Platform.runLater(...)`.
 4. **No unapproved dependencies:** Do not add new Maven artifacts to any `pom.xml` unless explicitly specified in the task brief.

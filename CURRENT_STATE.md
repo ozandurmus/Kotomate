@@ -3,8 +3,8 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (116/116 JUnit 5 tests across 17 test classes including `PreLiveHardeningTest`)
-- **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (119/119 JUnit 5 tests across 18 test classes including `PreLiveHardeningTest` and `ProfileWithersTest`)
+- **Toolchain Verified:** Temurin OpenJDK `25.0.5.1` (LTS), JavaFX `27.0.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
 
@@ -57,6 +57,9 @@
 
 ## Remaining Open Gaps / Calibration Notes
 
-1. **Governance follow-up:** `AGENTS.md` still names JavaFX 24; it should say JavaFX 21 LTS (needs PO approval to edit).
 2. **Live game verification:** First real calibration + pot / farm / TP run against the game is still pending (see `docs/USER_GUIDE.md` test plan).
 3. **Unimplemented views:** `Rpr & Değiştir` and `VIP Kasa` are placeholders.
+
+## Wave 8 Resolved Items (2026-12-05)
+
+1. **`java25-refactor`:** PO-approved toolchain move to Java 25 LTS + JavaFX 27.0.1 (`maven.compiler.release=25`, CI and Windows EXE on Temurin 25, `Enable-Native-Access: ALL-UNNAMED` in the fat JAR manifest, `--enable-native-access` in the jpackage launcher, `AGENTS.md` / `docs/ARCHITECTURE.md` / `README.md` updated). Refactors: `withX(...)` copy methods on `Profile`, `PotConfig`, `FarmConfig`, `TpConfig`; `MainWorker.builder(...)` replaces five public constructors; `MainWindow` (1011 lines) split into a shell plus `com.kotomate.app.ui` (`ProfileView`, `FarmView`, `AutopotView`, `MageTpView`, `MiniHud`, `UiKit`). `ProfileWithersTest` (119/119 tests).

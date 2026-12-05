@@ -15,6 +15,25 @@ public final class ProfileConfig {
 
     public record PotConfig(boolean enabled, String barKey, String slotKey, double threshold,
                             long cooldownMs, boolean returnToMainBar) {
+        public PotConfig withEnabled(boolean v) {
+            return new PotConfig(v, barKey, slotKey, threshold, cooldownMs, returnToMainBar);
+        }
+
+        public PotConfig withSlot(String bar, String slot) {
+            return new PotConfig(enabled, bar, slot, threshold, cooldownMs, returnToMainBar);
+        }
+
+        public PotConfig withThreshold(double v) {
+            return new PotConfig(enabled, barKey, slotKey, v, cooldownMs, returnToMainBar);
+        }
+
+        public PotConfig withCooldownMs(long v) {
+            return new PotConfig(enabled, barKey, slotKey, threshold, v, returnToMainBar);
+        }
+
+        public PotConfig withReturnToMainBar(boolean v) {
+            return new PotConfig(enabled, barKey, slotKey, threshold, cooldownMs, v);
+        }
     }
 
     public record Point2D(int x, int y) {
@@ -49,6 +68,56 @@ public final class ProfileConfig {
             this(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion, skills, mobs,
                     List.of(), false);
         }
+
+        public FarmConfig withEnabled(boolean v) {
+            return new FarmConfig(v, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withZEnabled(boolean v) {
+            return new FarmConfig(enabled, v, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withZSpeedMs(long v) {
+            return new FarmConfig(enabled, zEnabled, v, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withSkillSpeedMs(long v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, v, requireTargetMatch, targetRegion,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withRequireTargetMatch(boolean v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, v, targetRegion,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withTargetRegion(Rect v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, v,
+                    skills, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withSkills(List<SkillSlot> v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    v, mobs, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withMobs(List<MobTarget> v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, v, novaPoints, novaSwCancel);
+        }
+
+        public FarmConfig withNovaPoints(List<Point2D> v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, mobs, v, novaSwCancel);
+        }
+
+        public FarmConfig withNovaSwCancel(boolean v) {
+            return new FarmConfig(enabled, zEnabled, zSpeedMs, skillSpeedMs, requireTargetMatch, targetRegion,
+                    skills, mobs, novaPoints, v);
+        }
     }
 
     public record PartyMember(String nick, int slotX, int slotY, boolean enabled) {
@@ -61,6 +130,40 @@ public final class ProfileConfig {
             triggerWords = triggerWords == null ? List.of() : List.copyOf(triggerWords);
             members = members == null ? List.of() : List.copyOf(members);
         }
+
+        public TpConfig withEnabled(boolean v) {
+            return new TpConfig(v, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion,
+                    members);
+        }
+
+        public TpConfig withSlot(String bar, String slot) {
+            return new TpConfig(enabled, bar, slot, returnToMainBar, cooldownMs, triggerWords, chatRegion,
+                    members);
+        }
+
+        public TpConfig withReturnToMainBar(boolean v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, v, cooldownMs, triggerWords, chatRegion, members);
+        }
+
+        public TpConfig withCooldownMs(long v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, v, triggerWords, chatRegion,
+                    members);
+        }
+
+        public TpConfig withTriggerWords(List<String> v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, v, chatRegion,
+                    members);
+        }
+
+        public TpConfig withChatRegion(Rect v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, v,
+                    members);
+        }
+
+        public TpConfig withMembers(List<PartyMember> v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords,
+                    chatRegion, v);
+        }
     }
 
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -70,6 +173,48 @@ public final class ProfileConfig {
                        boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm,
                     defaultTpConfig());
+        }
+
+        public Profile withMainSkillBar(String v) {
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp);
+        }
+
+        public Profile withHpBar(BarSpec v) {
+            return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp);
+        }
+
+        public Profile withMpBar(BarSpec v) {
+            return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp);
+        }
+
+        public Profile withHpPot(PotConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp);
+        }
+
+        public Profile withMpPot(PotConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
+                    farm, tp);
+        }
+
+        public Profile withCritGuardEnabled(boolean v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp);
+        }
+
+        public Profile withCritThreshold(double v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp);
+        }
+
+        public Profile withFarm(FarmConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    v, tp);
+        }
+
+        public Profile withTp(TpConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, v);
         }
     }
 

@@ -75,3 +75,9 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`pre-live-test-hardening`**
   - **Scope:** JavaFX 21.0.7 LTS (JavaFX 24 needs a Java 22+ runtime and crashed on the Java 21 toolchain/jpackage image), fixed `run_kotomate.command`, start pre-flight check (uncalibrated HP/MP, TP without chat region / tesseract), farm disabled by default, `stop()` clears queue + releases keys + returns FSM to `IDLE`, faster `ScreenCaptureSource` pixel copy, tesseract binary resolution (Homebrew / Program Files), farm skill cooldown only consumed when the action is queued, redesigned top bar + vitals strip + state chip + setup banner, editable crit threshold, live HP/MP bar preview in Autopot, Windows EXE with console + UTF-8, `PreLiveHardeningTest`.
   - **Files:** `pom.xml`, `run_kotomate.command`, `.github/workflows/release-windows.yml`, `kotomate-core/.../ProfileConfig.java`, `kotomate-vision/.../ScreenCaptureSource.java`, `kotomate-vision/.../TesseractCliChatReader.java`, `kotomate-modules/.../MageFarmComboModule.java`, `kotomate-app/.../{AppContext,Main,MainWindow}.java`, `kotomate-material.css`, `docs/USER_GUIDE.md`, `kotomate-test/.../PreLiveHardeningTest.java`
+
+## Wave 8 — Java 25 Toolchain & Refactors
+
+- [x] **`java25-refactor`**
+  - **Scope:** Java 25 LTS + JavaFX 27.0.1 toolchain (Maven, CI, Windows EXE, launcher, docs, `AGENTS.md` with PO approval), `withX` copy methods on profile records, `MainWorker.Builder`, `MainWindow` split into `com.kotomate.app.ui` views, `ProfileWithersTest`.
+  - **Files:** `pom.xml`, `.github/workflows/*.yml`, `run_kotomate.command`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `kotomate-core/.../ProfileConfig.java`, `kotomate-app/.../{AppContext,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/*.java`, `kotomate-test/.../{MainWorkerTest,PreLiveHardeningTest,ProfileWithersTest}.java`

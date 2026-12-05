@@ -44,8 +44,11 @@ class MainWorkerTest {
         CountingModule module = new CountingModule();
         AtomicBoolean enabled = new AtomicBoolean(false);
 
-        MainWorker worker = new MainWorker(capture, new VisionEngine(), List.of(), List.of(), null,
-                fsm, new ActionQueue(16), publisher, List.of(module), 1, m -> enabled.get());
+        MainWorker worker = MainWorker.builder(capture, new VisionEngine(), fsm, new ActionQueue(16), publisher)
+                .modules(List.of(module))
+                .pollIntervalMs(1)
+                .moduleEnabled(m -> enabled.get())
+                .build();
         worker.start();
         try {
             awaitFrames(publisher, 5);

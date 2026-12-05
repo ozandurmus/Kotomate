@@ -55,97 +55,142 @@ public final class MainWorker {
     private volatile int frameIndex;
     private volatile Thread thread;
 
-    /** Legacy single-region constructor: measures one "hp" bar using the default red-ish HSV filter. */
-    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                      List<CapturedFrame> referenceFrames, Region barRegion, String farmTemplateName,
-                      FSM fsm, ActionQueue actionQueue,
-                      SnapshotPublisher snapshotPublisher,
-                      List<AutomationModule> modules, int pollIntervalMs) {
-        this(captureSource, visionEngine, referenceFrames, legacySpecs(barRegion), farmTemplateName,
-                fsm, actionQueue, snapshotPublisher, modules, pollIntervalMs);
+    private MainWorker(Builder b) {
+        this.captureSource = b.captureSource;
+        this.visionEngine = b.visionEngine;
+        this.referenceFrames = b.referenceFrames;
+        this.barSpecs = List.copyOf(b.barSpecs);
+        this.farmTemplateName = b.farmTemplateName;
+        this.fsm = b.fsm;
+        this.actionQueue = b.actionQueue;
+        this.snapshotPublisher = b.snapshotPublisher;
+        this.modules = b.modules;
+        this.pollIntervalMs = b.pollIntervalMs;
+        this.isModuleEnabled = b.isModuleEnabled;
+        this.liveBars = b.liveBars;
+        this.liveMobRefs = b.liveMobRefs;
+        this.liveRegion = b.liveRegion;
+        this.liveProfile = b.liveProfile;
+        this.onCritGuard = b.onCritGuard;
+        this.onFrameCaptured = b.onFrameCaptured;
     }
 
-    private static List<BarSpec> legacySpecs(Region r) {
-        return r == null ? List.of()
-                : List.of(new BarSpec("hp", r.x(), r.y(), r.width(), r.height(), 0.0, 360.0, 0.15, 0.0));
+    /** Starts a builder with the required collaborators; everything else is optional. */
+    public static Builder builder(CaptureSource captureSource, VisionEngine visionEngine, FSM fsm,
+                                  ActionQueue actionQueue, SnapshotPublisher snapshotPublisher) {
+        return new Builder(captureSource, visionEngine, fsm, actionQueue, snapshotPublisher);
     }
 
-    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                      List<CapturedFrame> referenceFrames, List<BarSpec> barSpecs, String farmTemplateName,
-                      FSM fsm, ActionQueue actionQueue,
-                      SnapshotPublisher snapshotPublisher,
-                      List<AutomationModule> modules, int pollIntervalMs) {
-        this(captureSource, visionEngine, referenceFrames, barSpecs, farmTemplateName,
-                fsm, actionQueue, snapshotPublisher, modules, pollIntervalMs, m -> true);
-    }
+    /**
+     * Configures a {@link MainWorker}. Static mode uses fixed {@link #bars bars} / {@link #farmTemplate template};
+     * live mode ({@link #liveBars}, {@link #liveMobRefs}, {@link #liveRegion}, {@link #liveProfile}) re-reads
+     * them every frame.
+     */
+    public static final class Builder {
+        private final CaptureSource captureSource;
+        private final VisionEngine visionEngine;
+        private final FSM fsm;
+        private final ActionQueue actionQueue;
+        private final SnapshotPublisher snapshotPublisher;
+        private List<CapturedFrame> referenceFrames = List.of();
+        private List<BarSpec> barSpecs = List.of();
+        private String farmTemplateName;
+        private List<AutomationModule> modules = List.of();
+        private int pollIntervalMs = 100;
+        private Predicate<AutomationModule> isModuleEnabled = m -> true;
+        private Supplier<List<BarSpec>> liveBars;
+        private Supplier<List<TemplateRef>> liveMobRefs;
+        private Supplier<Region> liveRegion;
+        private Supplier<ProfileConfig.Profile> liveProfile;
+        private Runnable onCritGuard;
+        private Consumer<CapturedFrame> onFrameCaptured;
 
-    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                      List<CapturedFrame> referenceFrames, List<BarSpec> barSpecs, String farmTemplateName,
-                      FSM fsm, ActionQueue actionQueue,
-                      SnapshotPublisher snapshotPublisher,
-                      List<AutomationModule> modules, int pollIntervalMs,
-                      Predicate<AutomationModule> isModuleEnabled) {
-        this(captureSource, visionEngine, referenceFrames, barSpecs, farmTemplateName, fsm, actionQueue,
-                snapshotPublisher, modules, pollIntervalMs, isModuleEnabled, null, null, null, null, null, null);
-    }
+        private Builder(CaptureSource captureSource, VisionEngine visionEngine, FSM fsm, ActionQueue actionQueue,
+                        SnapshotPublisher snapshotPublisher) {
+            if (captureSource == null) throw new IllegalArgumentException("captureSource null olamaz");
+            if (visionEngine == null) throw new IllegalArgumentException("visionEngine null olamaz");
+            if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
+            if (actionQueue == null) throw new IllegalArgumentException("actionQueue null olamaz");
+            if (snapshotPublisher == null) throw new IllegalArgumentException("snapshotPublisher null olamaz");
+            this.captureSource = captureSource;
+            this.visionEngine = visionEngine;
+            this.fsm = fsm;
+            this.actionQueue = actionQueue;
+            this.snapshotPublisher = snapshotPublisher;
+        }
 
-    /** Live constructor: bars, mob templates, search ROI and crit-guard profile are supplied per frame. */
-    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                      Supplier<List<BarSpec>> bars, Supplier<List<TemplateRef>> mobRefs,
-                      Supplier<Region> targetRegion, Supplier<ProfileConfig.Profile> profile,
-                      Runnable onCritGuard,
-                      FSM fsm, ActionQueue actionQueue, SnapshotPublisher snapshotPublisher,
-                      List<AutomationModule> modules, int pollIntervalMs,
-                      Predicate<AutomationModule> isModuleEnabled) {
-        this(captureSource, visionEngine, bars, mobRefs, targetRegion, profile, onCritGuard, fsm, actionQueue,
-                snapshotPublisher, modules, pollIntervalMs, isModuleEnabled, null);
-    }
+        public Builder referenceFrames(List<CapturedFrame> frames) {
+            this.referenceFrames = frames != null ? frames : List.of();
+            return this;
+        }
 
-    /** Live constructor with a per-frame hook (called while MONITORING / ACTING), e.g. for chat OCR. */
-    public MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                      Supplier<List<BarSpec>> bars, Supplier<List<TemplateRef>> mobRefs,
-                      Supplier<Region> targetRegion, Supplier<ProfileConfig.Profile> profile,
-                      Runnable onCritGuard,
-                      FSM fsm, ActionQueue actionQueue, SnapshotPublisher snapshotPublisher,
-                      List<AutomationModule> modules, int pollIntervalMs,
-                      Predicate<AutomationModule> isModuleEnabled,
-                      Consumer<CapturedFrame> onFrameCaptured) {
-        this(captureSource, visionEngine, null, null, null, fsm, actionQueue, snapshotPublisher, modules,
-                pollIntervalMs, isModuleEnabled, bars, mobRefs, targetRegion, profile, onCritGuard,
-                onFrameCaptured);
-    }
+        /** Fixed bar regions measured every frame. */
+        public Builder bars(List<BarSpec> specs) {
+            this.barSpecs = specs != null ? specs : List.of();
+            return this;
+        }
 
-    private MainWorker(CaptureSource captureSource, VisionEngine visionEngine,
-                       List<CapturedFrame> referenceFrames, List<BarSpec> barSpecs, String farmTemplateName,
-                       FSM fsm, ActionQueue actionQueue, SnapshotPublisher snapshotPublisher,
-                       List<AutomationModule> modules, int pollIntervalMs,
-                       Predicate<AutomationModule> isModuleEnabled,
-                       Supplier<List<BarSpec>> liveBars, Supplier<List<TemplateRef>> liveMobRefs,
-                       Supplier<Region> liveRegion, Supplier<ProfileConfig.Profile> liveProfile,
-                       Runnable onCritGuard, Consumer<CapturedFrame> onFrameCaptured) {
-        if (captureSource == null) throw new IllegalArgumentException("captureSource null olamaz");
-        if (visionEngine == null) throw new IllegalArgumentException("visionEngine null olamaz");
-        if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
-        if (actionQueue == null) throw new IllegalArgumentException("actionQueue null olamaz");
-        if (snapshotPublisher == null) throw new IllegalArgumentException("snapshotPublisher null olamaz");
+        /** Legacy single "hp" bar using the default red-ish HSV filter. */
+        public Builder barRegion(Region r) {
+            return bars(r == null ? List.of()
+                    : List.of(new BarSpec("hp", r.x(), r.y(), r.width(), r.height(), 0.0, 360.0, 0.15, 0.0)));
+        }
 
-        this.captureSource = captureSource;
-        this.visionEngine = visionEngine;
-        this.referenceFrames = referenceFrames != null ? referenceFrames : List.of();
-        this.barSpecs = barSpecs != null ? List.copyOf(barSpecs) : List.of();
-        this.farmTemplateName = farmTemplateName;
-        this.fsm = fsm;
-        this.actionQueue = actionQueue;
-        this.snapshotPublisher = snapshotPublisher;
-        this.modules = modules != null ? modules : List.of();
-        this.pollIntervalMs = pollIntervalMs;
-        this.isModuleEnabled = isModuleEnabled != null ? isModuleEnabled : m -> true;
-        this.liveBars = liveBars;
-        this.liveMobRefs = liveMobRefs;
-        this.liveRegion = liveRegion;
-        this.liveProfile = liveProfile;
-        this.onCritGuard = onCritGuard;
-        this.onFrameCaptured = onFrameCaptured;
+        public Builder farmTemplate(String templateName) {
+            this.farmTemplateName = templateName;
+            return this;
+        }
+
+        public Builder modules(List<AutomationModule> modules) {
+            this.modules = modules != null ? modules : List.of();
+            return this;
+        }
+
+        public Builder pollIntervalMs(int ms) {
+            this.pollIntervalMs = ms;
+            return this;
+        }
+
+        public Builder moduleEnabled(Predicate<AutomationModule> predicate) {
+            this.isModuleEnabled = predicate != null ? predicate : m -> true;
+            return this;
+        }
+
+        public Builder liveBars(Supplier<List<BarSpec>> bars) {
+            this.liveBars = bars;
+            return this;
+        }
+
+        public Builder liveMobRefs(Supplier<List<TemplateRef>> mobRefs) {
+            this.liveMobRefs = mobRefs;
+            return this;
+        }
+
+        public Builder liveRegion(Supplier<Region> region) {
+            this.liveRegion = region;
+            return this;
+        }
+
+        /** Profile read per frame for the crit guard. */
+        public Builder liveProfile(Supplier<ProfileConfig.Profile> profile) {
+            this.liveProfile = profile;
+            return this;
+        }
+
+        public Builder onCritGuard(Runnable onCritGuard) {
+            this.onCritGuard = onCritGuard;
+            return this;
+        }
+
+        /** Per-frame hook called while MONITORING / ACTING, e.g. for chat OCR. */
+        public Builder onFrameCaptured(Consumer<CapturedFrame> hook) {
+            this.onFrameCaptured = hook;
+            return this;
+        }
+
+        public MainWorker build() {
+            return new MainWorker(this);
+        }
     }
 
     /** Döngüyü başlatır — sanal iş parçacığında çalışır. */

@@ -284,9 +284,7 @@ public class AppContext {
             Log.error("AppContext", "bar PNG kaydedilemedi: " + e.getMessage(), e);
         }
         ProfileConfig.Profile p = profile;
-        updateProfile(new ProfileConfig.Profile(p.mainSkillBar(),
-                "hp".equals(barName) ? spec : p.hpBar(), "mp".equals(barName) ? spec : p.mpBar(),
-                p.hpPot(), p.mpPot(), p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm(), p.tp()));
+        updateProfile("hp".equals(barName) ? p.withHpBar(spec) : p.withMpBar(spec));
     }
 
     /** Canavar isim plakası seçimini kaydet, hedef bölgeyi (±40px) genişlet. */
@@ -316,10 +314,7 @@ public class AppContext {
         }
         mobRefs.removeIf(r -> r.name().equals(templateName));
         mobRefs.add(new TemplateRef(templateName, sel.crop()));
-        FarmConfig nf = new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                f.requireTargetMatch(), new Rect(x0, y0, x1 - x0, y1 - y0), f.skills(), mobs,
-                f.novaPoints(), f.novaSwCancel());
-        updateProfile(withFarm(p, nf));
+        updateProfile(p.withFarm(f.withTargetRegion(new Rect(x0, y0, x1 - x0, y1 - y0)).withMobs(mobs)));
     }
 
     public synchronized void removeMob(String templateName) {
@@ -328,8 +323,7 @@ public class AppContext {
         List<MobTarget> mobs = new ArrayList<>(f.mobs());
         mobs.removeIf(m -> m.templateName().equals(templateName));
         mobRefs.removeIf(r -> r.name().equals(templateName));
-        updateProfile(withFarm(p, new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                f.requireTargetMatch(), f.targetRegion(), f.skills(), mobs, f.novaPoints(), f.novaSwCancel())));
+        updateProfile(p.withFarm(f.withMobs(mobs)));
     }
 
     public synchronized void onNovaPointPicked(ProfileConfig.Point2D pt) {
@@ -338,7 +332,7 @@ public class AppContext {
         FarmConfig f = p.farm();
         List<ProfileConfig.Point2D> pts = new ArrayList<>(f.novaPoints());
         pts.add(pt);
-        updateProfile(withFarm(p, withNova(f, pts)));
+        updateProfile(p.withFarm(f.withNovaPoints(pts)));
     }
 
     public synchronized void removeNovaPoint(int index) {
@@ -347,17 +341,7 @@ public class AppContext {
         if (index < 0 || index >= f.novaPoints().size()) return;
         List<ProfileConfig.Point2D> pts = new ArrayList<>(f.novaPoints());
         pts.remove(index);
-        updateProfile(withFarm(p, withNova(f, pts)));
-    }
-
-    private static FarmConfig withNova(FarmConfig f, List<ProfileConfig.Point2D> pts) {
-        return new FarmConfig(f.enabled(), f.zEnabled(), f.zSpeedMs(), f.skillSpeedMs(),
-                f.requireTargetMatch(), f.targetRegion(), f.skills(), f.mobs(), pts, f.novaSwCancel());
-    }
-
-    private static ProfileConfig.Profile withFarm(ProfileConfig.Profile p, FarmConfig farm) {
-        return new ProfileConfig.Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
-                p.critGuardEnabled(), p.critThreshold(), p.critAction(), farm, p.tp());
+        updateProfile(p.withFarm(f.withNovaPoints(pts)));
     }
 
     // ---- Mage TP ------------------------------------------------------------------------------
@@ -374,9 +358,8 @@ public class AppContext {
     public synchronized void onChatRegionCalibrated(CalibrationDialog.CapturedSelection sel) {
         if (sel == null) return;
         ProfileConfig.TpConfig t = profile.tp();
-        updateProfile(withTp(profile, new ProfileConfig.TpConfig(t.enabled(), t.tpBarKey(), t.tpSlotKey(),
-                t.returnToMainBar(), t.cooldownMs(), t.triggerWords(),
-                new Rect(sel.screenX(), sel.screenY(), sel.width(), sel.height()), t.members())));
+        updateProfile(profile.withTp(t.withChatRegion(new Rect(sel.screenX(), sel.screenY(), sel.width(),
+                sel.height()))));
     }
 
     public synchronized void onPartyMemberAdded(String nick, ProfileConfig.Point2D pt) {
@@ -385,7 +368,7 @@ public class AppContext {
         List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
         members.removeIf(m -> m.nick().equalsIgnoreCase(nick.strip()));
         members.add(new ProfileConfig.PartyMember(nick.strip(), pt.x(), pt.y(), true));
-        updateProfile(withTp(profile, withMembers(t, members)));
+        updateProfile(profile.withTp(t.withMembers(members)));
     }
 
     public synchronized void removePartyMember(int index) {
@@ -393,18 +376,7 @@ public class AppContext {
         if (index < 0 || index >= t.members().size()) return;
         List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
         members.remove(index);
-        updateProfile(withTp(profile, withMembers(t, members)));
-    }
-
-    private static ProfileConfig.TpConfig withMembers(ProfileConfig.TpConfig t,
-                                                      List<ProfileConfig.PartyMember> members) {
-        return new ProfileConfig.TpConfig(t.enabled(), t.tpBarKey(), t.tpSlotKey(), t.returnToMainBar(),
-                t.cooldownMs(), t.triggerWords(), t.chatRegion(), members);
-    }
-
-    private static ProfileConfig.Profile withTp(ProfileConfig.Profile p, ProfileConfig.TpConfig tp) {
-        return new ProfileConfig.Profile(p.mainSkillBar(), p.hpBar(), p.mpBar(), p.hpPot(), p.mpPot(),
-                p.critGuardEnabled(), p.critThreshold(), p.critAction(), p.farm(), tp);
+        updateProfile(profile.withTp(t.withMembers(members)));
     }
 
     /** ~500ms aralıkla chat bölgesini OCR'la (ayrı sanal iş parçacığında) ve TP tetikleyicisini değerlendir. */
@@ -566,11 +538,17 @@ public class AppContext {
     /** MainWorker başlat — MainWorker gerçek yakalama-analiz-döngüsünü yürütür. */
     public MainWorker start() {
         if (mainWorker == null) {
-            mainWorker = new MainWorker(
-                    captureSource, visionEngine, () -> barSpecs, this::activeMobRefs, this::targetRegion,
-                    () -> profile, () -> pause("kritik can eşiği"),
-                    fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs(),
-                    this::isModuleEnabled, this::onFrameForChat);
+            mainWorker = MainWorker.builder(captureSource, visionEngine, fsm, actionQueue, snapshotPublisher)
+                    .liveBars(() -> barSpecs)
+                    .liveMobRefs(this::activeMobRefs)
+                    .liveRegion(this::targetRegion)
+                    .liveProfile(() -> profile)
+                    .onCritGuard(() -> pause("kritik can eşiği"))
+                    .modules(modules)
+                    .pollIntervalMs(appConfig.pollIntervalMs())
+                    .moduleEnabled(this::isModuleEnabled)
+                    .onFrameCaptured(this::onFrameForChat)
+                    .build();
         }
         fsm.transition(new Event.RunRequested());
         mainWorker.start();

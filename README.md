@@ -41,7 +41,7 @@ Capture → Vision → FSM (Decision) → Action → UI
 
 ## Gereksinimler
 
-- **Java 21** (Temurin, Amazon Corretto veya Oracle JDK)
+- **Java 25 LTS** (Temurin, Amazon Corretto veya Oracle JDK)
 - **Maven 3.9+**
 
 ## Kurulum ve Derleme
@@ -74,7 +74,7 @@ java -jar kotomate-app/target/kotomate-app-0.1.0-SNAPSHOT.jar
 
 - **macOS uygulaması (.app):** `jpackage --type app-image --name Kotomate --app-version 1.0.0 --input <jar klasörü> --main-jar kotomate-app-0.1.0-SNAPSHOT.jar --main-class com.kotomate.app.Launcher --dest dist`
 - **Windows taşınabilir EXE:** GitHub Actions `Windows Portable EXE` iş akışı `Kotomate-Windows-x64.zip` üretir (Java gömülü, kurulum gerekmez). Elle tetiklemek için: `gh workflow run release-windows.yml --ref <dal>`.
-- JavaFX sürümü **21 LTS**'tir; JavaFX 22+ sürümleri Java 22+ çalışma zamanı ister ve Java 21 ile açılmaz.
+- JavaFX sürümü **27**'dir ve Java 25+ çalışma zamanı ister; Java 21 ile açılmaz.
 
 ## Yapılandırma
 
@@ -157,4 +157,4 @@ Bu proje kişisel amaçlarla geliştirilmektedir. USKO ile resmi bir bağı yokt
 
 ---
 
-*Built with Java 21 + Maven + JavaFX + OpenCV (bytedeco) + jnativehook*
+*Built with Java 25 + Maven + JavaFX + OpenCV (bytedeco) + jnativehook*

@@ -17,7 +17,7 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
 
@@ -33,10 +33,11 @@ jobs:
           Copy-Item kotomate-app/target/kotomate-app-0.1.0-SNAPSHOT.jar jpackage-in/
           jpackage --type app-image `
             --name Kotomate `
-            --app-version 0.3.0 `
+            --app-version 0.4.0 `
             --win-console `
             --java-options "-Dfile.encoding=UTF-8" `
             --java-options "-Dstdout.encoding=UTF-8" `
+            --java-options "--enable-native-access=ALL-UNNAMED" `
             --input jpackage-in `
             --main-jar kotomate-app-0.1.0-SNAPSHOT.jar `
             --main-class com.kotomate.app.Launcher `
