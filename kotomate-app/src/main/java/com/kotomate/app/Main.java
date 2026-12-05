@@ -4,7 +4,11 @@ import com.kotomate.core.config.ProductConfig;
 import com.kotomate.core.logging.Log;
 import javafx.application.Application;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
 import javafx.stage.Stage;
+
+import java.util.List;
 
 /**
  * Kotomate JavaFX uygulama giriş noktası.
@@ -27,8 +31,10 @@ public class Main extends Application {
         window = new MainWindow(context, context.snapshotPublisher());
 
         window.setOnStart(() -> {
+            if (!preflight(stage)) return false;
             mainWorker = context.start();
             Log.info(Main.class, "Kotomate başlatıldı — MainWorker frameIndex: " + mainWorker.frameIndex());
+            return true;
         });
 
         window.setOnStop(() -> {
@@ -63,7 +69,31 @@ public class Main extends Application {
         var css = Main.class.getResource("/kotomate-material.css");
         if (css != null) scene.getStylesheets().add(css.toExternalForm());
         stage.setScene(scene);
+        stage.setMinWidth(860);
+        stage.setMinHeight(560);
         stage.show();
+    }
+
+    /** Blocks start on setup errors; asks for confirmation on warnings. */
+    private boolean preflight(Stage owner) {
+        List<String> issues = context.preflightIssues();
+        if (!issues.isEmpty()) {
+            Alert a = new Alert(Alert.AlertType.ERROR);
+            a.initOwner(owner);
+            a.setTitle("Başlatılamıyor");
+            a.setHeaderText("Başlatmadan önce şunları düzeltin:");
+            a.setContentText("• " + String.join("\n• ", issues));
+            a.showAndWait();
+            return false;
+        }
+        List<String> warnings = context.preflightWarnings();
+        if (warnings.isEmpty()) return true;
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "• " + String.join("\n• ", warnings),
+                ButtonType.OK, ButtonType.CANCEL);
+        a.initOwner(owner);
+        a.setTitle("Uyarı");
+        a.setHeaderText("Yine de başlatılsın mı?");
+        return a.showAndWait().filter(b -> b == ButtonType.OK).isPresent();
     }
 
     @Override

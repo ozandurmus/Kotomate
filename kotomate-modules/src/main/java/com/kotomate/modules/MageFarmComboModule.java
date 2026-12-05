@@ -14,6 +14,7 @@ import com.kotomate.input.KeyCode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /** Mage farm engine: Z target key, priority skill rotation and multi-mob nameplate verification. */
@@ -24,7 +25,7 @@ public final class MageFarmComboModule implements AutomationModule {
     private final int priority;
     private Long lastZMs;
     private Long lastSkillAtMs;
-    private int novaIndex = 0;
+    private final AtomicInteger novaIndex = new AtomicInteger();
     private final Map<String, Long> skillLastAt = new HashMap<>();
 
     public MageFarmComboModule(InputProvider input, Supplier<ProfileConfig.FarmConfig> farmConfigSupplier,
@@ -77,14 +78,12 @@ public final class MageFarmComboModule implements AutomationModule {
             KeyCode skillBar = KeyCode.valueOf(skill.barKey());
             KeyCode slotKey = KeyCode.valueOf(skill.slotKey());
             KeyCode mainBar = mainBarSupplier.get();
-            lastSkillAtMs = now;
-            skillLastAt.put(skillId, now);
-            queue.offer(new Action("farm-skill-" + skill.name(), priority, () -> {
+            boolean queued = queue.offer(new Action("farm-skill-" + skill.name(), priority, () -> {
                 if (mainBar != null && !skillBar.equals(mainBar)) input.tap(skillBar);
                 input.tap(slotKey);
                 if (skill.areaSkill() && !cfg.novaPoints().isEmpty()) {
-                    Point2D pt = cfg.novaPoints().get(novaIndex % cfg.novaPoints().size());
-                    novaIndex++;
+                    Point2D pt = cfg.novaPoints().get(
+                            Math.floorMod(novaIndex.getAndIncrement(), cfg.novaPoints().size()));
                     input.leftClick(pt.x(), pt.y());
                     if (cfg.novaSwCancel()) {
                         input.tap(KeyCode.S);
@@ -92,6 +91,11 @@ public final class MageFarmComboModule implements AutomationModule {
                     }
                 }
             }));
+            // Start cooldowns only when the action was really queued, so a full queue does not eat the skill.
+            if (queued) {
+                lastSkillAtMs = now;
+                skillLastAt.put(skillId, now);
+            }
             break;
         }
     }

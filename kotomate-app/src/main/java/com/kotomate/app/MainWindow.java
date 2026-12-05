@@ -63,7 +63,10 @@ public class MainWindow {
     private final Label mpLabel = new Label("--%");
     private final Button startButton = new Button("▶ BAŞLAT");
     private final Button pauseButton = new Button("Duraklat (F12)");
-    private final Label statusLabel = new Label("Durum: Bekleniyor");
+    private final Label statusLabel = new Label("Durduruldu");
+    private final Label stateChip = new Label("HAZIR");
+    private final Label queueLabel = new Label("Kuyruk: 0");
+    private final VBox banner = new VBox(4);
 
     // sidebar
     private final VBox sidebar = new VBox();
@@ -83,6 +86,7 @@ public class MainWindow {
     private PotCard hpCard;
     private PotCard mpCard;
     private final CheckBox critBox = new CheckBox();
+    private final TextField critThreshold = new TextField();
 
     // farm controls
     private final CheckBox farmEnabled = new CheckBox("Farm Aktif");
@@ -113,7 +117,7 @@ public class MainWindow {
     private boolean running;
     private boolean paused;
 
-    private Runnable onStart;
+    private java.util.function.BooleanSupplier onStart;
     private Runnable onStop;
     private Runnable onPause;
     private Runnable onResume;
@@ -127,30 +131,28 @@ public class MainWindow {
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
         root.getStyleClass().add("km-root");
-        root.setTop(buildTopBar());
+        root.setTop(new VBox(buildTopBar(), buildVitalsBar()));
         root.setLeft(buildSidebar());
         buildViews();
-        root.setCenter(content);
-        BorderPane.setMargin(content, new Insets(14));
-        Label footer = new Label();
-        footer.textProperty().bind(statusLabel.textProperty());
-        footer.getStyleClass().add("km-muted");
-        BorderPane.setMargin(footer, new Insets(0, 14, 8, 14));
-        root.setBottom(footer);
+        banner.getStyleClass().add("km-banner");
+        VBox center = new VBox(10, banner, content);
+        VBox.setVgrow(content, Priority.ALWAYS);
+        root.setCenter(center);
+        BorderPane.setMargin(center, new Insets(14));
         refreshFromProfile(ctx.profile());
         ctx.addProfileListener(p -> {
             if (!committing) Platform.runLater(() -> refreshFromProfile(p));
         });
         select(0);
         if (publisher != null) publisher.subscribe(this::updateStatus);
+        startLivePreview();
     }
 
     // ---- build --------------------------------------------------------------------------------
 
     private HBox buildTopBar() {
         Button toggle = new Button("☰");
-        toggle.getStyleClass().add("km-pill-tonal");
-        toggle.getStyleClass().add("km-pill");
+        toggle.getStyleClass().addAll("km-icon-button");
         toggle.setOnAction(e -> {
             boolean show = !sidebar.isVisible();
             sidebar.setVisible(show);
@@ -158,22 +160,24 @@ public class MainWindow {
         });
         Label title = new Label("Kotomate");
         title.getStyleClass().add("km-title");
-        hpBar.getStyleClass().add("km-hp");
-        mpBar.getStyleClass().add("km-mp");
-        CheckBox hud = new CheckBox("Mini HUD");
-        hud.selectedProperty().addListener((o, a, on) -> setHudVisible(on));
-        CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
-        regionsBox.selectedProperty().addListener((o, a, on) -> {
-            if (onToggleRegions != null) onToggleRegions.accept(on);
-        });
+        noShrink(title);
+
+        stateChip.getStyleClass().addAll("km-chip", "km-chip-idle");
+        noShrink(stateChip);
 
         startButton.getStyleClass().add("km-pill");
+        noShrink(startButton);
         startButton.setOnAction(e -> {
-            Runnable r = running ? onStop : onStart;
-            if (r != null) r.run();
-            setRunning(!running);
+            if (running) {
+                if (onStop != null) onStop.run();
+                setRunning(false);
+            } else if (onStart == null || onStart.getAsBoolean()) {
+                setRunning(true);
+            }
         });
         pauseButton.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        noShrink(pauseButton);
+        pauseButton.setDisable(true);
         pauseButton.setOnAction(e -> {
             Runnable r = paused ? onResume : onPause;
             if (r != null) r.run();
@@ -181,20 +185,47 @@ public class MainWindow {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(12, toggle, title, new Label("HP"), hpBar, hpLabel, new Label("MP"), mpBar, mpLabel,
-                hud, regionsBox, spacer, startButton, pauseButton);
+        HBox bar = new HBox(12, toggle, title, spacer, stateChip, startButton, pauseButton);
         bar.getStyleClass().add("km-topbar");
         return bar;
+    }
+
+    private HBox buildVitalsBar() {
+        hpBar.getStyleClass().add("km-hp");
+        mpBar.getStyleClass().add("km-mp");
+        Label hp = new Label("HP");
+        Label mp = new Label("MP");
+        hp.getStyleClass().add("km-vital-name");
+        mp.getStyleClass().add("km-vital-name");
+        for (Label l : List.of(hp, mp, hpLabel, mpLabel, queueLabel, statusLabel)) noShrink(l);
+        hpLabel.getStyleClass().add("km-vital-value");
+        mpLabel.getStyleClass().add("km-vital-value");
+        queueLabel.getStyleClass().add("km-muted");
+        statusLabel.getStyleClass().add("km-muted");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox bar = new HBox(10, hp, hpBar, hpLabel, mp, mpBar, mpLabel, spacer, queueLabel, statusLabel);
+        bar.getStyleClass().add("km-vitals");
+        return bar;
+    }
+
+    private static void noShrink(Region r) {
+        r.setMinWidth(Region.USE_PREF_SIZE);
     }
 
     private VBox buildSidebar() {
         sidebar.getStyleClass().add("km-sidebar");
         String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa"};
+        boolean[] soon = {false, false, false, true, true};
         Label[] dots = {farmDot, potDot, tpDot, null, null};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             Button b = new Button(names[i]);
             b.getStyleClass().add("km-nav");
+            if (soon[i]) {
+                b.getStyleClass().add("km-nav-soon");
+                b.setTooltip(new javafx.scene.control.Tooltip("Yakında"));
+            }
             b.setOnAction(e -> select(idx));
             navButtons.add(b);
             HBox row = new HBox(6, dots[i] != null ? dots[i] : dot(), b);
@@ -203,6 +234,21 @@ public class MainWindow {
             HBox.setHgrow(b, Priority.ALWAYS);
             sidebar.getChildren().add(row);
         }
+        Region grow = new Region();
+        VBox.setVgrow(grow, Priority.ALWAYS);
+        Label viewTitle = new Label("GÖRÜNÜM");
+        viewTitle.getStyleClass().add("km-section-label");
+        CheckBox hud = new CheckBox("Mini HUD");
+        hud.selectedProperty().addListener((o, a, on) -> setHudVisible(on));
+        CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
+        regionsBox.selectedProperty().addListener((o, a, on) -> {
+            if (onToggleRegions != null) onToggleRegions.accept(on);
+        });
+        Label hint = new Label("F12 = Acil Durdur");
+        hint.getStyleClass().add("km-hint");
+        VBox viewBox = new VBox(8, viewTitle, hud, regionsBox, hint);
+        viewBox.setPadding(new Insets(0, 6, 0, 10));
+        sidebar.getChildren().addAll(grow, viewBox);
         return sidebar;
     }
 
@@ -214,6 +260,7 @@ public class MainWindow {
     }
 
     private void select(int index) {
+        selectedView = index;
         for (int i = 0; i < views.size(); i++) views.get(i).setVisible(i == index);
         for (int i = 0; i < navButtons.size(); i++) {
             navButtons.get(i).getStyleClass().remove("km-nav-selected");
@@ -225,8 +272,8 @@ public class MainWindow {
         views.add(scroll(buildFarmView()));
         views.add(scroll(buildAutopotView()));
         views.add(scroll(buildTpView()));
-        views.add(placeholder("Rpr & Değiştir", "Sonraki Faz"));
-        views.add(placeholder("VIP Kasa", "Sonraki Faz"));
+        views.add(placeholder("Rpr & Değiştir", "Bu özellik henüz hazır değil (sonraki faz)."));
+        views.add(placeholder("VIP Kasa", "Bu özellik henüz hazır değil (sonraki faz)."));
         content.getChildren().addAll(views);
     }
 
@@ -259,7 +306,11 @@ public class MainWindow {
         final Button pick;
         final Label coords = new Label("(-)");
         final ImageView thumb = new ImageView();
+        final ImageView liveView = new ImageView();
+        final ProgressBar liveBar = new ProgressBar(0);
+        final Label liveLabel = new Label("Canlı okuma: --");
         final VBox node = new VBox(10);
+        final HBox saved = new HBox(10);
 
         PotCard(String bar) {
             this.bar = bar;
@@ -277,13 +328,29 @@ public class MainWindow {
             title.getStyleClass().add("km-card-title");
             HBox r1 = new HBox(10, enabled, new Label("Skill Bar"), skillBar, new Label("Slot"), slot,
                     returnMain);
-            HBox r2 = new HBox(10, new Label("Eşik (%)"), threshold, new Label("CD (ms)"), cooldown);
+            HBox r2 = new HBox(10, new Label("Eşik (%)"), threshold, new Label("Bekleme (ms)"), cooldown);
             r1.setAlignment(Pos.CENTER_LEFT);
             r2.setAlignment(Pos.CENTER_LEFT);
             HBox r3 = new HBox(10, pick, coords);
             r3.setAlignment(Pos.CENTER_LEFT);
+            liveView.setPreserveRatio(true);
+            liveView.setSmooth(false);
+            liveBar.getStyleClass().add("hp".equals(bar) ? "km-hp" : "km-mp");
+            liveBar.setPrefWidth(220);
+            liveLabel.getStyleClass().add("km-vital-value");
+            Label liveTitle = new Label("CANLI ÖNİZLEME");
+            liveTitle.getStyleClass().add("km-section-label");
+            HBox liveRow = new HBox(10, liveBar, liveLabel);
+            liveRow.setAlignment(Pos.CENTER_LEFT);
+            VBox live = new VBox(6, liveTitle, liveView, liveRow);
+            live.getStyleClass().add("km-live");
+            Label savedTitle = new Label("Kaydedilen örnek");
+            savedTitle.getStyleClass().add("km-section-label");
+            thumb.setFitHeight(24);
+            saved.getChildren().setAll(savedTitle, thumb);
+            saved.setAlignment(Pos.CENTER_LEFT);
             node.getStyleClass().add("km-card");
-            node.getChildren().addAll(title, r1, r2, r3, thumb);
+            node.getChildren().addAll(title, r1, r2, r3, live, saved);
             enabled.setOnAction(e -> commit());
             returnMain.setOnAction(e -> commit());
             skillBar.setOnAction(e -> commit());
@@ -309,14 +376,89 @@ public class MainWindow {
             returnMain.setSelected(c.returnToMainBar());
             coords.setText("(" + spec.x() + "," + spec.y() + " " + spec.width() + "×" + spec.height() + ")");
             thumb.setImage(loadThumb("bar_" + bar));
+            saved.setVisible(thumb.getImage() != null);
+            saved.setManaged(thumb.getImage() != null);
         }
+
+        void showLive(AppContext.BarPreview p) {
+            if (!p.calibrated()) {
+                liveView.setImage(null);
+                liveBar.setProgress(0);
+                liveLabel.setText("Önce barı ekrandan seçin");
+                return;
+            }
+            if (p.crop() != null) {
+                liveView.setImage(toImage(p.crop()));
+                liveView.setFitWidth(Math.min(360, Math.max(120, p.crop().width() * 2)));
+            }
+            liveBar.setProgress(p.ratio());
+            liveLabel.setText("Canlı okuma: %" + Math.round(p.ratio() * 100));
+        }
+    }
+
+    private static Image toImage(com.kotomate.vision.CapturedFrame f) {
+        javafx.scene.image.WritableImage img = new javafx.scene.image.WritableImage(f.width(), f.height());
+        javafx.scene.image.PixelWriter w = img.getPixelWriter();
+        for (int y = 0; y < f.height(); y++) {
+            for (int x = 0; x < f.width(); x++) {
+                w.setArgb(x, y, 0xFF000000 | (f.red(x, y) << 16) | (f.green(x, y) << 8) | f.blue(x, y));
+            }
+        }
+        return img;
+    }
+
+    // ---- live bar preview ---------------------------------------------------------------------
+
+    private final java.util.concurrent.atomic.AtomicBoolean previewBusy = new java.util.concurrent.atomic.AtomicBoolean();
+    private int selectedView;
+
+    /** Polls the HP/MP regions ~3x per second while the Autopot view is open, so calibration can be verified live. */
+    private void startLivePreview() {
+        javafx.animation.Timeline tl = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                javafx.util.Duration.millis(350), e -> requestPreview()));
+        tl.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        tl.play();
+    }
+
+    private void requestPreview() {
+        if (selectedView != 1 || root.getScene() == null || root.getScene().getWindow() == null
+                || !root.getScene().getWindow().isShowing()) return;
+        if (!previewBusy.compareAndSet(false, true)) return;
+        Thread.ofVirtual().name("BarPreview").start(() -> {
+            try {
+                List<AppContext.BarPreview> previews = ctx.previewBars();
+                Platform.runLater(() -> {
+                    for (AppContext.BarPreview p : previews) {
+                        ("hp".equals(p.name()) ? hpCard : mpCard).showLive(p);
+                        if (!running && p.calibrated()) {
+                            ProgressBar b = "hp".equals(p.name()) ? hpBar : mpBar;
+                            Label l = "hp".equals(p.name()) ? hpLabel : mpLabel;
+                            b.setProgress(p.ratio());
+                            l.setText(Math.round(p.ratio() * 100) + "%");
+                            statusLabel.setText("Önizleme");
+                        }
+                    }
+                });
+            } catch (RuntimeException ex) {
+                // preview is best effort
+            } finally {
+                previewBusy.set(false);
+            }
+        });
     }
 
     private Node buildAutopotView() {
         hpCard = new PotCard("hp");
         mpCard = new PotCard("mp");
         critBox.setOnAction(e -> commit());
-        VBox crit = new VBox(8, critBox);
+        critBox.setText("Kritik Can Güvenliği (can eşiğin altına düşerse her şeyi duraklat)");
+        critThreshold.setPrefColumnCount(4);
+        numberCommit(critThreshold, v -> commit());
+        Label critTitle = new Label("Güvenlik");
+        critTitle.getStyleClass().add("km-card-title");
+        HBox critRow = new HBox(10, new Label("Kritik eşik (%)"), critThreshold);
+        critRow.setAlignment(Pos.CENTER_LEFT);
+        VBox crit = new VBox(10, critTitle, critBox, critRow);
         crit.getStyleClass().add("km-card");
         return new VBox(12, hpCard.node, mpCard.node, crit);
     }
@@ -341,7 +483,7 @@ public class MainWindow {
         Label t1 = new Label("Mage TP");
         t1.getStyleClass().add("km-card-title");
         HBox r1 = new HBox(10, new Label("TP Bar"), tpBar, new Label("Slot"), tpSlot,
-                new Label("Cooldown (ms)"), tpCooldown, tpReturn);
+                new Label("Bekleme (ms)"), tpCooldown, tpReturn);
         r1.setAlignment(Pos.CENTER_LEFT);
         HBox r2 = new HBox(10, new Label("Tetik Kelimeler"), tpWords);
         r2.setAlignment(Pos.CENTER_LEFT);
@@ -543,7 +685,7 @@ public class MainWindow {
                 rebuildSkillRows();
                 commit();
             });
-            HBox row = new HBox(8, up, down, name, bar, slot, new Label("CD ms"), cd, on, area, del);
+            HBox row = new HBox(8, up, down, name, bar, slot, new Label("Bekleme ms"), cd, on, area, del);
             row.setAlignment(Pos.CENTER_LEFT);
             skillRows.getChildren().add(row);
         }
@@ -610,7 +752,7 @@ public class MainWindow {
         try {
             hpCard.show(p.hpPot(), p.hpBar());
             mpCard.show(p.mpPot(), p.mpBar());
-            critBox.setText("Kritik Can Güvenlik: Can <= %" + Math.round(p.critThreshold() * 100) + " → Duraklat");
+            critThreshold.setText(Long.toString(Math.round(p.critThreshold() * 100)));
             critBox.setSelected(p.critGuardEnabled());
             FarmConfig f = p.farm();
             farmEnabled.setSelected(f.enabled());
@@ -652,7 +794,8 @@ public class MainWindow {
                 requireMatch.isSelected(), f.targetRegion(), new ArrayList<>(skillModel), f.mobs(),
                 f.novaPoints(), novaSwBox.isSelected());
         push(new Profile(mainBar.getValue() != null ? mainBar.getValue() : p.mainSkillBar(), p.hpBar(), p.mpBar(),
-                hpCard.read(p.hpPot()), mpCard.read(p.mpPot()), critBox.isSelected(), p.critThreshold(),
+                hpCard.read(p.hpPot()), mpCard.read(p.mpPot()), critBox.isSelected(),
+                Math.max(0, Math.min(1, parseD(critThreshold.getText(), p.critThreshold() * 100) / 100.0)),
                 p.critAction(), nf, p.tp()));
     }
 
@@ -667,10 +810,30 @@ public class MainWindow {
     }
 
     private void updateDots() {
+        updateBanner();
         Profile p = ctx.profile();
         farmDot.setVisible(running && p.farm().enabled());
         potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
         tpDot.setVisible(running && p.tp() != null && p.tp().enabled());
+    }
+
+    /** Shows blocking setup problems (red) and hints (amber) while the bot is stopped. */
+    private void updateBanner() {
+        banner.getChildren().clear();
+        if (!running) {
+            for (String issue : ctx.preflightIssues()) banner.getChildren().add(bannerLine("✕  " + issue, "km-banner-error"));
+            for (String w : ctx.preflightWarnings()) banner.getChildren().add(bannerLine("!  " + w, "km-banner-warn"));
+        }
+        boolean show = !banner.getChildren().isEmpty();
+        banner.setVisible(show);
+        banner.setManaged(show);
+    }
+
+    private static Label bannerLine(String text, String style) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add(style);
+        return l;
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -713,6 +876,19 @@ public class MainWindow {
         startButton.setText(on ? "■ DURDUR" : "▶ BAŞLAT");
         startButton.getStyleClass().remove("km-pill-stop");
         if (on) startButton.getStyleClass().add("km-pill-stop");
+        pauseButton.setDisable(!on);
+        if (!on) {
+            pendingSnapshot.set(null);
+            paused = false;
+            pauseButton.setText("Duraklat (F12)");
+            hpBar.setProgress(0);
+            mpBar.setProgress(0);
+            hpLabel.setText("--%");
+            mpLabel.setText("--%");
+            queueLabel.setText("Kuyruk: 0");
+            statusLabel.setText("Durduruldu");
+            setStateChip(null);
+        }
         updateDots();
     }
 
@@ -752,7 +928,7 @@ public class MainWindow {
 
     private void renderStatus() {
         Snapshot s = pendingSnapshot.getAndSet(null);
-        if (s == null) return;
+        if (s == null || !running) return;
         double hp = s.bar("hp").orElse(0), mp = s.bar("mp").orElse(0);
         String hpText = s.bar("hp").isPresent() ? Math.round(hp * 100) + "%" : "--%";
         String mpText = s.bar("mp").isPresent() ? Math.round(mp * 100) + "%" : "--%";
@@ -762,13 +938,34 @@ public class MainWindow {
         mpLabel.setText(mpText);
         paused = s.state() == FSMState.PAUSED;
         pauseButton.setText(paused ? "Devam" : "Duraklat (F12)");
-        statusLabel.setText("Durum: " + s.state() + " | Çerçeve: " + s.frameIndex() + " | Kuyruk: " + s.queuedActions());
-        hudLabel.setText(s.state() + " | HP " + hpText + " | MP " + mpText + " | F12");
+        queueLabel.setText("Kuyruk: " + s.queuedActions());
+        statusLabel.setText("Çerçeve " + s.frameIndex());
+        setStateChip(s.state());
+        hudLabel.setText(stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
+    }
+
+    private void setStateChip(FSMState state) {
+        stateChip.getStyleClass().removeAll("km-chip-idle", "km-chip-run", "km-chip-act", "km-chip-pause");
+        stateChip.setText(stateText(state));
+        stateChip.getStyleClass().add(state == null || state == FSMState.IDLE ? "km-chip-idle"
+                : state == FSMState.PAUSED ? "km-chip-pause"
+                : state == FSMState.ACTING ? "km-chip-act" : "km-chip-run");
+    }
+
+    private static String stateText(FSMState state) {
+        if (state == null) return "HAZIR";
+        return switch (state) {
+            case IDLE -> "HAZIR";
+            case MONITORING -> "İZLİYOR";
+            case ACTING -> "EYLEMDE";
+            case PAUSED -> "DURAKLATILDI";
+        };
     }
 
     // ---- wiring -------------------------------------------------------------------------------
 
-    public void setOnStart(Runnable onStart) {
+    /** Start hook; return {@code false} to keep the bot stopped (e.g. failed pre-flight check). */
+    public void setOnStart(java.util.function.BooleanSupplier onStart) {
         this.onStart = onStart;
     }
 

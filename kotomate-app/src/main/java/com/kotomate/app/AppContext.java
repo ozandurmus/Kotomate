@@ -26,7 +26,7 @@ import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.vision.AnchorMatcher;
 import com.kotomate.vision.BarColorLearner;
-import com.kotomate.vision.ChatTextReader;
+import com.kotomate.vision.BarReader;
 import com.kotomate.vision.TesseractCliChatReader;
 import com.kotomate.vision.ScreenCaptureSource;
 import com.kotomate.vision.TemplateRef;
@@ -84,7 +84,8 @@ public class AppContext {
     private volatile PotionModule mpPotModule;
     private volatile MageFarmComboModule farmModule;
     private volatile MageTpModule tpModule;
-    private final ChatTextReader chatReader = new TesseractCliChatReader();
+    private final TesseractCliChatReader chatReader = new TesseractCliChatReader();
+    private final BarReader barReader = new BarReader();
     private final AtomicBoolean chatBusy = new AtomicBoolean();
     private volatile long lastChatOcrMs = Long.MIN_VALUE;
     private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
@@ -567,7 +568,7 @@ public class AppContext {
         if (mainWorker == null) {
             mainWorker = new MainWorker(
                     captureSource, visionEngine, () -> barSpecs, this::activeMobRefs, this::targetRegion,
-                    () -> profile, this::emergencyStop,
+                    () -> profile, () -> pause("kritik can eşiği"),
                     fsm, actionQueue, snapshotPublisher, modules, appConfig.pollIntervalMs(),
                     this::isModuleEnabled, this::onFrameForChat);
         }
@@ -581,19 +582,99 @@ public class AppContext {
         return mainWorker;
     }
 
-    /** MainWorker ve ActionWorker durdur. */
+    /** MainWorker ve ActionWorker durdur; kuyruğu boşalt, basılı tuşları bırak, FSM'i IDLE'a al. */
     public void stop() {
         setRunning(false);
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
+        actionQueue.clear();
+        inputProvider.releaseAll();
+        fsm.reset();
     }
 
-    /** Acil durdurma: FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
+    /** Acil durdurma (F12 / Duraklat düğmesi): FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
     public void emergencyStop() {
+        pause("acil durdurma (F12)");
+    }
+
+    private void pause(String reason) {
         fsm.transition(new Event.PauseRequested());
         actionQueue.clear();
         inputProvider.releaseAll();
-        Log.warn("AppContext", "Acil durdurma (F12) tetiklendi");
+        Log.warn("AppContext", "Duraklatıldı: " + reason);
+    }
+
+    /**
+     * Blocking problems that make starting unsafe (e.g. an enabled HP pot reading an uncalibrated bar
+     * region would press keys into whatever window has focus). Empty list means it is safe to start.
+     */
+    public List<String> preflightIssues() {
+        ProfileConfig.Profile p = profile;
+        ProfileConfig.Profile d = ProfileConfig.defaultProfile();
+        List<String> issues = new ArrayList<>();
+        boolean hpUsed = p.hpPot().enabled() || p.critGuardEnabled();
+        if (hpUsed && sameRegion(p.hpBar(), d.hpBar())) {
+            issues.add("HP barı kalibre edilmedi (Autopot → Ekrandan HP Barı Seç) ya da HP Pot ve Kritik Can kapatılmalı.");
+        }
+        if (p.mpPot().enabled() && sameRegion(p.mpBar(), d.mpBar())) {
+            issues.add("MP barı kalibre edilmedi (Autopot → Ekrandan MP Barı Seç) ya da MP Pot kapatılmalı.");
+        }
+        FarmConfig f = p.farm();
+        if (f.enabled() && f.requireTargetMatch() && f.mobs().stream().noneMatch(MobTarget::enabled)) {
+            issues.add("Farm 'Sadece Seçili Canavarlara Saldır' açık ama aktif canavar seçilmedi.");
+        }
+        if (f.enabled() && f.skills().stream().noneMatch(ProfileConfig.SkillSlot::enabled) && !f.zEnabled()) {
+            issues.add("Farm açık ama ne Z ne de aktif bir skill var.");
+        }
+        ProfileConfig.TpConfig t = p.tp();
+        if (t.enabled() && t.chatRegion() == null) {
+            issues.add("Mage TP açık ama chat bölgesi seçilmedi.");
+        }
+        if (t.enabled() && !chatReader.isAvailable()) {
+            issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");
+        }
+        return issues;
+    }
+
+    /** Non-blocking hints shown before start. */
+    public List<String> preflightWarnings() {
+        FarmConfig f = profile.farm();
+        List<String> warnings = new ArrayList<>();
+        boolean areaSkill = f.skills().stream().anyMatch(s -> s.enabled() && s.areaSkill());
+        if (f.enabled() && areaSkill && f.novaPoints().isEmpty()) {
+            warnings.add("Alan skill'i var ama Nova noktası seçilmedi: skill basılır, tıklama yapılmaz.");
+        }
+        if (f.enabled() && !f.requireTargetMatch()) {
+            warnings.add("Farm hedef doğrulaması olmadan çalışacak (her hedefe saldırır).");
+        }
+        return warnings;
+    }
+
+    /** One live reading of a bar region: measured fill ratio plus the cropped pixels for display. */
+    public record BarPreview(String name, double ratio, CapturedFrame crop, boolean calibrated) {
+    }
+
+    /**
+     * Captures the screen once and measures the HP and MP bar regions with the same reader the bot uses,
+     * so the UI can show what is really being read. Safe to call while stopped; never call on the FX thread.
+     */
+    public List<BarPreview> previewBars() {
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return List.of();
+        ProfileConfig.Profile p = profile;
+        ProfileConfig.Profile d = ProfileConfig.defaultProfile();
+        List<BarPreview> out = new ArrayList<>(2);
+        for (BarSpec spec : List.of(p.hpBar(), p.mpBar())) {
+            BarSpec def = "hp".equals(spec.name()) ? d.hpBar() : d.mpBar();
+            CapturedFrame c = crop(frame, new Rect(spec.x(), spec.y(), spec.width(), spec.height()));
+            double ratio = c == null ? 0.0 : barReader.read(frame, spec);
+            out.add(new BarPreview(spec.name(), ratio, c, !sameRegion(spec, def)));
+        }
+        return out;
+    }
+
+    private static boolean sameRegion(BarSpec a, BarSpec b) {
+        return a.x() == b.x() && a.y() == b.y() && a.width() == b.width() && a.height() == b.height();
     }
 
     /** Duraklatılmış FSM'i devam ettir. */

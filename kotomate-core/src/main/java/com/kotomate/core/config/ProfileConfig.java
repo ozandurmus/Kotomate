@@ -88,7 +88,7 @@ public final class ProfileConfig {
                 new PotConfig(true, "F1", "DIGIT_9", 0.65, 1500, true),
                 new PotConfig(true, "F2", "DIGIT_0", 0.45, 1500, true),
                 true, 0.25, "pause",
-                new FarmConfig(true, true, 300, 950, false, null,
+                new FarmConfig(false, true, 300, 950, false, null,
                         List.of(new SkillSlot("Super Nova", "F1", "DIGIT_3", 15000, true, true),
                                 new SkillSlot("Meteor", "F1", "DIGIT_4", 20000, true, true),
                                 new SkillSlot("18 Tekli", "F1", "DIGIT_1", 1100, true),

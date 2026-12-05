@@ -11,7 +11,7 @@
     -km-muted: #6B7280;
     -fx-base: #F4F7FB;
     -fx-background: #F4F7FB;
-    -fx-font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    -fx-font-family: "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
     -fx-font-size: 13px;
     -fx-text-fill: -km-text;
 }
@@ -27,6 +27,49 @@
 }
 
 .km-title { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: -km-primary; }
+
+.km-icon-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 10;
+    -fx-font-size: 16px;
+    -fx-text-fill: -km-text;
+    -fx-padding: 4 10 4 10;
+    -fx-cursor: hand;
+}
+.km-icon-button:hover { -fx-background-color: #E1EAF7; }
+
+.km-vitals {
+    -fx-background-color: #FAFBFD;
+    -fx-border-color: transparent transparent -km-border transparent;
+    -fx-padding: 6 16 6 16;
+    -fx-alignment: center-left;
+}
+.km-vital-name { -fx-font-weight: bold; -fx-text-fill: -km-muted; -fx-font-size: 12px; }
+.km-vital-value { -fx-font-weight: bold; -fx-min-width: 38; }
+
+.km-chip {
+    -fx-background-radius: 12;
+    -fx-padding: 4 12 4 12;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+.km-chip-idle { -fx-background-color: #E5E7EB; -fx-text-fill: #374151; }
+.km-chip-run { -fx-background-color: #DCFCE7; -fx-text-fill: #15803D; }
+.km-chip-act { -fx-background-color: #DBEAFE; -fx-text-fill: #1D4ED8; }
+.km-chip-pause { -fx-background-color: #FEF3C7; -fx-text-fill: #B45309; }
+
+.km-banner { -fx-spacing: 4; }
+.km-banner-error, .km-banner-warn {
+    -fx-background-radius: 10;
+    -fx-padding: 8 12 8 12;
+    -fx-max-width: infinity;
+}
+.km-banner-error { -fx-background-color: #FEE2E2; -fx-text-fill: #991B1B; }
+.km-banner-warn { -fx-background-color: #FEF3C7; -fx-text-fill: #92400E; }
+
+.km-section-label { -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: -km-muted; }
+.km-hint { -fx-font-size: 11px; -fx-text-fill: -km-muted; }
+.km-nav-soon { -fx-text-fill: #9CA3AF; }
 
 .km-sidebar {
     -fx-background-color: -km-rail;
@@ -82,7 +125,7 @@
 .km-hp .bar { -fx-background-color: -km-danger; -fx-background-radius: 6; -fx-background-insets: 0; }
 .km-mp .bar { -fx-background-color: -km-primary; -fx-background-radius: 6; -fx-background-insets: 0; }
 .progress-bar .track { -fx-background-color: #E5EAF2; -fx-background-radius: 6; -fx-background-insets: 0; }
-.progress-bar { -fx-pref-height: 12; -fx-pref-width: 90; }
+.progress-bar { -fx-pref-height: 12; -fx-pref-width: 160; }
 
 .text-field, .combo-box-base {
     -fx-background-color: white;
@@ -105,3 +148,11 @@
 }
 .km-hud-label { -fx-font-weight: bold; -fx-font-size: 12px; }
 .km-running-dot { -fx-text-fill: -km-active; }
+
+.km-live {
+    -fx-background-color: #F8FAFC;
+    -fx-background-radius: 10;
+    -fx-border-color: -km-border;
+    -fx-border-radius: 10;
+    -fx-padding: 10;
+}

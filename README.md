@@ -59,99 +59,22 @@ mvn clean package
 
 ## Çalıştırma
 
-```bash
-# Geliştirme modu (Maven plugin)
-mvn -pl kotomate-app javafx:run
-
-# Fat JAR ile çalıştır (ileride oluşturulur)
-java -jar target/kotomate-app-0.1.0-SNAPSHOT.jar
-
-# Native kurulum oluştur (jpackage)
-mvn -pl kotomate-app jpackage:jpackage -Djpackage.name=Kotomate
-```
-
-### macOS
+Adım adım kurulum, kalibrasyon ve test planı için: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**.
 
 ```bash
-# JDK 21 kurulumu
-brew install openjdk@21
-
-# Derleme ve çalıştırma
+# Derle (testlerle) ve fat JAR üret
 mvn clean package
-java -jar target/kotomate-app-0.1.0-SNAPSHOT.jar
+
+# macOS: başlatıcı (JAR yoksa önce derler)
+./run_kotomate.command
+
+# Herhangi bir OS: doğrudan JAR
+java -jar kotomate-app/target/kotomate-app-0.1.0-SNAPSHOT.jar
 ```
 
-### Windows
-
-Windows'ta bytedeco OpenCV ve jnativehook platform-native kütüphanelerine ihtiyaç duyar. Bu proje macOS ARM64 (Apple Silicon) native kütüphanelerini varsayılan olarak içerir.
-
-Windows (x86_64) için native classifier'ı ekleyin:
-
-```xml
-<!-- kotomate-vision/pom.xml'a ekleyin -->
-<dependency>
-    <groupId>org.bytedeco</groupId>
-    <artifactId>opencv</artifactId>
-    <classifier>windows-x86_64</classifier>
-</dependency>
-<dependency>
-    <groupId>org.bytedeco</groupId>
-    <artifactId>openblas</artifactId>
-    <classifier>windows-x86_64</classifier>
-</dependency>
-<dependency>
-    <groupId>com.github.kwhat</groupId>
-    <artifactId>jnativehook</artifactId>
-    <classifier>windows-x86_64</classifier>
-</dependency>
-```
-
-Windows'ta çalıştırmak için:
-
-```powershell
-# JDK 21 kurulumu (sürüm denetimi: 21.0.x)
-# https://adoptium.net/
-
-# Derle ve çalıştır
-mvn clean package
-java -jar target/kotomate-app-0.1.0-SNAPSHOT.jar
-```
-
-#### Windows için executable (.exe) oluşturma
-
-jpackage ile Windows'ta native bir installer (.exe) oluşturabilirsiniz:
-
-```bash
-# JDK 21 gereklidir
-mvn -pl kotomate-app jpackage:jpackage \
-    -Djpackage.name=Kotomate \
-    -Djpackage.appVersion=0.1.0 \
-    -Djpackage.winMenuGroup=Kotomate \
-    -Djpackage.winUpgradeUuid=$(uuidgen)
-```
-
-Bu komut:
-- Fat JAR oluşturur (tüm bağımlılıkların dahil olduğu)
-- Windows Native Installer (.exe) oluşturur
-- Başlat menüsüne kısayol ekler
-- Windows güncelleme GUID'i ile kayıt defterine kaydeder
-
-### Linux
-
-```bash
-# JDK 21 + Maven kurulumu
-sudo apt install openjdk-21-jdk maven
-
-# Native kütüphaneler (OpenCV)
-sudo apt install libopencv-dev
-
-# JavaFX native'lerini indir
-mvn dependency:copy-dependencies -Dclassifier=linux-x86_64 -pl kotomate-vision
-
-# Derle ve çalıştır
-mvn clean package
-java -jar target/kotomate-app-0.1.0-SNAPSHOT.jar
-```
+- **macOS uygulaması (.app):** `jpackage --type app-image --name Kotomate --app-version 1.0.0 --input <jar klasörü> --main-jar kotomate-app-0.1.0-SNAPSHOT.jar --main-class com.kotomate.app.Launcher --dest dist`
+- **Windows taşınabilir EXE:** GitHub Actions `Windows Portable EXE` iş akışı `Kotomate-Windows-x64.zip` üretir (Java gömülü, kurulum gerekmez). Elle tetiklemek için: `gh workflow run release-windows.yml --ref <dal>`.
+- JavaFX sürümü **21 LTS**'tir; JavaFX 22+ sürümleri Java 22+ çalışma zamanı ister ve Java 21 ile açılmaz.
 
 ## Yapılandırma
 

@@ -37,20 +37,27 @@ public final class ScreenCaptureSource implements CaptureSource {
                     new Rectangle(x, y, width, height));
             int w = img.getWidth();
             int h = img.getHeight();
-            byte[] pixels = new byte[w * h * 3];
-            int idx = 0;
-            for (int row = 0; row < h; row++) {
-                for (int col = 0; col < w; col++) {
-                    int rgb = img.getRGB(col, row);
-                    pixels[idx++] = (byte) ((rgb >> 16) & 0xFF);  // R
-                    pixels[idx++] = (byte) ((rgb >> 8) & 0xFF);    // G
-                    pixels[idx++] = (byte) (rgb & 0xFF);           // B
-                }
-            }
-            return new CapturedFrame(w, h, System.currentTimeMillis(), pixels);
+            int[] argb = img.getType() == BufferedImage.TYPE_INT_RGB
+                    && img.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt db
+                    && db.getNumBanks() == 1 && db.getData().length == w * h
+                    ? db.getData()
+                    : img.getRGB(0, 0, w, h, null, 0, w);
+            return new CapturedFrame(w, h, System.currentTimeMillis(), toRgb(argb, w * h));
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Converts packed (A)RGB ints to the interleaved RGB byte layout of {@link CapturedFrame}. */
+    public static byte[] toRgb(int[] argb, int count) {
+        byte[] pixels = new byte[count * 3];
+        for (int i = 0, idx = 0; i < count; i++) {
+            int rgb = argb[i];
+            pixels[idx++] = (byte) (rgb >> 16);
+            pixels[idx++] = (byte) (rgb >> 8);
+            pixels[idx++] = (byte) rgb;
+        }
+        return pixels;
     }
 
     public int x() { return x; }

@@ -11,3 +11,4 @@ out/
 .project
 .kotomate/
 dependency-reduced-pom.xml
+dist/

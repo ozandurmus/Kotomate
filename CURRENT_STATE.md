@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (109/109 JUnit 5 tests across 16 test classes including `MageTpTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (116/116 JUnit 5 tests across 17 test classes including `PreLiveHardeningTest`)
 - **Toolchain Verified:** OpenJDK `21.0.12.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -51,8 +51,12 @@
 1. **`p1-mouse-click-and-mage-nova-aoe` (merged):** Added `InputProvider.moveMouse`/`leftClick` (`Robot` + `HumanizedInputProvider`), `ProfileConfig` `Point2D` + `SkillSlot.areaSkill` + `FarmConfig.novaPoints`/`novaSwCancel`, `MageFarmComboModule` AoE click + optional `S`/`W` cancel, `CalibrationDialog.showForPoint`, Farm Nova UI controls, and `Wave6NovaTest` (102/102 tests).
 2. **`p1-mage-tp-suite` (merged):** Added `ProfileConfig.TpConfig` + `PartyMember`, `ChatTextReader` + `TesseractCliChatReader` (safe no-op if `tesseract` absent), `MageTpModule` (`matchChatTrigger` fuzzy Levenshtein nick + trigger words, `evaluateChat`, `pullParty`), async OCR hook in `AppContext` + `MainWorker`, `CHAT` box in `RegionOverlay`, `Mage TP` UI tab in `MainWindow` + `Main`, and `MageTpTest` (109/109 tests).
 
+## Wave 7 Resolved Items (2026-12-05)
+
+1. **`pre-live-test-hardening`:** JavaFX pinned to `21.0.7` LTS (JavaFX `24.0.1` is class-file 66 and failed to start on the Java 21 runtime used locally and by the Windows `jpackage` image), fixed `run_kotomate.command`, start pre-flight check + farm off by default, `AppContext.stop()` returns FSM to `IDLE`, faster screen capture, tesseract path resolution, farm cooldown fix, UI top bar / vitals / state chip / setup banner / crit threshold field, live HP/MP bar preview, Windows EXE with console window, removed broken placeholder template PNGs, `docs/USER_GUIDE.md`, and `PreLiveHardeningTest` (116/116 tests).
+
 ## Remaining Open Gaps / Calibration Notes
 
-1. **Sample PNG placeholders:** The 3 tiny placeholder PNGs in `kotomate-app/src/main/resources/templates/*.png` trigger `Error skipping PNG metadata` in `ImageIO.read` during `AppContext` startup; replace with real calibrated templates (via `Kalibrasyon` button -> `~/.kotomate/templates`).
-2. **JavaFX 24 compiler warning:** `pom.xml` targets `--release 21` against JavaFX `24.0.1` (major version 66 warning during `kotomate-app` compile).
-3. **Interactive UI & live game verification:** `MainWindow` layout, `CalibrationDialog` drag/crop UX, and live `Robot` / `F12` input against Knight Online require manual desktop testing on macOS/Windows (with macOS Accessibility permission granted).
+1. **Governance follow-up:** `AGENTS.md` still names JavaFX 24; it should say JavaFX 21 LTS (needs PO approval to edit).
+2. **Live game verification:** First real calibration + pot / farm / TP run against the game is still pending (see `docs/USER_GUIDE.md` test plan).
+3. **Unimplemented views:** `Rpr & Değiştir` and `VIP Kasa` are placeholders.

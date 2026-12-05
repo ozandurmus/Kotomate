@@ -21,11 +21,52 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class TesseractCliChatReader implements ChatTextReader {
     private static final long TIMEOUT_MS = 2000;
 
+    private static final List<String> FALLBACK_LOCATIONS = List.of(
+            "/opt/homebrew/bin/tesseract",
+            "/usr/local/bin/tesseract",
+            "/usr/bin/tesseract",
+            "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+            "C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe");
+
     private final AtomicBoolean warned = new AtomicBoolean();
+    private final String binary = resolveBinary();
+
+    /**
+     * Resolves the tesseract executable: {@code -Dkotomate.tesseract}, then PATH, then common install
+     * locations (a Finder-launched macOS app does not inherit the Homebrew PATH). Returns {@code null}
+     * when no executable is found.
+     */
+    public static String resolveBinary() {
+        String override = System.getProperty("kotomate.tesseract");
+        if (override != null && !override.isBlank()) return override;
+        String exe = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")
+                ? "tesseract.exe" : "tesseract";
+        String path = System.getenv("PATH");
+        if (path != null) {
+            for (String dir : path.split(java.io.File.pathSeparator)) {
+                if (dir.isBlank()) continue;
+                Path candidate = Path.of(dir, exe);
+                if (Files.isExecutable(candidate)) return candidate.toString();
+            }
+        }
+        for (String loc : FALLBACK_LOCATIONS) {
+            if (Files.isExecutable(Path.of(loc))) return loc;
+        }
+        return null;
+    }
+
+    /** True when a tesseract executable was found at construction time. */
+    public boolean isAvailable() {
+        return binary != null;
+    }
 
     @Override
     public List<String> readLines(CapturedFrame chatCrop) {
         if (chatCrop == null) return List.of();
+        if (binary == null) {
+            warnOnce("tesseract bulunamadi (PATH veya -Dkotomate.tesseract)");
+            return List.of();
+        }
         Path tmp = null;
         try {
             BufferedImage img = new BufferedImage(chatCrop.width(), chatCrop.height(), BufferedImage.TYPE_INT_RGB);
@@ -36,7 +77,7 @@ public final class TesseractCliChatReader implements ChatTextReader {
             }
             tmp = Files.createTempFile("kotomate-chat-", ".png");
             ImageIO.write(img, "png", tmp.toFile());
-            Process proc = new ProcessBuilder("tesseract", tmp.toString(), "stdout", "--psm", "6")
+            Process proc = new ProcessBuilder(binary, tmp.toString(), "stdout", "--psm", "6")
                     .redirectErrorStream(false)
                     .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();
