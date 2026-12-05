@@ -92,7 +92,9 @@ class MageTpTest {
                 "press:F1", "release:F1"), rec.log);
 
         mod.evaluateChat(List.of("Ali: tp"), 3000, q);
-        assertEquals(1, q.size());
+        assertEquals(0, q.size(), "the same chat line is handled only once");
+        mod.evaluateChat(List.of("Ali: tp", "Ali: tp tp"), 3000, q);
+        assertEquals(1, q.size(), "a new line after the cooldown triggers again");
     }
 
     @Test

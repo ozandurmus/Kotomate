@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (134/134 JUnit 5 tests across 19 test classes including `PreLiveHardeningTest`, `ProfileWithersTest` and `RepairVipTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (145/145 JUnit 5 tests across 20 test classes including `PreLiveHardeningTest`, `ProfileWithersTest`, `RepairVipTest` and `LiveHardeningTest`)
 - **Toolchain Verified:** Temurin OpenJDK `25.0.5.1` (LTS), JavaFX `27.0.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -67,3 +67,15 @@
 ## Wave 9 Resolved Items (2026-12-05)
 
 1. **`repair-vip`:** `Rpr & Değiştir` and `VIP Kasa`, logic adapted from SEGE-MACRO (MIT) `otorpr.py`, `itemchange.py` and `vip_storage.py`, with its bugs fixed. `ProfileConfig.RepairConfig` / `VipConfig` (withers, persistence, 7x4 grid from slot 1 + slot 28, VIP-open offset, protected slots); `SlotProbe` (red-tint ratio, empty-slot similarity, pure Java); `RepairSwapModule` (hammer first, then rotate backup items, manual equip-all) and `VipStorageModule` (auto / timer mode, skips protected and empty slots, single queued action per dump); `InputProvider.rightClick`; `MainWorker.Builder.liveProbes`; `CalibrationDialog.showForPointPick`; `RepairView` / `VipView` with live previews; pre-flight checks. `RepairVipTest` + probe test in `MainWorkerTest` (134/134 tests).
+
+## Wave 10 Resolved Items (2026-12-05)
+
+1. **`live-hardening`:** fixes from a full-project review against SEGE-MACRO, before the first live session.
+   - Inventory gate: `Profile.inventoryAnchor` + learned `inv_anchor.png`; repair / VIP probes are only published while the inventory is open; `InventoryGate` opens it with `I` when allowed, restores it, and aborts a VIP dump when it stays closed. Start is refused without an anchor while repair or VIP is on.
+   - Abortable, yielding actions: `ActionSteps` safe points abort on interrupt (`ActionWorker.abortCurrent`, called by F12 / stop / crit) and run higher-priority actions (potions) between steps; `ActionQueue` is FIFO for equal priorities and gains `pollAbove` / `retainIf`.
+   - Crit guard: 3 consecutive frames; potions keep running (other modules held, queue purged to potions); full pause only after 10 s.
+   - `BarReader` bridges gaps up to ~12 % of the bar (white HP/MP digits).
+   - Restart after stop no longer leaves `ActionWorker` / `MainWorker` without a loop (generation counter).
+   - Pot / farm / hammer always select their bar first; pot cooldown starts only when queued; nova waits 150 ms before the click and 600 ms before S/W; humanized 20–60 ms gaps after taps and 30–50 ms settle before clicks; `releaseAll` also releases mouse buttons.
+   - Repair skips broken backups; TP ignores chat lines handled in the last 120 s.
+   - Open (need a live session): input delivery on Windows (SendInput vs. Interception), foreground-window check, empty-slot metric (normalised correlation), death / disconnect detection, region-only capture.

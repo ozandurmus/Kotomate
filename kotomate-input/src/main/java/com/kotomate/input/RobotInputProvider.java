@@ -88,5 +88,8 @@ public final class RobotInputProvider implements InputProvider {
                 held.remove(key);
             }
         }
+        // A stop in the middle of a click must not leave a mouse button down either.
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
     }
 }

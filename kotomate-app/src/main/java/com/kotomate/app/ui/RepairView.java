@@ -36,13 +36,15 @@ public final class RepairView extends ProfileView {
     private final ComboBox<String> hammerSlot = combo(SLOTS);
     private final CheckBox returnMain = new CheckBox("Ana bara dön");
     private final CheckBox swapEnabled = new CheckBox("Hâlâ kırıksa sıradaki yedek iteme geç");
-    private final CheckBox toggleInv = new CheckBox("Envanteri I ile aç / kapat");
+    private final CheckBox toggleInv = new CheckBox("Envanter kapalıysa I ile aç, işten sonra kapat");
     private final VBox swapList = new VBox(8);
     private final Label manualHint = muted("");
+    private final InventoryAnchorCard inventory;
     private final Node node;
 
     public RepairView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
+        inventory = new InventoryAnchorCard(ctx, pickPoint);
         threshold.setPrefColumnCount(4);
         probeSize.setPrefColumnCount(4);
         cooldown.setPrefColumnCount(6);
@@ -83,9 +85,9 @@ public final class RepairView extends ProfileView {
         equipNow.setOnAction(e -> manualHint.setText(ctx.equipSwapItemsNow()
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve en az bir yedek item ekleyin."));
         VBox swap = card(title("Yedek İtemler"), swapEnabled, toggleInv,
-                muted("Sağ tık ile giyilir; sıra yukarıdan aşağıya. Kalibrasyonda envanter açık olmalı."),
+                muted("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."),
                 addItem, swapList, row(10, equipNow, manualHint));
-        node = scroll(new VBox(12, watch, hammer, swap));
+        node = scroll(new VBox(12, watch, inventory.node(), hammer, swap));
     }
 
     @Override
@@ -95,6 +97,7 @@ public final class RepairView extends ProfileView {
 
     @Override
     protected void show(Profile p) {
+        inventory.refresh();
         RepairConfig r = p.repair();
         enabled.setSelected(r.enabled());
         Point2D w = r.weaponSlot();
@@ -151,5 +154,10 @@ public final class RepairView extends ProfileView {
         liveBar.setProgress(p.value());
         boolean broken = p.value() >= ctx.profile().repair().brokenThreshold();
         liveLabel.setText("Kırmızı %" + Math.round(p.value() * 100) + " → " + (broken ? "KIRIK" : "SAĞLAM"));
+    }
+
+    /** Live "inventory open?" line. */
+    public void showInventory(AppContext.ProbePreview p) {
+        inventory.showLive(p);
     }
 }

@@ -2,22 +2,24 @@ package com.kotomate.app;
 
 import com.kotomate.core.action.Action;
 import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.action.ActionSteps;
 import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.fsm.FSMState;
 import com.kotomate.core.logging.Log;
 
-import java.util.concurrent.TimeoutException;
-
 /**
  * ActionWorker: sanal iş parçacığında çalışan eylem tüketici.
  * ActionQueue'dan eylemleri alır, sırayla gerçekleştirir, FSM durumunu günceller.
+ * {@link #abortCurrent()} çalışan çok adımlı eylemi bir sonraki güvenli noktada keser.
  */
 public final class ActionWorker {
 
     private final FSM fsm;
     private final ActionQueue actionQueue;
     private volatile boolean running;
+    private volatile long generation;
+    private volatile boolean acting;
     private volatile Thread thread;
 
     public ActionWorker(FSM fsm, ActionQueue actionQueue) {
@@ -27,26 +29,41 @@ public final class ActionWorker {
         this.actionQueue = actionQueue;
     }
 
-    /** Döngüyü başlatır — sanal iş parçacığında çalışır. */
-    public void start() {
-        if (thread != null && thread.isAlive()) return;
+    /**
+     * Döngüyü başlatır — sanal iş parçacığında çalışır. A still-exiting thread from a previous stop() is
+     * retired by the generation counter, so a quick stop → start never leaves the worker without a loop.
+     */
+    public synchronized void start() {
+        if (running && thread != null && thread.isAlive()) return;
+        long gen = ++generation;
         running = true;
-        thread = Thread.ofVirtual().name("ActionWorker").start(this::run);
+        thread = Thread.ofVirtual().name("ActionWorker").start(() -> run(gen));
     }
 
-    /** Döngüyü durdurur. */
+    /** Döngüyü durdurur; çalışan eylemi keser. */
     public void stop() {
-        running = false;
-        if (thread != null) {
-            try { thread.join(3000); } catch (InterruptedException e) {
+        Thread t;
+        synchronized (this) {
+            running = false;
+            t = thread;
+        }
+        abortCurrent();
+        if (t != null) {
+            try { t.join(3000); } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
     }
 
-    private void run() {
+    /** Interrupts the action that is running right now (if any); it stops at its next safe point. */
+    public void abortCurrent() {
+        Thread t = thread;
+        if (t != null && acting) t.interrupt();
+    }
+
+    private void run(long gen) {
         Log.info(ActionWorker.class, "ActionWorker başlatıldı");
-        while (running) {
+        while (running && gen == generation) {
             try {
                 Action action = actionQueue.poll(100);
                 if (action == null) continue;
@@ -55,15 +72,19 @@ public final class ActionWorker {
                 FSMState state = fsm.current();
                 if (state == FSMState.PAUSED || state == FSMState.IDLE) continue;
 
-                // FSM: ACTING'e geç
                 fsm.transition(new Event.ActionQueued(action.id()));
-
-                // Eylemi gerçekleştir
-                action.action().run();
-
-                // FSM: MONITORING'e dön
+                acting = true;
+                try {
+                    action.action().run();
+                } catch (ActionSteps.ActionAborted e) {
+                    Log.info(ActionWorker.class, "eylem kesildi: " + action.id());
+                } finally {
+                    acting = false;
+                    Thread.interrupted(); // never leak an abort into the next action
+                }
                 fsm.transition(new Event.ActionCompleted(action.id()));
-
+            } catch (InterruptedException e) {
+                // abort arrived while idle: nothing to stop, keep looping
             } catch (Exception e) {
                 Log.error(ActionWorker.class, "ActionWorker hata: " + e.getMessage(), e);
             }

@@ -21,6 +21,7 @@ import com.kotomate.input.KeyCode;
 import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
+import com.kotomate.modules.InventoryGate;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PotionModule;
@@ -92,6 +93,12 @@ public class AppContext {
     private volatile VipStorageModule vipModule;
     private volatile CapturedFrame vipEmptySample;
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
+    private volatile CapturedFrame inventoryAnchorSample;
+    static final String INVENTORY_ANCHOR_TEMPLATE = "inv_anchor";
+    /** Side of the square learned at the inventory anchor point. */
+    static final int INVENTORY_ANCHOR_SIZE = 24;
+    /** Similarity at or above which the anchor counts as visible (inventory open). */
+    public static final double INVENTORY_ANCHOR_MATCH = 0.88;
     private final TesseractCliChatReader chatReader = new TesseractCliChatReader();
     private final BarReader barReader = new BarReader();
     private final AtomicBoolean chatBusy = new AtomicBoolean();
@@ -152,6 +159,7 @@ public class AppContext {
         this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
         loadMobRefs(loaded);
         loadVipEmptySample();
+        inventoryAnchorSample = loadSample(INVENTORY_ANCHOR_TEMPLATE);
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
@@ -430,6 +438,75 @@ public class AppContext {
         return running && vipModule.dumpNow(actionQueue);
     }
 
+    private static CapturedFrame loadSample(String name) {
+        try {
+            Path png = FrameSaver.pathFor(name);
+            if (Files.exists(png)) return FrameSaver.load(png);
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", name + " yüklenemedi: " + e.getMessage());
+        }
+        return null;
+    }
+
+    // ---- Inventory anchor ---------------------------------------------------------------------
+
+    /**
+     * Learns the inventory anchor: a {@value #INVENTORY_ANCHOR_SIZE}px square of the open inventory window around
+     * the picked point (frame coordinates), saved as {@value #INVENTORY_ANCHOR_TEMPLATE}.png. Pick something that
+     * only exists while the inventory is open and does not change (window title, a frame corner).
+     */
+    public synchronized boolean onInventoryAnchorPicked(ProfileConfig.Point2D screenPt, ProfileConfig.Point2D framePt,
+                                                        CapturedFrame frame) {
+        if (screenPt == null || framePt == null || frame == null) return false;
+        CapturedFrame sample = SlotProbe.cropCentered(frame, framePt.x(), framePt.y(), INVENTORY_ANCHOR_SIZE,
+                INVENTORY_ANCHOR_SIZE);
+        if (sample == null) return false;
+        try {
+            FrameSaver.save(sample, INVENTORY_ANCHOR_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "envanter referansı kaydedilemedi: " + e.getMessage(), e);
+        }
+        inventoryAnchorSample = sample;
+        updateProfile(profile.withInventoryAnchor(screenPt));
+        return true;
+    }
+
+    public CapturedFrame inventoryAnchorSample() {
+        return inventoryAnchorSample;
+    }
+
+    /** True when an inventory anchor point and sample exist. */
+    public boolean inventoryAnchorReady() {
+        return profile.inventoryAnchor() != null && inventoryAnchorSample != null;
+    }
+
+    /** Anchor similarity on {@code frame} (0 without an anchor). */
+    double inventoryAnchorSimilarity(CapturedFrame frame) {
+        ProfileConfig.Point2D a = profile.inventoryAnchor();
+        CapturedFrame sample = inventoryAnchorSample;
+        if (a == null || sample == null || frame == null) return 0.0;
+        return SlotProbe.similarity(frame, a.x(), a.y(), sample);
+    }
+
+    boolean inventoryOpen(CapturedFrame frame) {
+        return inventoryAnchorSimilarity(frame) >= INVENTORY_ANCHOR_MATCH;
+    }
+
+    private InventoryGate inventoryGate() {
+        return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady);
+    }
+
+    /** Live inventory check for the UI: anchor crop, similarity, and whether an anchor exists. */
+    public ProbePreview previewInventory() {
+        ProfileConfig.Point2D a = profile.inventoryAnchor();
+        if (a == null || inventoryAnchorSample == null) return new ProbePreview(null, 0, false);
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return new ProbePreview(null, 0, false);
+        int s = INVENTORY_ANCHOR_SIZE;
+        return new ProbePreview(crop(frame, new Rect(a.x() - s / 2, a.y() - s / 2, s, s)),
+                inventoryAnchorSimilarity(frame), true);
+    }
+
     private void loadVipEmptySample() {
         try {
             Path png = FrameSaver.pathFor(VIP_EMPTY_TEMPLATE);
@@ -442,14 +519,18 @@ public class AppContext {
     /** Per-frame probe values for the repair and VIP modules (only for enabled, calibrated modules). */
     Map<String, Double> probes(CapturedFrame frame) {
         Map<String, Double> out = new HashMap<>();
+        boolean anchor = inventoryAnchorReady();
+        boolean invOpen = !anchor || inventoryOpen(frame);
+        if (anchor) out.put(RepairSwapModule.INVENTORY_PROBE, invOpen ? 1.0 : 0.0);
         ProfileConfig.RepairConfig r = profile.repair();
-        if (r.enabled() && r.weaponSlot() != null) {
+        // The weapon icon and the inventory slots are only visible while the inventory is open.
+        if (r.enabled() && r.weaponSlot() != null && invOpen) {
             out.put(RepairSwapModule.PROBE, SlotProbe.redRatio(frame, r.weaponSlot().x(), r.weaponSlot().y(),
                     r.probeSize()));
         }
         ProfileConfig.VipConfig v = profile.vip();
         CapturedFrame empty = vipEmptySample;
-        if (v.enabled() && !v.timerMode() && empty != null && v.gridCalibrated()) {
+        if (v.enabled() && !v.timerMode() && empty != null && v.gridCalibrated() && invOpen) {
             ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
             out.put(VipStorageModule.PROBE, SlotProbe.similarity(frame, c.x(), c.y(), empty));
         }
@@ -622,9 +703,9 @@ public class AppContext {
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
-                    () -> key(profile.mainSkillBar(), KeyCode.F1), null);
+                    () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
-                    () -> vipEmptySample, null);
+                    () -> vipEmptySample, null, inventoryGate());
             modules.addAll(List.of(hpPotModule, mpPotModule, farmModule, tpModule, repairModule, vipModule));
         } else {
             modules.set(0, hpPotModule);
@@ -691,7 +772,9 @@ public class AppContext {
                     .liveMobRefs(this::activeMobRefs)
                     .liveRegion(this::targetRegion)
                     .liveProfile(() -> profile)
-                    .onCritGuard(() -> pause("kritik can eşiği"))
+                    .onCritGuard(() -> pause("kritik can eşiği uzun sürdü"))
+                    .critExempt(m -> m == hpPotModule || m == mpPotModule)
+                    .onCritHold(this::critHold)
                     .modules(modules)
                     .pollIntervalMs(appConfig.pollIntervalMs())
                     .moduleEnabled(this::isModuleEnabled)
@@ -719,6 +802,13 @@ public class AppContext {
         fsm.reset();
     }
 
+    /** HP critical: drop everything but potions and stop the running non-potion action; potions keep going. */
+    private void critHold() {
+        int dropped = actionQueue.retainIf(a -> a.id().startsWith("potion-"));
+        if (actionWorker != null) actionWorker.abortCurrent();
+        Log.warn("AppContext", "Kritik can: yalnızca pot (" + dropped + " eylem iptal)");
+    }
+
     /** Acil durdurma (F12 / Duraklat düğmesi): FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
     public void emergencyStop() {
         pause("acil durdurma (F12)");
@@ -727,6 +817,7 @@ public class AppContext {
     private void pause(String reason) {
         fsm.transition(new Event.PauseRequested());
         actionQueue.clear();
+        if (actionWorker != null) actionWorker.abortCurrent();
         inputProvider.releaseAll();
         Log.warn("AppContext", "Duraklatıldı: " + reason);
     }
@@ -770,6 +861,9 @@ public class AppContext {
         }
         if (v.enabled() && !v.timerMode() && vipEmptySample == null) {
             issues.add("VIP Kasa otomatik modda ama boş slot örneği alınmadı (ya da Süreli moda geçin).");
+        }
+        if ((r.enabled() || v.enabled()) && !inventoryAnchorReady()) {
+            issues.add("Rpr & Değiştir / VIP Kasa için envanter referansı seçilmedi (Envanter Kontrolü kartı).");
         }
         if (t.enabled() && !chatReader.isAvailable()) {
             issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");

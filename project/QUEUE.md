@@ -87,3 +87,9 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`repair-vip`**
   - **Scope:** `Rpr & Değiştir` (broken-weapon red-tint probe, hammer repair, backup item swap, manual item change) and `VIP Kasa` (inventory grid calibration, bag-full check against a learned empty-slot sample, protected slots, auto / timer dump), right-click input, per-frame probes in `MainWorker`, live previews, `RepairVipTest`.
   - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-input/.../{InputProvider,RobotInputProvider,HumanizedInputProvider}.java`, `kotomate-vision/.../SlotProbe.java`, `kotomate-modules/.../{RepairSwapModule,VipStorageModule}.java`, `kotomate-app/.../{AppContext,CalibrationDialog,Main,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/{RepairView,VipView}.java`, `kotomate-material.css`, `docs/USER_GUIDE.md`, `kotomate-test/.../{RepairVipTest,MainWorkerTest}.java`
+
+## Wave 10 — Live Hardening
+
+- [x] **`live-hardening`**
+  - **Scope:** inventory-open gate for repair / VIP, abortable and potion-yielding long actions, crit guard that keeps potions, gap-tolerant bar reader, worker restart fix, bar re-selection, pot cooldown on queue, nova timing, input gaps, backup health check, TP line de-duplication, `LiveHardeningTest`.
+  - **Files:** `kotomate-core/.../{ActionQueue,ActionSteps,ProfileConfig}.java`, `kotomate-input/.../{HumanizedInputProvider,RobotInputProvider}.java`, `kotomate-vision/.../BarReader.java`, `kotomate-modules/.../{InventoryGate,RepairSwapModule,VipStorageModule,PotionModule,MageFarmComboModule,MageTpModule}.java`, `kotomate-app/.../{ActionWorker,AppContext,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/{InventoryAnchorCard,RepairView,VipView}.java`, `docs/USER_GUIDE.md`, tests.

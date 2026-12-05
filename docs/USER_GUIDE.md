@@ -15,8 +15,11 @@ Screen capture (every 100 ms) → read HP/MP bars + match mob nameplate → modu
   search region around the nameplate you picked.
 - **Modules:** `HP Pot`, `MP Pot`, `Farm` (Z + skill combo + Nova clicks), `Mage TP` (chat OCR),
   `Rpr & Değiştir` (broken weapon) and `VIP Kasa` (inventory dump) add actions to a priority queue. One worker presses the keys with human-like 40–90 ms hold times.
-- **Safety:** `F12` pauses everything instantly (queue cleared, held keys released). The crit guard
-  pauses when HP drops under the crit threshold. Start is refused while setup is incomplete.
+- **Safety:** `F12` pauses everything instantly: the queue is cleared, held keys and mouse buttons are
+  released, and a running multi-step action (VIP dump, item swap) stops at its next step. Long actions let
+  a pending HP/MP potion run between their steps. When HP stays at or under the crit threshold for 3
+  frames, only the potion modules keep running; if it is still critical after 10 s everything pauses.
+  Start is refused while setup is incomplete.
 
 Settings are saved automatically to `~/.kotomate/profile.properties`; calibration images go to
 `~/.kotomate/templates/`. Delete that folder to start from scratch.
@@ -78,6 +81,16 @@ Mark a skill as `Alan` so it clicks the next point after the key press.
 2. Type a nick, `Parti Slotu Seç & Ekle` → click that member's party slot. Repeat per member.
 3. Trigger words default to `tp, tptp, 4444`.
 
+### Inventory check (needed by Rpr & Değiştir and VIP Kasa)
+The weapon icon and the bag slots are only visible while the inventory is open. Both modules therefore
+need to know whether it is open:
+1. Open the inventory. In the `Envanter Kontrolü` card (on both pages) press `Envanter Referansı Seç`
+   and click a spot of the inventory window that never changes (title text, a frame corner) — not a slot.
+2. The live line shows `Envanter: AÇIK / KAPALI`. Close and reopen the inventory and check it follows.
+While the inventory is closed nothing is measured. With `Envanter kapalıysa I ile aç` on, the modules
+open it with `I` for a short check now and then (repair every 30 s, VIP auto mode every 60 s) and close
+it again; a VIP dump always opens it first and is skipped if it does not open.
+
 ### Rpr & Değiştir (optional)
 A broken item gets a red tint on its icon. The module measures the share of red pixels in a small square
 around the equipped weapon.
@@ -87,8 +100,9 @@ around the equipped weapon.
    weapon and put `Kırık eşiği (%)` between the two (default 70 %).
 3. `Tamir`: the bar / slot of the repair hammer. On a break it is pressed once.
 4. `Yedek İtemler` (optional): open the inventory, `+ Yedek İtem Seç (Ekrandan)` → click each backup item.
-   If the weapon is still broken after `Bekleme (ms)`, the next backup is equipped (right-click), in turn.
-   `Envanteri I ile aç / kapat` presses `I` before and after. `Listeyi Şimdi Giy` equips the whole list once
+   If the weapon is still broken after `Bekleme (ms)`, the next backup that is **not** broken itself is
+   equipped (right-click), in turn. `Envanter kapalıysa I ile aç, işten sonra kapat` opens the inventory
+   only when it is closed and restores it afterwards. `Listeyi Şimdi Giy` equips the whole list once
    (classic "item change"; only while running).
 
 ### VIP Kasa (optional)
@@ -100,7 +114,8 @@ around the equipped weapon.
 5. `Korumalı Slotlar`: click the slots that must never be deposited (pots, hammer, TP…) → they turn orange.
 6. Mode: `Otomatik` dumps when the `Kontrol slotu` (default 28) is no longer empty — the inventory must be
    visible for this; `Süreli` dumps every `Süre (dk)` minutes.
-7. A dump: click VIP button → right-click every non-protected, non-empty slot → `Esc`.
+7. A dump: open the inventory if needed → click VIP button → right-click every non-protected, non-empty
+   slot → `Esc`.
    `Her slottan sonra Enter` is only for stack-count dialogs: without a dialog `Enter` opens the chat.
 
 ## 5. Settings reference
@@ -112,7 +127,7 @@ around the equipped weapon.
 | `Ana bara dön` | After pressing a slot on another bar, switch back to `Ana Skill Bar` |
 | `Eşik (%)` | Drink when the bar is **below** this percentage |
 | `Bekleme (ms)` | Minimum time between two uses |
-| `Kritik eşik (%)` | With `Kritik Can Güvenliği` on, HP at or below this pauses everything |
+| `Kritik eşik (%)` | With `Kritik Can Güvenliği` on, HP at or below this (3 frames) stops everything but potions; after 10 s it pauses |
 | `Z Hızı (ms)` | How often `Z` (next target) is pressed |
 | `Skill Hızı (ms)` | Minimum gap between two combo skills |
 | Combo order | Top = highest priority; the first enabled skill that is off cooldown is used |
@@ -143,11 +158,13 @@ Do the steps in order; only go on when the current one behaves.
 5. **HP pot only** — enable `HP Pot` with a high threshold (e.g. 90 %), take damage, confirm one potion
    per `Bekleme` period, then set the real threshold.
 6. **MP pot** — same for MP.
-7. **Crit guard** — set `Kritik eşik` just under current HP in a safe place, confirm it pauses.
+7. **Crit guard** — set `Kritik eşik` just under current HP in a safe place: farm keys stop, potions go
+   on, and after 10 s the state chip shows `DURAKLATILDI`.
 8. **Farm, Z only** — farm on, all skills off, `Z Aktif`: targeting cycles.
 9. **Farm combo** — enable one skill at a time; then `Sadece Seçili Canavarlara Saldır` with your mobs.
 10. **Nova / TP** — only after everything above is stable.
-11. **Rpr & Değiştir** — read the live red % with a healthy and a broken weapon, set the threshold, then test
+11. **Inventory check** — pick the reference, then open / close the inventory and watch `AÇIK / KAPALI`.
+    **Rpr & Değiştir** — read the live red % with a healthy and a broken weapon, set the threshold, then test
     with the hammer only before adding backup items.
 12. **VIP Kasa** — protect pots / hammer first, then `Şimdi Boşalt` once while watching; only then `Aktif`.
 
@@ -164,7 +181,8 @@ Write down for each step: works / does not work + what the log console says.
 | `F12` does nothing | macOS: Accessibility permission. Use the `Duraklat` button meanwhile |
 | Mob never matched | Re-pick the nameplate tighter; make sure the mob row is `Aktif` |
 | `Mage TP` never triggers | Install tesseract; re-pick a chat region that contains only chat text |
-| Repair never triggers | Re-pick the weapon centre; compare the live red % healthy vs broken |
+| Repair never triggers | Re-pick the weapon centre; compare the live red % healthy vs broken; check `Envanter: AÇIK` |
+| `Envanter` always `KAPALI` | Re-pick the reference on a fixed part of the open inventory window, not a slot |
 | VIP clicks miss the slots | Pick `VIP Açıkken 1. Slotu Seç`; raise `Adım arası (ms)` |
 | VIP dumps although bag is not full | Retake `Boş Slot Örneği Al`; lower `Boş benzerliği (%)` slightly |
 | Want a clean start | Close the app and delete `~/.kotomate/` |

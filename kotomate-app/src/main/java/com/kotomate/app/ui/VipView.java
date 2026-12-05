@@ -49,10 +49,12 @@ public final class VipView extends ProfileView {
     private final CheckBox escClose = new CheckBox("Bitince Esc ile kapat");
     private final TextField stepDelay = new TextField();
     private final Label manualHint = muted("");
+    private final InventoryAnchorCard inventory;
     private final Node node;
 
     public VipView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
+        inventory = new InventoryAnchorCard(ctx, pickPoint);
         ToggleGroup mode = new ToggleGroup();
         autoMode.setToggleGroup(mode);
         timerMode.setToggleGroup(mode);
@@ -130,7 +132,7 @@ public final class VipView extends ProfileView {
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve kalibrasyonu tamamlayın."));
         VBox dump = card(title("Boşaltma"), doubleClick, enterEach, escClose,
                 row(10, new Label("Adım arası (ms)"), stepDelay), row(10, dumpNow, manualHint));
-        node = scroll(new VBox(12, general, calib, check, protect, dump));
+        node = scroll(new VBox(12, general, inventory.node(), calib, check, protect, dump));
     }
 
     @Override
@@ -140,6 +142,7 @@ public final class VipView extends ProfileView {
 
     @Override
     protected void show(Profile p) {
+        inventory.refresh();
         VipConfig v = p.vip();
         enabled.setSelected(v.enabled());
         autoMode.setSelected(!v.timerMode());
@@ -198,5 +201,10 @@ public final class VipView extends ProfileView {
         liveBar.setProgress(p.value());
         boolean empty = p.value() >= ctx.profile().vip().emptySimilarity();
         liveLabel.setText("Boşa benzerlik %" + Math.round(p.value() * 100) + " → " + (empty ? "BOŞ" : "DOLU"));
+    }
+
+    /** Live "inventory open?" line. */
+    public void showInventory(AppContext.ProbePreview p) {
+        inventory.showLive(p);
     }
 }

@@ -275,7 +275,7 @@ class Wave4EngineTest {
         new PotionModule(in, "hp", 0.5, KeyCode.F1, KeyCode.DIGIT_9, KeyCode.F1, true, 1000, 20)
                 .evaluate(snap(0, 0.2, null), q);
         drain(q).forEach(a -> a.action().run());
-        assertEquals(List.of(KeyCode.DIGIT_9), in.taps);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_9), in.taps, "the pot bar is always selected first");
 
         in.taps.clear();
         new PotionModule(in, 0.5, KeyCode.DIGIT_9, 1000).evaluate(snap(0, 0.2, null), q);
@@ -372,7 +372,7 @@ class Wave4EngineTest {
         ActionQueue q = new ActionQueue(8);
         new MageFarmComboModule(in, () -> cfg, () -> KeyCode.F1).evaluate(snap(0, 1, null), q);
         drain(q).forEach(a -> a.action().run());
-        assertEquals(List.of(KeyCode.DIGIT_1), in.taps);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1), in.taps, "the skill bar is always selected first");
     }
 
     @Test

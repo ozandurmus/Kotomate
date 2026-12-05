@@ -273,9 +273,15 @@ public class MainWindow {
             Thread.ofVirtual().name("ProbePreview").start(() -> {
                 try {
                     AppContext.ProbePreview p = view == REPAIR_VIEW ? ctx.previewRepair() : ctx.previewVip();
+                    AppContext.ProbePreview inv = ctx.previewInventory();
                     Platform.runLater(() -> {
-                        if (view == REPAIR_VIEW) repairView.showLive(p);
-                        else vipView.showLive(p);
+                        if (view == REPAIR_VIEW) {
+                            repairView.showLive(p);
+                            repairView.showInventory(inv);
+                        } else {
+                            vipView.showLive(p);
+                            vipView.showInventory(inv);
+                        }
                     });
                 } catch (RuntimeException ex) {
                     // preview is best effort

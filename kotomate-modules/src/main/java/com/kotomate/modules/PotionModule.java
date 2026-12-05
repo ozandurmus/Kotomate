@@ -5,7 +5,6 @@ import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
-import com.kotomate.vision.Debouncer;
 
 public final class PotionModule implements AutomationModule {
     private final InputProvider input;
@@ -15,7 +14,8 @@ public final class PotionModule implements AutomationModule {
     private final KeyCode barKey;
     private final KeyCode mainBarKey;
     private final boolean returnToMainBar;
-    private final Debouncer debouncer;
+    private final long debounceMs;
+    private Long lastOfferMs;
     private final int priority;
 
     public PotionModule(InputProvider input, double lowThreshold, KeyCode potionKey, long debounceMs) {
@@ -45,7 +45,8 @@ public final class PotionModule implements AutomationModule {
         this.barKey = barKey;
         this.mainBarKey = mainBarKey;
         this.returnToMainBar = returnToMainBar;
-        this.debouncer = new Debouncer(debounceMs);
+        if (debounceMs <= 0) throw new IllegalArgumentException("debounceMs must be > 0");
+        this.debounceMs = debounceMs;
         this.priority = priority;
     }
 
@@ -64,12 +65,17 @@ public final class PotionModule implements AutomationModule {
         if (queue == null) throw new IllegalArgumentException("queue must not be null");
         double ratio = snapshot.bar(barName).orElse(1.0);
         if (ratio >= lowThreshold) return;
-        if (!debouncer.trigger("potion", snapshot.timestampMs())) return;
-        queue.offer(new Action("potion-" + barName + "-" + potionKey, priority, () -> {
-            boolean switchBar = barKey != null && mainBarKey != null && !barKey.equals(mainBarKey);
-            if (switchBar) input.tap(barKey);
+        long now = snapshot.timestampMs();
+        if (lastOfferMs != null && now - lastOfferMs < debounceMs) return;
+        boolean queued = queue.offer(new Action("potion-" + barName + "-" + potionKey, priority, () -> {
+            // Always select the pot's bar: another module may have left a different bar active.
+            if (barKey != null) input.tap(barKey);
             input.tap(potionKey);
-            if (switchBar && returnToMainBar) input.tap(mainBarKey);
+            if (barKey != null && mainBarKey != null && !barKey.equals(mainBarKey) && returnToMainBar) {
+                input.tap(mainBarKey);
+            }
         }));
+        // Start the cooldown only when the pot was really queued, so a full queue does not eat it.
+        if (queued) lastOfferMs = now;
     }
 }

@@ -189,7 +189,7 @@ class RepairVipTest {
         Map<String, Double> broken = Map.of(RepairSwapModule.PROBE, 0.9);
 
         m.evaluate(snap(0, broken), q);
-        assertTrue(q.contains("repair-hammer"));
+        assertTrue(q.contains("repair-cycle"));
         runAll(q);
         assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F1"), rec.events);
 
@@ -199,19 +199,21 @@ class RepairVipTest {
         rec.events.clear();
         m.evaluate(snap(1000, broken), q);
         runAll(q);
-        assertEquals(List.of("key:I", "right:10,10", "key:I"), rec.events);
+        assertEquals(List.of("right:10,10"), rec.events, "inventory state unknown: no I toggling");
 
         rec.events.clear();
         m.evaluate(snap(2000, broken), q);
         runAll(q);
-        assertEquals(List.of("key:I", "right:20,20", "key:I"), rec.events);
+        assertEquals(List.of("right:20,20"), rec.events);
         assertEquals(1, m.repairCount());
         assertEquals(2, m.swapCount());
 
         // repaired: the next break starts with the hammer again
         m.evaluate(snap(2500, Map.of(RepairSwapModule.PROBE, 0.1)), q);
+        rec.events.clear();
         m.evaluate(snap(3000, broken), q);
-        assertTrue(q.contains("repair-hammer"));
+        runAll(q);
+        assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F1"), rec.events);
     }
 
     @Test
@@ -224,7 +226,8 @@ class RepairVipTest {
         runAll(q);
         m.evaluate(snap(1000, broken), q);
         runAll(q);
-        assertEquals(List.of("key:DIGIT_7", "key:DIGIT_7"), rec.events, "same bar as main: no bar switch");
+        assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F2", "key:DIGIT_7"), rec.events,
+                "the hammer bar is always selected; same bar as main: no return press");
 
         RepairSwapModule off = new RepairSwapModule(rec, () -> repairCfg(true).withEnabled(false), null, null);
         off.evaluate(snap(0, broken), q);
@@ -340,7 +343,9 @@ class RepairVipTest {
         ctx.onVipPointPicked("button", new Point2D(2, 2));
         ctx.updateProfile(ctx.profile().withVip(ctx.profile().vip().withTimerMode(true)));
         List<String> after = ctx.preflightIssues();
-        assertTrue(after.stream().noneMatch(s -> s.contains("Rpr") || s.contains("VIP")), after.toString());
+        assertTrue(after.stream().noneMatch(s -> (s.contains("Rpr") || s.contains("VIP"))
+                && !s.contains("envanter referansı")), after.toString());
+        assertTrue(after.stream().anyMatch(s -> s.contains("envanter referansı")), after.toString());
         assertFalse(ctx.dumpVipNow(), "manual dump only while running");
     }
 }

@@ -3,17 +3,36 @@ package com.kotomate.input;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
+/**
+ * Adds human-like timing to a raw provider: a random hold on every key and mouse button and, with gaps on (the
+ * default for the app), a short pause after each key tap and between moving the mouse and clicking, so a bar
+ * switch and the slot key that follows are not sent within the same millisecond.
+ */
 public final class HumanizedInputProvider implements InputProvider {
+    /** Random pause after a tap before the next input (ms). */
+    static final long GAP_MIN_MS = 20;
+    static final long GAP_MAX_MS = 60;
+    /** Random pause between moving the cursor and pressing a mouse button (ms). */
+    static final long SETTLE_MIN_MS = 30;
+    static final long SETTLE_MAX_MS = 50;
+
     private final InputProvider delegate;
+    private final boolean gaps;
     private final KeyTiming timing;
     private final RandomGenerator rng;
     private final Sleeper sleeper;
 
     public HumanizedInputProvider(InputProvider delegate) {
-        this(delegate, KeyTiming.DEFAULT, ThreadLocalRandom.current(), Thread::sleep);
+        this(delegate, KeyTiming.DEFAULT, ThreadLocalRandom.current(), Thread::sleep, true);
     }
 
+    /** Hold-time humanization only (no gaps). */
     public HumanizedInputProvider(InputProvider delegate, KeyTiming timing, RandomGenerator rng, Sleeper sleeper) {
+        this(delegate, timing, rng, sleeper, false);
+    }
+
+    public HumanizedInputProvider(InputProvider delegate, KeyTiming timing, RandomGenerator rng, Sleeper sleeper,
+                                  boolean gaps) {
         if (delegate == null) throw new IllegalArgumentException("delegate must not be null");
         if (timing == null) throw new IllegalArgumentException("timing must not be null");
         if (rng == null) throw new IllegalArgumentException("rng must not be null");
@@ -22,6 +41,23 @@ public final class HumanizedInputProvider implements InputProvider {
         this.timing = timing;
         this.rng = rng;
         this.sleeper = sleeper;
+        this.gaps = gaps;
+    }
+
+    private void pause(long ms) {
+        try {
+            sleeper.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void gapAfterTap() {
+        if (gaps) pause(rng.nextLong(GAP_MIN_MS, GAP_MAX_MS + 1));
+    }
+
+    private void settleAfterMove() {
+        if (gaps) pause(rng.nextLong(SETTLE_MIN_MS, SETTLE_MAX_MS + 1));
     }
 
     @Override
@@ -49,6 +85,7 @@ public final class HumanizedInputProvider implements InputProvider {
         } finally {
             delegate.releaseKey(key);
         }
+        gapAfterTap();
     }
 
     @Override
@@ -69,6 +106,7 @@ public final class HumanizedInputProvider implements InputProvider {
     @Override
     public void leftClick(int x, int y) {
         delegate.moveMouse(x, y);
+        settleAfterMove();
         delegate.pressLeftMouse();
         try {
             sleeper.sleep(timing.sampleHoldMs(rng));
@@ -92,6 +130,7 @@ public final class HumanizedInputProvider implements InputProvider {
     @Override
     public void rightClick(int x, int y) {
         delegate.moveMouse(x, y);
+        settleAfterMove();
         delegate.pressRightMouse();
         try {
             sleeper.sleep(timing.sampleHoldMs(rng));

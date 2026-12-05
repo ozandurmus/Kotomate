@@ -106,17 +106,27 @@ class MultiBarTest {
     }
 
     @Test
-    void columnReaderStopsAtFirstGap() {
+    void columnReaderBridgesShortGapsButStopsAtLongOnes() {
         byte[] px = new byte[10 * 10 * 3];
         paint(px, 10, 0, 4, 3, 220, 20, 20);
-        // column 3 empty, column 4.. filled again: only first 3 are contiguous
+        // column 3 empty (e.g. a white digit), column 4.. filled again: a 1-column gap is bridged
         for (int y = 0; y < 4; y++) {
             for (int x = 4; x < 10; x++) {
                 int o = (y * 10 + x) * 3;
                 px[o] = (byte) 220; px[o + 1] = 20; px[o + 2] = 20;
             }
         }
-        assertEquals(0.3, new BarReader().read(new CapturedFrame(10, 10, 1L, px), RED), 1e-9);
+        assertEquals(1.0, new BarReader().read(new CapturedFrame(10, 10, 1L, px), RED), 1e-9);
+        // columns 3..5 empty: longer than the allowed gap, the fill ends at column 3
+        byte[] px2 = new byte[10 * 10 * 3];
+        paint(px2, 10, 0, 4, 3, 220, 20, 20);
+        for (int y = 0; y < 4; y++) {
+            for (int x = 6; x < 10; x++) {
+                int o = (y * 10 + x) * 3;
+                px2[o] = (byte) 220; px2[o + 1] = 20; px2[o + 2] = 20;
+            }
+        }
+        assertEquals(0.3, new BarReader().read(new CapturedFrame(10, 10, 1L, px2), RED), 1e-9);
     }
 
     @Test

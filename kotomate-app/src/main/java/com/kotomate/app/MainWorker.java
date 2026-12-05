@@ -51,12 +51,21 @@ public final class MainWorker {
     private final Supplier<Region> liveRegion;
     private final Supplier<ProfileConfig.Profile> liveProfile;
     private final Runnable onCritGuard;
+    private final Runnable onCritHold;
+    private final Predicate<AutomationModule> critExempt;
+    /** Consecutive critical frames needed before the guard reacts (one misread frame must not trip it). */
+    static final int CRIT_FRAMES = 3;
+    /** How long HP may stay critical (potions only) before the bot pauses completely. */
+    static final long CRIT_PAUSE_AFTER_MS = 10_000;
+    private int critStreak;
+    private long critSinceMs = -1;
     private final Consumer<CapturedFrame> onFrameCaptured;
     private final Function<CapturedFrame, Map<String, Double>> liveProbes;
 
     private volatile boolean running;
     private volatile int frameIndex;
     private volatile Thread thread;
+    private volatile long generation;
 
     private MainWorker(Builder b) {
         this.captureSource = b.captureSource;
@@ -75,6 +84,8 @@ public final class MainWorker {
         this.liveRegion = b.liveRegion;
         this.liveProfile = b.liveProfile;
         this.onCritGuard = b.onCritGuard;
+        this.onCritHold = b.onCritHold;
+        this.critExempt = b.critExempt;
         this.onFrameCaptured = b.onFrameCaptured;
         this.liveProbes = b.liveProbes;
     }
@@ -107,6 +118,8 @@ public final class MainWorker {
         private Supplier<Region> liveRegion;
         private Supplier<ProfileConfig.Profile> liveProfile;
         private Runnable onCritGuard;
+        private Runnable onCritHold;
+        private Predicate<AutomationModule> critExempt = m -> false;
         private Consumer<CapturedFrame> onFrameCaptured;
         private Function<CapturedFrame, Map<String, Double>> liveProbes;
 
@@ -193,6 +206,18 @@ public final class MainWorker {
             return this;
         }
 
+        /** Called once when HP turns critical: only {@link #critExempt} modules (potions) keep running. */
+        public Builder onCritHold(Runnable hook) {
+            this.onCritHold = hook;
+            return this;
+        }
+
+        /** Modules that keep being evaluated while HP is critical (the potion modules). */
+        public Builder critExempt(Predicate<AutomationModule> exempt) {
+            this.critExempt = exempt != null ? exempt : m -> false;
+            return this;
+        }
+
         /** Extra per-frame measurements (0..1, e.g. repair / VIP probes) added to the snapshot's values. */
         public Builder liveProbes(Function<CapturedFrame, Map<String, Double>> probes) {
             this.liveProbes = probes;
@@ -205,10 +230,13 @@ public final class MainWorker {
     }
 
     /** Döngüyü başlatır — sanal iş parçacığında çalışır. */
-    public void start() {
-        if (thread != null && thread.isAlive()) return;
+    public synchronized void start() {
+        if (running && thread != null && thread.isAlive()) return;
+        long gen = ++generation;
         running = true;
-        thread = Thread.ofVirtual().name("MainWorker").start(this::run);
+        critStreak = 0;
+        critSinceMs = -1;
+        thread = Thread.ofVirtual().name("MainWorker").start(() -> run(gen));
     }
 
     /** Döngüyü durdurur. */
@@ -221,9 +249,9 @@ public final class MainWorker {
         }
     }
 
-    private void run() {
+    private void run(long gen) {
         Log.info(MainWorker.class, "MainWorker başlatıldı");
-        while (running) {
+        while (running && gen == generation) {
             try {
                 CapturedFrame frame = captureSource.capture();
                 if (frame == null) {
@@ -279,8 +307,11 @@ public final class MainWorker {
                 // 4. Modülleri değerlendir — yalnızca MONITORING / ACTING durumunda
                 FSMState current = fsm.current();
                 if (current == FSMState.MONITORING || current == FSMState.ACTING) {
-                    if (critGuardTripped(snapshot)) {
-                        Log.warn(MainWorker.class, "Kritik can eşiği — duraklatılıyor");
+                    boolean crit = critState(snapshot);
+                    if (crit && critSinceMs >= 0 && System.currentTimeMillis() - critSinceMs >= CRIT_PAUSE_AFTER_MS) {
+                        Log.warn(MainWorker.class, "Kritik can uzun sürdü — duraklatılıyor");
+                        critStreak = 0;
+                        critSinceMs = -1;
                         onCritGuard.run();
                         snapshotPublisher.publish(snapshot);
                         Thread.sleep(pollIntervalMs);
@@ -288,6 +319,7 @@ public final class MainWorker {
                     }
                     for (AutomationModule mod : modules) {
                         if (!isModuleEnabled.test(mod)) continue;
+                        if (crit && !critExempt.test(mod)) continue;
                         try {
                             mod.evaluate(snapshot, actionQueue);
                         } catch (RuntimeException e) {
@@ -321,7 +353,28 @@ public final class MainWorker {
         Log.info(MainWorker.class, "MainWorker durdu");
     }
 
-    private boolean critGuardTripped(Snapshot snapshot) {
+    /**
+     * Tracks the critical-HP state: true after {@link #CRIT_FRAMES} consecutive frames at or below the threshold
+     * (the first such frame calls onCritHold), false again as soon as one frame is above it.
+     */
+    private boolean critState(Snapshot snapshot) {
+        boolean low = critGuardLow(snapshot);
+        if (!low) {
+            critStreak = 0;
+            critSinceMs = -1;
+            return false;
+        }
+        critStreak++;
+        if (critStreak < CRIT_FRAMES) return false;
+        if (critSinceMs < 0) {
+            critSinceMs = System.currentTimeMillis();
+            Log.warn(MainWorker.class, "Kritik can — yalnızca pot");
+            if (onCritHold != null) onCritHold.run();
+        }
+        return true;
+    }
+
+    private boolean critGuardLow(Snapshot snapshot) {
         if (onCritGuard == null || liveProfile == null) return false;
         ProfileConfig.Profile p = liveProfile.get();
         if (p == null || !p.critGuardEnabled()) return false;

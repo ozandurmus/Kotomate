@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 
 /** Mage farm engine: Z target key, priority skill rotation and multi-mob nameplate verification. */
@@ -23,6 +24,11 @@ public final class MageFarmComboModule implements AutomationModule {
     private final Supplier<FarmConfig> farmConfigSupplier;
     private final Supplier<KeyCode> mainBarSupplier;
     private final int priority;
+    private final LongConsumer pause;
+    /** Wait after the area skill key before clicking the target point (cast start). */
+    static final long NOVA_CAST_WAIT_MS = 150;
+    /** Wait after the click before the S/W cancel, so the cast is not interrupted. */
+    static final long NOVA_CLICK_WAIT_MS = 600;
     private Long lastZMs;
     private Long lastSkillAtMs;
     private final AtomicInteger novaIndex = new AtomicInteger();
@@ -30,6 +36,11 @@ public final class MageFarmComboModule implements AutomationModule {
 
     public MageFarmComboModule(InputProvider input, Supplier<ProfileConfig.FarmConfig> farmConfigSupplier,
                                Supplier<KeyCode> mainBarSupplier, int priority) {
+        this(input, farmConfigSupplier, mainBarSupplier, priority, RepairSwapModule::sleep);
+    }
+
+    public MageFarmComboModule(InputProvider input, Supplier<ProfileConfig.FarmConfig> farmConfigSupplier,
+                               Supplier<KeyCode> mainBarSupplier, int priority, LongConsumer pause) {
         if (input == null) throw new IllegalArgumentException("input must not be null");
         if (farmConfigSupplier == null) throw new IllegalArgumentException("farmConfigSupplier must not be null");
         if (mainBarSupplier == null) throw new IllegalArgumentException("mainBarSupplier must not be null");
@@ -37,6 +48,7 @@ public final class MageFarmComboModule implements AutomationModule {
         this.farmConfigSupplier = farmConfigSupplier;
         this.mainBarSupplier = mainBarSupplier;
         this.priority = priority;
+        this.pause = pause != null ? pause : RepairSwapModule::sleep;
     }
 
     public MageFarmComboModule(InputProvider input, Supplier<ProfileConfig.FarmConfig> farmConfigSupplier,
@@ -77,15 +89,17 @@ public final class MageFarmComboModule implements AutomationModule {
             if (last != null && now - last < skill.cooldownMs()) continue;
             KeyCode skillBar = KeyCode.valueOf(skill.barKey());
             KeyCode slotKey = KeyCode.valueOf(skill.slotKey());
-            KeyCode mainBar = mainBarSupplier.get();
             boolean queued = queue.offer(new Action("farm-skill-" + skill.name(), priority, () -> {
-                if (mainBar != null && !skillBar.equals(mainBar)) input.tap(skillBar);
+                // Always select the skill's bar: a pot or repair may have left another bar active.
+                input.tap(skillBar);
                 input.tap(slotKey);
                 if (skill.areaSkill() && !cfg.novaPoints().isEmpty()) {
                     Point2D pt = cfg.novaPoints().get(
                             Math.floorMod(novaIndex.getAndIncrement(), cfg.novaPoints().size()));
+                    pause.accept(NOVA_CAST_WAIT_MS);
                     input.leftClick(pt.x(), pt.y());
                     if (cfg.novaSwCancel()) {
+                        pause.accept(NOVA_CLICK_WAIT_MS);
                         input.tap(KeyCode.S);
                         input.tap(KeyCode.W);
                     }

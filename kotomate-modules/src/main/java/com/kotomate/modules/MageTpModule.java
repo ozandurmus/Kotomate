@@ -112,8 +112,9 @@ public final class MageTpModule implements AutomationModule {
 
     public void evaluateChat(List<String> chatLines, long nowMs, ActionQueue queue) {
         TpConfig cfg = tpSupplier.get();
-        if (cfg == null || !cfg.enabled()) return;
-        Optional<PartyMember> match = matchChatTrigger(chatLines, cfg.triggerWords(), cfg.members());
+        if (cfg == null || !cfg.enabled() || chatLines == null) return;
+        Optional<PartyMember> match = matchChatTrigger(freshLines(chatLines, nowMs), cfg.triggerWords(),
+                cfg.members());
         if (match.isEmpty()) return;
         PartyMember m = match.get();
         if (m.slotX() <= 0 || m.slotY() <= 0) return;
@@ -122,6 +123,26 @@ public final class MageTpModule implements AutomationModule {
             if (last != null && nowMs - last < cfg.cooldownMs()) return;
             if (queue.offer(tpAction("tp-" + m.nick(), 25, m, cfg))) lastTpMs.put(m.nick(), nowMs);
         }
+    }
+
+    /** How long an already-handled chat line is ignored (it stays visible in the chat box for a while). */
+    static final long SEEN_LINE_TTL_MS = 120_000;
+    private final java.util.Map<String, Long> seenLines = new java.util.HashMap<>();
+
+    /**
+     * Chat lines not handled in the last {@link #SEEN_LINE_TTL_MS}; marks all given lines as seen. Lines are
+     * compared without whitespace and case, since OCR spacing varies between frames.
+     */
+    synchronized List<String> freshLines(List<String> lines, long nowMs) {
+        seenLines.values().removeIf(t -> nowMs - t >= SEEN_LINE_TTL_MS);
+        List<String> fresh = new java.util.ArrayList<>();
+        for (String line : lines) {
+            if (line == null) continue;
+            String key = line.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+            if (key.isEmpty()) continue;
+            if (seenLines.putIfAbsent(key, nowMs) == null) fresh.add(line);
+        }
+        return fresh;
     }
 
     /** Enqueues one TP action per enabled party member that has a calibrated slot; returns the count. */
