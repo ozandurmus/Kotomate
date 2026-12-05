@@ -46,10 +46,10 @@ Settings are saved automatically to `~/.kotomate/profile.properties`; calibratio
 
 | Area | What it shows |
 |---|---|
-| Top bar | `Kotomate`, state chip (`HAZIR` / `İZLİYOR` / `EYLEMDE` / `DURAKLATILDI`), `▶ BAŞLAT` / `■ DURDUR`, `Duraklat (F12)` / `Devam` |
+| Top bar | `Kotomate`, amber `KURU ÇALIŞTIRMA` chip while dry run is on, state chip (`HAZIR` / `İZLİYOR` / `EYLEMDE` / `DURAKLATILDI`), `▶ BAŞLAT` / `■ DURDUR`, `Duraklat (F12)` / `Devam` |
 | Vitals strip | Live HP / MP bars and %, queue size, frame counter (`Önizleme` while stopped) |
 | Red / amber banner | Red = blocks start, amber = warning. Disappears once fixed. |
-| Sidebar | `Farm`, `Autopot`, `Mage TP`, `Rpr & Değiştir`, `VIP Kasa`. Green dot = module running. |
+| Sidebar | `Farm`, `Autopot`, `Mage TP`, `Rpr & Değiştir`, `VIP Kasa`, `Güvenlik`. Green dot = module running. |
 | `GÖRÜNÜM` | `Mini HUD` (always-on-top draggable status) and `Bölgeleri Göster` (frames the calibrated regions on screen) |
 
 ## 4. Calibration (do this once per resolution / UI layout)
@@ -118,6 +118,29 @@ around the equipped weapon.
    slot → `Esc`.
    `Her slottan sonra Enter` is only for stack-count dialogs: without a dialog `Enter` opens the chat.
 
+### Güvenlik (safety tools)
+- **Kuru Çalıştırma** — the bot watches and decides as usual but sends nothing to the game; every key and
+  click it would send is listed on this page (and in the log). Use it for the first live session. Note: in dry
+  run the inventory is never really opened, so repair / VIP report "Envanter açılamadı".
+- **Kara Kutu** — keeps the last ~5 s of screen (half size, 2 frames/s) and the last 300 log lines in memory.
+  On crit HP, `F12`, death, disconnect, a frozen screen or a failed inventory open it writes them to
+  `~/.kotomate/blackbox/<time>-<reason>/` (`frame-NN.png`, `events.txt`). At most one automatic dump per 30 s;
+  the newest 20 are kept. `Şimdi Kaydet` writes one by hand, `Klasörü Aç` opens the folder.
+- **Ölüm ve Kopma** — the bot pauses when
+  - HP stays empty for 3 s (`HP 3 sn boyunca boşsa ölüm say`, needs a calibrated HP bar),
+  - the picture does not change for `N` seconds (`Ekran donarsa durdur`, default 30): game hung, minimised,
+    covered or closed,
+  - optional: a learned death or disconnect window is on screen for 3 frames. Pick a fixed part of that window
+    (`Ölüm Penceresini Seç` / `Kopma Penceresini Seç`) the first time you see it.
+  After an alarm the bot stays paused; `Devam` resets the watch.
+- **Telefona Bildirim** — with `Bildirim gönder` on, death, disconnect, frozen screen, crit HP longer than 10 s
+  and a failed inventory open send a message (each kind at most once a minute).
+  - Telegram: create a bot with @BotFather, paste its token, write any message to your bot, then press
+    `Chat ID Bul`.
+  - Discord: channel settings → Integrations → Webhooks → copy the URL.
+  - `Test Gönder` sends a test message and shows the result per channel. The token / webhook is stored in plain
+    text in `~/.kotomate/profile.properties`.
+
 ## 5. Settings reference
 
 | Setting | Meaning |
@@ -152,6 +175,8 @@ Press `Enter` or leave a number field to apply it.
 Do the steps in order; only go on when the current one behaves.
 
 1. **Permissions / launch** — app opens, log console visible (Windows), no red errors.
+   Turn on `Güvenlik → Kuru çalıştırma` for steps 4–12 first: watch the listed keys / clicks, then repeat the
+   step with dry run off.
 2. **Bar reading** — calibrate HP/MP, watch `CANLI ÖNİZLEME` follow the in-game bars.
 3. **Regions** — `Bölgeleri Göster`: the red/blue frames must sit exactly on the bars.
 4. **F12** — turn every module off, `▶ BAŞLAT`, click into the game, press `F12` → state chip `DURAKLATILDI`.
@@ -185,4 +210,7 @@ Write down for each step: works / does not work + what the log console says.
 | `Envanter` always `KAPALI` | Re-pick the reference on a fixed part of the open inventory window, not a slot |
 | VIP clicks miss the slots | Pick `VIP Açıkken 1. Slotu Seç`; raise `Adım arası (ms)` |
 | VIP dumps although bag is not full | Retake `Boş Slot Örneği Al`; lower `Boş benzerliği (%)` slightly |
+| Bot paused by itself | `Güvenlik` shows the last alarm; the black-box folder has the frames and log of that moment |
+| Paused with "Ekran donmuş" while standing still | Raise the seconds or turn `Ekran donarsa durdur` off |
+| No phone message | `Test Gönder`; Telegram needs a message to the bot before `Chat ID Bul` works |
 | Want a clean start | Close the app and delete `~/.kotomate/` |

@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (145/145 JUnit 5 tests across 20 test classes including `PreLiveHardeningTest`, `ProfileWithersTest`, `RepairVipTest` and `LiveHardeningTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (157/157 JUnit 5 tests across 21 test classes including `PreLiveHardeningTest`, `ProfileWithersTest`, `RepairVipTest`, `LiveHardeningTest` and `SafetyToolsTest`)
 - **Toolchain Verified:** Temurin OpenJDK `25.0.5.1` (LTS), JavaFX `27.0.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -79,3 +79,11 @@
    - Pot / farm / hammer always select their bar first; pot cooldown starts only when queued; nova waits 150 ms before the click and 600 ms before S/W; humanized 20–60 ms gaps after taps and 30–50 ms settle before clicks; `releaseAll` also releases mouse buttons.
    - Repair skips broken backups; TP ignores chat lines handled in the last 120 s.
    - Open (need a live session): input delivery on Windows (SendInput vs. Interception), foreground-window check, empty-slot metric (normalised correlation), death / disconnect detection, region-only capture.
+
+## Wave 11 Resolved Items (2026-12-06)
+
+1. **`live-tools`:** safety tools for live sessions, on a new `Güvenlik` page; `Profile.safety` (`SafetyConfig`) persisted as `safety.*`.
+   - Dry run: `DryRunInputProvider` wraps the app's input provider; when on, inputs are described (UI feed + log) instead of sent; `releaseAll` always goes through. Top-bar chip, HUD prefix and a preflight warning while on.
+   - Black box: `BlackBoxRecorder` keeps 10 half-size frames (one per 500 ms) and 300 log lines (root-logger handler); dumps to `~/.kotomate/blackbox/` (next to a relocated profile) on crit hold, any pause (F12, crit, alarm) and a failed inventory open; async, 30 s rate limit, newest 20 kept.
+   - Death / disconnect: `GameWatch` raises once per run: HP empty for 3 s, learned death / disconnect window samples (3 frames), or a frozen picture (96×54 grey grid) for N s; the bot pauses. Closes the death / disconnect gap above.
+   - Alerts: `Notifier` (JDK `HttpClient`, no new dependency) to a Telegram bot and / or Discord webhook, one per kind per minute; test button and Telegram chat-ID lookup. `InventoryGate` gained an `onFailed` hook.

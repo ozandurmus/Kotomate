@@ -93,3 +93,9 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`live-hardening`**
   - **Scope:** inventory-open gate for repair / VIP, abortable and potion-yielding long actions, crit guard that keeps potions, gap-tolerant bar reader, worker restart fix, bar re-selection, pot cooldown on queue, nova timing, input gaps, backup health check, TP line de-duplication, `LiveHardeningTest`.
   - **Files:** `kotomate-core/.../{ActionQueue,ActionSteps,ProfileConfig}.java`, `kotomate-input/.../{HumanizedInputProvider,RobotInputProvider}.java`, `kotomate-vision/.../BarReader.java`, `kotomate-modules/.../{InventoryGate,RepairSwapModule,VipStorageModule,PotionModule,MageFarmComboModule,MageTpModule}.java`, `kotomate-app/.../{ActionWorker,AppContext,MainWindow,MainWorker}.java`, `kotomate-app/.../ui/{InventoryAnchorCard,RepairView,VipView}.java`, `docs/USER_GUIDE.md`, tests.
+
+## Wave 11 — Live Tools
+
+- [x] **`live-tools`**
+  - **Scope:** dry-run input mode, black-box recorder, death / disconnect / frozen-screen watch, Telegram / Discord alerts, `Güvenlik` page, `SafetyToolsTest`.
+  - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-input/.../DryRunInputProvider.java`, `kotomate-modules/.../InventoryGate.java`, `kotomate-app/.../{AppContext,BlackBoxRecorder,GameWatch,Notifier,MainWindow}.java`, `kotomate-app/.../ui/SafetyView.java`, `docs/USER_GUIDE.md`, tests.

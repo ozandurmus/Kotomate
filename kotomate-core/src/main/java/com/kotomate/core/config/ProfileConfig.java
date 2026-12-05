@@ -365,20 +365,97 @@ public final class ProfileConfig {
         }
     }
 
+    /**
+     * Live-session safety tools: dry run (log inputs instead of sending them), black-box recording, death /
+     * disconnect / frozen-screen detection and phone notifications (Telegram bot and / or Discord webhook).
+     */
+    public record SafetyConfig(boolean dryRun, boolean blackBox, boolean deathByHp, Point2D deathAnchor,
+                               Point2D disconnectAnchor, boolean freezeCheck, int freezeSeconds, boolean alerts,
+                               String telegramToken, String telegramChatId, String discordWebhook) {
+        public SafetyConfig {
+            freezeSeconds = Math.max(5, freezeSeconds);
+            telegramToken = telegramToken == null ? "" : telegramToken.strip();
+            telegramChatId = telegramChatId == null ? "" : telegramChatId.strip();
+            discordWebhook = discordWebhook == null ? "" : discordWebhook.strip();
+        }
+
+        public boolean telegramReady() {
+            return !telegramToken.isEmpty() && !telegramChatId.isEmpty();
+        }
+
+        public boolean discordReady() {
+            return !discordWebhook.isEmpty();
+        }
+
+        public SafetyConfig withDryRun(boolean v) {
+            return new SafetyConfig(v, blackBox, deathByHp, deathAnchor, disconnectAnchor, freezeCheck, freezeSeconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withBlackBox(boolean v) {
+            return new SafetyConfig(dryRun, v, deathByHp, deathAnchor, disconnectAnchor, freezeCheck, freezeSeconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withDeathByHp(boolean v) {
+            return new SafetyConfig(dryRun, blackBox, v, deathAnchor, disconnectAnchor, freezeCheck, freezeSeconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withDeathAnchor(Point2D v) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, v, disconnectAnchor, freezeCheck, freezeSeconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withDisconnectAnchor(Point2D v) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, deathAnchor, v, freezeCheck, freezeSeconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withFreezeCheck(boolean on, int seconds) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, deathAnchor, disconnectAnchor, on, seconds,
+                    alerts, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withAlerts(boolean v) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, deathAnchor, disconnectAnchor, freezeCheck,
+                    freezeSeconds, v, telegramToken, telegramChatId, discordWebhook);
+        }
+
+        public SafetyConfig withTelegram(String token, String chatId) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, deathAnchor, disconnectAnchor, freezeCheck,
+                    freezeSeconds, alerts, token, chatId, discordWebhook);
+        }
+
+        public SafetyConfig withDiscordWebhook(String v) {
+            return new SafetyConfig(dryRun, blackBox, deathByHp, deathAnchor, disconnectAnchor, freezeCheck,
+                    freezeSeconds, alerts, telegramToken, telegramChatId, v);
+        }
+    }
+
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
-                          TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor) {
+                          TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                          SafetyConfig safety) {
         public Profile {
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
             if (vip == null) vip = defaultVipConfig();
+            if (safety == null) safety = defaultSafetyConfig();
+        }
+
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                        boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                        TpConfig tp, RepairConfig repair, VipConfig vip) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, null);
+                    repair, vip, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -395,61 +472,66 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor);
+                    farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor);
+                    farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor);
+                    farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor);
+                    farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor);
+                    v, tp, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor);
+                    farm, v, repair, vip, inventoryAnchor, safety);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor);
+                    farm, tp, v, vip, inventoryAnchor, safety);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor);
+                    farm, tp, repair, v, inventoryAnchor, safety);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v);
+                    farm, tp, repair, vip, v, safety);
+        }
+
+        public Profile withSafety(SafetyConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, v);
         }
     }
 
@@ -467,6 +549,10 @@ public final class ProfileConfig {
     public static VipConfig defaultVipConfig() {
         return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
                 true, false, true, 450);
+    }
+
+    public static SafetyConfig defaultSafetyConfig() {
+        return new SafetyConfig(false, true, true, null, null, true, 30, false, "", "", "");
     }
 
     public static Profile defaultProfile() {
@@ -569,7 +655,7 @@ public final class ProfileConfig {
                 readPot(p, "hpPot", d.hpPot()), readPot(p, "mpPot", d.mpPot()),
                 getBool(p, "crit.enabled", d.critGuardEnabled()), getDouble(p, "crit.threshold", d.critThreshold()),
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
-                readPoint(p, "inventory.anchor"));
+                readPoint(p, "inventory.anchor"), readSafety(p, d.safety()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -587,6 +673,7 @@ public final class ProfileConfig {
         p.setProperty("crit.threshold", fmt(profile.critThreshold()));
         p.setProperty("crit.action", profile.critAction());
         writePoint(p, "inventory.anchor", profile.inventoryAnchor());
+        writeSafety(p, profile.safety());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -720,6 +807,30 @@ public final class ProfileConfig {
                 getBool(p, "vip.doubleClick", d.doubleClickButton()),
                 getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
                 getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+    }
+
+    private static void writeSafety(Properties p, SafetyConfig s) {
+        p.setProperty("safety.dryRun", Boolean.toString(s.dryRun()));
+        p.setProperty("safety.blackBox", Boolean.toString(s.blackBox()));
+        p.setProperty("safety.deathByHp", Boolean.toString(s.deathByHp()));
+        writePoint(p, "safety.deathAnchor", s.deathAnchor());
+        writePoint(p, "safety.disconnectAnchor", s.disconnectAnchor());
+        p.setProperty("safety.freezeCheck", Boolean.toString(s.freezeCheck()));
+        p.setProperty("safety.freezeSeconds", Integer.toString(s.freezeSeconds()));
+        p.setProperty("safety.alerts", Boolean.toString(s.alerts()));
+        p.setProperty("safety.telegram.token", s.telegramToken());
+        p.setProperty("safety.telegram.chatId", s.telegramChatId());
+        p.setProperty("safety.discord.webhook", s.discordWebhook());
+    }
+
+    private static SafetyConfig readSafety(Properties p, SafetyConfig d) {
+        return new SafetyConfig(getBool(p, "safety.dryRun", d.dryRun()), getBool(p, "safety.blackBox", d.blackBox()),
+                getBool(p, "safety.deathByHp", d.deathByHp()), readPoint(p, "safety.deathAnchor"),
+                readPoint(p, "safety.disconnectAnchor"), getBool(p, "safety.freezeCheck", d.freezeCheck()),
+                getInt(p, "safety.freezeSeconds", d.freezeSeconds()), getBool(p, "safety.alerts", d.alerts()),
+                p.getProperty("safety.telegram.token", d.telegramToken()),
+                p.getProperty("safety.telegram.chatId", d.telegramChatId()),
+                p.getProperty("safety.discord.webhook", d.discordWebhook()));
     }
 
     private static void writePoint(Properties p, String k, Point2D pt) {

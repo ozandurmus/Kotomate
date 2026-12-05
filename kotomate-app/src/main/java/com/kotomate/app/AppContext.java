@@ -14,6 +14,7 @@ import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.SnapshotPublisher;
+import com.kotomate.input.DryRunInputProvider;
 import com.kotomate.input.HotkeyListener;
 import com.kotomate.input.HumanizedInputProvider;
 import com.kotomate.input.InputProvider;
@@ -53,6 +54,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalDouble;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -73,6 +77,16 @@ public class AppContext {
     private final ActionQueue actionQueue;
     private final SnapshotPublisher snapshotPublisher;
     private final InputProvider inputProvider;
+    private final DryRunInputProvider dryRunInput;
+    private final Deque<String> dryRunLines = new ArrayDeque<>();
+    static final int DRY_RUN_LINES = 14;
+    private final BlackBoxRecorder blackBox;
+    private final GameWatch gameWatch = new GameWatch();
+    private final Notifier notifier;
+    private volatile CapturedFrame deathSample;
+    private volatile CapturedFrame disconnectSample;
+    static final String DEATH_TEMPLATE = "death_anchor";
+    static final String DISCONNECT_TEMPLATE = "dc_anchor";
     private final HotkeyListener hotkeyListener;
     private final List<AutomationModule> modules = new CopyOnWriteArrayList<>();
     private final AppConfig appConfig;
@@ -130,7 +144,8 @@ public class AppContext {
             AppConfig cfg = AppConfig.load();
             this.actionQueue = new ActionQueue(cfg.actionQueueMaxSize());
             this.snapshotPublisher = new SnapshotPublisher();
-            this.inputProvider = inputProvider;
+            this.dryRunInput = new DryRunInputProvider(inputProvider, this::onDryRunInput);
+            this.inputProvider = dryRunInput;
             this.appConfig = cfg;
             this.productConfig = ProductConfig.load();
         } catch (java.io.IOException e) {
@@ -156,10 +171,16 @@ public class AppContext {
             loaded = ProfileConfig.defaultProfile();
         }
         this.profile = loaded;
+        this.dryRunInput.setDryRun(loaded.safety().dryRun());
+        this.blackBox = new BlackBoxRecorder(() -> profile.safety().blackBox());
+        this.blackBox.install();
+        this.notifier = new Notifier(() -> profile.safety());
         this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
         loadMobRefs(loaded);
         loadVipEmptySample();
         inventoryAnchorSample = loadSample(INVENTORY_ANCHOR_TEMPLATE);
+        deathSample = loadSample(DEATH_TEMPLATE);
+        disconnectSample = loadSample(DISCONNECT_TEMPLATE);
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
@@ -283,6 +304,7 @@ public class AppContext {
         this.profile = updated;
         persist(updated);
         this.barSpecs = List.of(updated.hpBar(), updated.mpBar());
+        dryRunInput.setDryRun(updated.safety().dryRun());
         boolean potsChanged = !old.hpPot().equals(updated.hpPot()) || !old.mpPot().equals(updated.mpPot())
                 || !old.mainSkillBar().equals(updated.mainSkillBar());
         if (potsChanged) rebuildModules(false);
@@ -493,7 +515,8 @@ public class AppContext {
     }
 
     private InventoryGate inventoryGate() {
-        return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady);
+        return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady,
+                this::onInventoryFailed);
     }
 
     /** Live inventory check for the UI: anchor crop, similarity, and whether an anchor exists. */
@@ -600,6 +623,138 @@ public class AppContext {
         List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
         members.remove(index);
         updateProfile(profile.withTp(t.withMembers(members)));
+    }
+
+    /** Per-frame hook while monitoring / acting: chat OCR, black-box buffer and the death / disconnect watch. */
+    private void onFrame(CapturedFrame frame) {
+        onFrameForChat(frame);
+        blackBox.offerFrame(frame);
+        watch(frame);
+    }
+
+    // ---- Safety: dry run, black box, death / disconnect watch, alerts --------------------------
+
+    private void onDryRunInput(String text) {
+        Log.info("KuruCalistirma", text);
+        String line = java.time.LocalTime.now().withNano(0) + "  " + text;
+        synchronized (dryRunLines) {
+            dryRunLines.addLast(line);
+            while (dryRunLines.size() > DRY_RUN_LINES) dryRunLines.removeFirst();
+        }
+    }
+
+    /** Latest inputs swallowed by dry run (oldest first). */
+    public List<String> dryRunLines() {
+        synchronized (dryRunLines) {
+            return List.copyOf(dryRunLines);
+        }
+    }
+
+    public long dryRunCount() {
+        return dryRunInput.suppressedCount();
+    }
+
+    public BlackBoxRecorder blackBox() {
+        return blackBox;
+    }
+
+    public Notifier notifier() {
+        return notifier;
+    }
+
+    public GameWatch gameWatch() {
+        return gameWatch;
+    }
+
+    private boolean hpCalibrated() {
+        return !sameRegion(profile.hpBar(), ProfileConfig.defaultProfile().hpBar());
+    }
+
+    GameWatch.Reading watchReading(CapturedFrame frame, long nowMs) {
+        ProfileConfig.SafetyConfig s = profile.safety();
+        OptionalDouble hp = hpCalibrated() ? OptionalDouble.of(barReader.read(frame, profile.hpBar()))
+                : OptionalDouble.empty();
+        return new GameWatch.Reading(nowMs, hp, sampleSimilarity(frame, s.deathAnchor(), deathSample),
+                sampleSimilarity(frame, s.disconnectAnchor(), disconnectSample), GameWatch.signature(frame));
+    }
+
+    private static double sampleSimilarity(CapturedFrame frame, ProfileConfig.Point2D at, CapturedFrame sample) {
+        if (at == null || sample == null || frame == null) return 0.0;
+        return SlotProbe.similarity(frame, at.x(), at.y(), sample);
+    }
+
+    private void watch(CapturedFrame frame) {
+        GameWatch.Alarm alarm = gameWatch.feed(watchReading(frame, System.currentTimeMillis()), profile.safety());
+        if (alarm != null) onAlarm(alarm);
+    }
+
+    void onAlarm(GameWatch.Alarm alarm) {
+        pause(alarm.text());
+        notifier.alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
+    }
+
+    private void onInventoryFailed() {
+        Log.warn("AppContext", "Envanter açılamadı (I basıldı, referans görünmedi)");
+        if (profile.safety().dryRun()) return; // I was never really pressed
+        blackBox.dump("envanter acilamadi");
+        notifier.alert("INVENTORY", "Envanter açılamadı; tamir / VIP işlemi atlandı.");
+    }
+
+    /**
+     * Learns a death- or disconnect-window sample ({@code kind} "death" or "disconnect") around the picked point,
+     * like the inventory anchor. Pick a fixed part of that window (its title or a button).
+     */
+    public synchronized boolean onAlarmAnchorPicked(String kind, ProfileConfig.Point2D screenPt,
+                                                    ProfileConfig.Point2D framePt, CapturedFrame frame) {
+        boolean death = "death".equals(kind);
+        if (!death && !"disconnect".equals(kind)) throw new IllegalArgumentException("unknown alarm anchor: " + kind);
+        if (screenPt == null || framePt == null || frame == null) return false;
+        CapturedFrame sample = SlotProbe.cropCentered(frame, framePt.x(), framePt.y(), INVENTORY_ANCHOR_SIZE,
+                INVENTORY_ANCHOR_SIZE);
+        if (sample == null) return false;
+        try {
+            FrameSaver.save(sample, death ? DEATH_TEMPLATE : DISCONNECT_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "pencere örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        ProfileConfig.SafetyConfig s = profile.safety();
+        if (death) {
+            deathSample = sample;
+            updateProfile(profile.withSafety(s.withDeathAnchor(screenPt)));
+        } else {
+            disconnectSample = sample;
+            updateProfile(profile.withSafety(s.withDisconnectAnchor(screenPt)));
+        }
+        return true;
+    }
+
+    public synchronized void clearAlarmAnchor(String kind) {
+        ProfileConfig.SafetyConfig s = profile.safety();
+        if ("death".equals(kind)) {
+            deathSample = null;
+            updateProfile(profile.withSafety(s.withDeathAnchor(null)));
+        } else {
+            disconnectSample = null;
+            updateProfile(profile.withSafety(s.withDisconnectAnchor(null)));
+        }
+    }
+
+    public CapturedFrame alarmSample(String kind) {
+        return "death".equals(kind) ? deathSample : disconnectSample;
+    }
+
+    /** Live readings for the safety page: HP, both window similarities and seconds without change. */
+    public record WatchPreview(OptionalDouble hp, double death, double disconnect, long stillSeconds,
+                               GameWatch.Alarm raised) {
+    }
+
+    public WatchPreview previewWatch() {
+        CapturedFrame frame = captureSource.capture();
+        long now = System.currentTimeMillis();
+        if (frame == null) return new WatchPreview(OptionalDouble.empty(), 0, 0, 0, gameWatch.raised());
+        GameWatch.Reading r = watchReading(frame, now);
+        return new WatchPreview(r.hp(), r.deathSimilarity(), r.disconnectSimilarity(),
+                running ? gameWatch.stillSeconds(now) : 0, gameWatch.raised());
     }
 
     /** ~500ms aralıkla chat bölgesini OCR'la (ayrı sanal iş parçacığında) ve TP tetikleyicisini değerlendir. */
@@ -772,17 +927,18 @@ public class AppContext {
                     .liveMobRefs(this::activeMobRefs)
                     .liveRegion(this::targetRegion)
                     .liveProfile(() -> profile)
-                    .onCritGuard(() -> pause("kritik can eşiği uzun sürdü"))
+                    .onCritGuard(this::critPause)
                     .critExempt(m -> m == hpPotModule || m == mpPotModule)
                     .onCritHold(this::critHold)
                     .modules(modules)
                     .pollIntervalMs(appConfig.pollIntervalMs())
                     .moduleEnabled(this::isModuleEnabled)
-                    .onFrameCaptured(this::onFrameForChat)
+                    .onFrameCaptured(this::onFrame)
                     .liveProbes(this::probes)
                     .build();
         }
         fsm.transition(new Event.RunRequested());
+        gameWatch.reset();
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
@@ -807,6 +963,12 @@ public class AppContext {
         int dropped = actionQueue.retainIf(a -> a.id().startsWith("potion-"));
         if (actionWorker != null) actionWorker.abortCurrent();
         Log.warn("AppContext", "Kritik can: yalnızca pot (" + dropped + " eylem iptal)");
+        blackBox.dump("kritik can");
+    }
+
+    private void critPause() {
+        pause("kritik can eşiği uzun sürdü");
+        notifier.alert("CRIT", "Can 10 saniyeden uzun kritik kaldı. Bot duraklatıldı.");
     }
 
     /** Acil durdurma (F12 / Duraklat düğmesi): FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
@@ -820,6 +982,7 @@ public class AppContext {
         if (actionWorker != null) actionWorker.abortCurrent();
         inputProvider.releaseAll();
         Log.warn("AppContext", "Duraklatıldı: " + reason);
+        blackBox.dump(reason);
     }
 
     /**
@@ -882,6 +1045,9 @@ public class AppContext {
         if (f.enabled() && !f.requireTargetMatch()) {
             warnings.add("Farm hedef doğrulaması olmadan çalışacak (her hedefe saldırır).");
         }
+        if (profile.safety().dryRun()) {
+            warnings.add("Kuru çalıştırma açık: oyuna tuş / tık gönderilmez, yalnızca Güvenlik sayfasına yazılır.");
+        }
         ProfileConfig.VipConfig v = profile.vip();
         if (v.enabled() && v.enterAfterEach()) {
             warnings.add("VIP Kasa her slottan sonra Enter basacak: onay penceresi yoksa chat açılabilir.");
@@ -921,6 +1087,7 @@ public class AppContext {
 
     /** Duraklatılmış FSM'i devam ettir. */
     public void resume() {
+        gameWatch.reset();
         fsm.transition(new Event.ResumeRequested());
     }
 
@@ -928,6 +1095,7 @@ public class AppContext {
     public void shutdown() {
         stop();
         hotkeyListener.close();
+        blackBox.uninstall();
     }
 
     /** Modülü canlı olarak etkinleştir / devre dışı bırak. */

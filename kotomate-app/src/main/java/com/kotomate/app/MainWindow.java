@@ -6,6 +6,7 @@ import com.kotomate.app.ui.MageTpView;
 import com.kotomate.app.ui.MiniHud;
 import com.kotomate.app.ui.ProfileView;
 import com.kotomate.app.ui.RepairView;
+import com.kotomate.app.ui.SafetyView;
 import com.kotomate.app.ui.VipView;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.fsm.FSMState;
@@ -51,6 +52,7 @@ public class MainWindow {
     private static final int AUTOPOT_VIEW = 1;
     private static final int REPAIR_VIEW = 3;
     private static final int VIP_VIEW = 4;
+    private static final int SAFETY_VIEW = 5;
 
     private final AppContext ctx;
     private final BorderPane root = new BorderPane();
@@ -66,6 +68,7 @@ public class MainWindow {
     private final Button pauseButton = new Button("Duraklat (F12)");
     private final Label statusLabel = new Label("Durduruldu");
     private final Label stateChip = new Label("HAZIR");
+    private final Label dryRunChip = new Label("KURU ÇALIŞTIRMA");
     private final Label queueLabel = new Label("Kuyruk: 0");
     private final VBox banner = new VBox(4);
 
@@ -83,6 +86,7 @@ public class MainWindow {
     private final AutopotView autopotView;
     private final RepairView repairView;
     private final VipView vipView;
+    private final SafetyView safetyView;
     private final MiniHud hud = new MiniHud();
     private int selectedView;
 
@@ -113,7 +117,8 @@ public class MainWindow {
         };
         repairView = new RepairView(ctx, sink, pick);
         vipView = new VipView(ctx, sink, pick);
-        profileViews.addAll(List.of(farm, autopotView, tp, repairView, vipView));
+        safetyView = new SafetyView(ctx, sink, pick);
+        profileViews.addAll(List.of(farm, autopotView, tp, repairView, vipView, safetyView));
         for (ProfileView v : profileViews) pages.add(v.node());
         content.getChildren().addAll(pages);
 
@@ -159,6 +164,9 @@ public class MainWindow {
 
         stateChip.getStyleClass().addAll("km-chip", "km-chip-idle");
         noShrink(stateChip);
+        dryRunChip.getStyleClass().addAll("km-chip", "km-chip-pause");
+        noShrink(dryRunChip);
+        dryRunChip.setOnMouseClicked(e -> select(SAFETY_VIEW));
 
         startButton.getStyleClass().add("km-pill");
         noShrink(startButton);
@@ -177,7 +185,7 @@ public class MainWindow {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(12, toggle, appTitle, spacer, stateChip, startButton, pauseButton);
+        HBox bar = new HBox(12, toggle, appTitle, spacer, dryRunChip, stateChip, startButton, pauseButton);
         bar.getStyleClass().add("km-topbar");
         return bar;
     }
@@ -203,8 +211,8 @@ public class MainWindow {
 
     private VBox buildSidebar() {
         sidebar.getStyleClass().add("km-sidebar");
-        String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa"};
-        Label[] dots = {farmDot, potDot, tpDot, repairDot, vipDot};
+        String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa", "Güvenlik"};
+        Label[] dots = {farmDot, potDot, tpDot, repairDot, vipDot, null};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             Button b = new Button(names[i]);
@@ -268,6 +276,22 @@ public class MainWindow {
         int view = selectedView;
         if (root.getScene() == null || root.getScene().getWindow() == null
                 || !root.getScene().getWindow().isShowing()) return;
+        if (view == SAFETY_VIEW) {
+            if (!previewBusy.compareAndSet(false, true)) return;
+            Thread.ofVirtual().name("SafetyPreview").start(() -> {
+                try {
+                    AppContext.WatchPreview w = ctx.previewWatch();
+                    List<String> lines = ctx.dryRunLines();
+                    long total = ctx.dryRunCount();
+                    Platform.runLater(() -> safetyView.showLive(lines, total, w));
+                } catch (RuntimeException ex) {
+                    // preview is best effort
+                } finally {
+                    previewBusy.set(false);
+                }
+            });
+            return;
+        }
         if (view == REPAIR_VIEW || view == VIP_VIEW) {
             if (!previewBusy.compareAndSet(false, true)) return;
             Thread.ofVirtual().name("ProbePreview").start(() -> {
@@ -335,6 +359,8 @@ public class MainWindow {
     private void updateDots() {
         updateBanner();
         Profile p = ctx.profile();
+        dryRunChip.setVisible(p.safety().dryRun());
+        dryRunChip.setManaged(p.safety().dryRun());
         farmDot.setVisible(running && p.farm().enabled());
         potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
         tpDot.setVisible(running && p.tp() != null && p.tp().enabled());
@@ -406,7 +432,8 @@ public class MainWindow {
         queueLabel.setText("Kuyruk: " + s.queuedActions());
         statusLabel.setText("Çerçeve " + s.frameIndex());
         setStateChip(s.state());
-        hud.setText(stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
+        String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
+        hud.setText(dry + stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
     }
 
     private void setStateChip(FSMState state) {
