@@ -106,7 +106,7 @@ class SafetyToolsTest {
     @Test
     void appContextFollowsTheDryRunSwitchInTheProfile() {
         Rec real = new Rec();
-        AppContext ctx = new AppContext(real, noHotkeys());
+        AppContext ctx = new AppContext(real, noHotkeys(), new MockCaptureSource(64, 36, new byte[64 * 36 * 3]));
         ctx.inputProvider().tap(KeyCode.F2);
         assertEquals(2, real.events.size());
 
