@@ -99,8 +99,4 @@
 
 ## Handoff: live test on Windows (2026-12-06)
 
-- **Branch:** `feature/session-log` (not merged to main yet; main = `19fc332`). Windows EXE: GitHub Actions run `47692940493`.
-- **On this branch:** session log file `~/.kotomate/logs/session-<time>.log` (`SessionLog`; tags `GÖRDÜ` / `EYLEM` / `GİRDİ` / `LOG` / `UYARI`), and a start-up crash fix: a quoted PATH entry (`"C:\Program Files\Calibre2"`) made `TesseractCliChatReader.resolveBinary` throw `InvalidPathException`.
-- **Tests:** 180/180 (`TesseractPathTest`, `SessionLogTest` new).
-- **Next:** run the EXE in the game, read the session log and black-box dumps, fix what the live test shows. Open items: foreground-window check (needs JNA approval), mob match score not logged, no screenshots in the session log.
-- **Rules:** reply to the user in Turkish; never merge or push to main without an explicit yes.
+Work continues on the Windows PC from branch `feature/session-log`. Read [docs/HANDOVER_WINDOWS.md](docs/HANDOVER_WINDOWS.md) first.
