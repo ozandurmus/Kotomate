@@ -77,33 +77,62 @@ class MageTpTest {
         assertTrue(MageTpModule.matchChatTrigger(List.of("Ali: tpx"), WORDS, MEMBERS).isEmpty());
     }
 
+    private static MageTpModule module(Rec rec, java.util.function.Supplier<TpConfig> c, List<Long> waits) {
+        return new MageTpModule(rec, c, () -> KeyCode.F1, waits::add);
+    }
+
     @Test
-    void evaluateChatEnqueuesSequenceAndHonoursCooldown() {
+    void evaluateChatEnqueuesSequenceOnlyForNewLinesAndLocksMember() {
         Rec rec = new Rec();
         TpConfig c = cfg(true, 3000, MEMBERS);
-        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F1);
+        List<Long> waits = new ArrayList<>();
+        MageTpModule mod = module(rec, () -> c, waits);
         ActionQueue q = new ActionQueue(10);
 
-        mod.evaluateChat(List.of("Ali: tp"), 0, q);
-        mod.evaluateChat(List.of("Ali: tp"), 1000, q);
+        mod.evaluateChat(List.of("Veli: selam", "Ali: tp"), 0, q);
+        assertEquals(0, q.size(), "lines already on screen at start are old");
+
+        mod.evaluateChat(List.of("Veli: selam", "Ali: tp", "Ozan: tp"), 500, q);
         assertEquals(1, q.size());
         drain(q).get(0).action().run();
-        assertEquals(List.of("click:100,220", "press:F2", "release:F2", "press:DIGIT_8", "release:DIGIT_8",
+        assertEquals(List.of("click:100,200", "press:F2", "release:F2", "press:DIGIT_8", "release:DIGIT_8",
                 "press:F1", "release:F1"), rec.log);
+        assertEquals(List.of(TpConfig.DEFAULT_CAST_MS), waits, "waits for the cast after pressing TP");
 
-        mod.evaluateChat(List.of("Ali: tp"), 3000, q);
-        assertEquals(0, q.size(), "the same chat line is handled only once");
-        mod.evaluateChat(List.of("Ali: tp", "Ali: tp tp"), 3000, q);
-        assertEquals(1, q.size(), "a new line after the cooldown triggers again");
+        // The same screen read again, with OCR noise: nothing new.
+        mod.evaluateChat(List.of("Veli: selam", "AIi: tp", "0zan : tp"), 1000, q);
+        assertEquals(0, q.size(), "a line still on screen is handled only once, however OCR spells it");
+
+        // Ozan asks again 5 s later: a genuinely new line, but he is locked for 15 s.
+        mod.evaluateChat(List.of("Ali: tp", "Ozan: tp", "Ozan: tp"), 5000, q);
+        assertEquals(0, q.size(), "member lock blocks a second TP within 15 s");
+
+        mod.evaluateChat(List.of("Ozan: tp", "Ozan: tp", "Ozan: tp"), 16_000, q);
+        assertEquals(1, q.size(), "after the lock a new request is served");
+    }
+
+    @Test
+    void onlyAKnownMemberWritingJustTheTriggerCounts() {
+        assertEquals("Ali", MageTpModule.parseRequest("Ali: tp", WORDS, MEMBERS).orElseThrow().nick());
+        assertEquals("Ozan", MageTpModule.parseRequest("MIG0zanEtptp", WORDS, MEMBERS).orElseThrow().nick(),
+                "OCR junk in front, ':' read as 'E', no spaces");
+        assertTrue(MageTpModule.parseRequest("Ali: tp atar misin", WORDS, MEMBERS).isEmpty());
+        assertTrue(MageTpModule.parseRequest("Ali: kimse var mi tpyi", WORDS, MEMBERS).isEmpty());
+        assertTrue(MageTpModule.parseRequest("Mehmet: tp", WORDS, MEMBERS).isEmpty(), "not a party member");
+        assertTrue(MageTpModule.parseRequest("Veli: tp", WORDS, MEMBERS).isEmpty(), "disabled member");
     }
 
     @Test
     void evaluateChatDisabledOrUnplacedDoesNothing() {
         Rec rec = new Rec();
         ActionQueue q = new ActionQueue(10);
-        new MageTpModule(rec, () -> cfg(false, 0, MEMBERS), () -> KeyCode.F1).evaluateChat(List.of("Ali: tp"), 0, q);
+        MageTpModule off = module(rec, () -> cfg(false, 0, MEMBERS), new ArrayList<>());
+        off.evaluateChat(List.of("x"), 0, q);
+        off.evaluateChat(List.of("x", "Ali: tp"), 0, q);
         List<PartyMember> unplaced = List.of(new PartyMember("Ali", 0, 0, true));
-        new MageTpModule(rec, () -> cfg(true, 0, unplaced), () -> KeyCode.F1).evaluateChat(List.of("Ali: tp"), 0, q);
+        MageTpModule noSlot = module(rec, () -> cfg(true, 0, unplaced), new ArrayList<>());
+        noSlot.evaluateChat(List.of("x"), 0, q);
+        noSlot.evaluateChat(List.of("x", "Ali: tp"), 0, q);
         assertEquals(0, q.size());
     }
 
@@ -144,17 +173,34 @@ class MageTpTest {
     }
 
     @Test
-    void partyRegionClicksWhereTheNameIsFoundNow() {
+    void partyRegionClicksWhereTheNameIsFoundNowAndChecksSelection() {
         Rec rec = new Rec();
         // Ali was added by name only (no slot point); the locator reports where the name is right now.
         TpConfig c = byName(List.of(new PartyMember("Ali", 0, 0, true)));
-        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2);
+        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2, ms -> { });
         mod.setNameLocator(nick -> "Ali".equals(nick)
                 ? Optional.of(new ProfileConfig.Point2D(1450, 300)) : Optional.empty());
+        List<ProfileConfig.Point2D> checked = new ArrayList<>();
+        mod.setSelectionCheck(p -> checked.add(p));
         ActionQueue q = new ActionQueue(10);
-        mod.evaluateChat(List.of("Ali: tp"), 0, q);
+        assertEquals(1, mod.pullParty(q));
         drain(q).getFirst().action().run();
         assertEquals("click:1450,300", rec.log.getFirst());
+        assertEquals(List.of(new ProfileConfig.Point2D(1450, 300)), checked);
+        assertTrue(rec.log.contains("press:DIGIT_8"));
+    }
+
+    @Test
+    void unconfirmedSelectionCancelsTheTp() {
+        Rec rec = new Rec();
+        TpConfig c = byName(List.of(new PartyMember("Ali", 0, 0, true)));
+        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2, ms -> { });
+        mod.setNameLocator(nick -> Optional.of(new ProfileConfig.Point2D(1450, 300)));
+        mod.setSelectionCheck(p -> false);
+        ActionQueue q = new ActionQueue(10);
+        mod.pullParty(q);
+        drain(q).getFirst().action().run();
+        assertEquals(List.of("click:1450,300"), rec.log, "clicked, but the TP key is never pressed");
     }
 
     @Test
@@ -162,7 +208,7 @@ class MageTpTest {
         Rec rec = new Rec();
         // A stale slot point exists, but with a party region it must not be used: it may be someone else now.
         TpConfig c = byName(List.of(new PartyMember("Ali", 100, 220, true)));
-        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2);
+        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2, ms -> { });
         ActionQueue q = new ActionQueue(10);
         assertEquals(1, mod.pullParty(q));
         drain(q).getFirst().action().run();

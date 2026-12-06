@@ -25,6 +25,7 @@ public final class MageTpView extends ProfileView {
     private final ComboBox<String> tpBar = combo(BAR_KEYS);
     private final ComboBox<String> tpSlot = combo(SLOTS);
     private final TextField tpCooldown = new TextField();
+    private final TextField tpCast = new TextField();
     private final CheckBox tpReturn = new CheckBox("TP sonrası ana bara dön");
     private final TextField tpWords = new TextField();
     private final Label chatCoords = new Label("(seçilmedi)");
@@ -43,6 +44,7 @@ public final class MageTpView extends ProfileView {
                       Consumer<String> onPickPartySlot, Runnable onPickPartyRegion) {
         super(ctx, sink);
         tpCooldown.setPrefColumnCount(6);
+        tpCast.setPrefColumnCount(6);
         tpWords.setPrefColumnCount(24);
         memberNick.setPromptText("Nick");
         memberNick.setPrefColumnCount(12);
@@ -51,6 +53,7 @@ public final class MageTpView extends ProfileView {
         tpBar.setOnAction(e -> commit());
         tpSlot.setOnAction(e -> commit());
         onCommit(tpCooldown, this::commit);
+        onCommit(tpCast, this::commit);
         onCommit(tpWords, this::commit);
 
         Button pickChat = tonal("Chat Bölgesi Seç (Ekrandan)", () -> {
@@ -58,7 +61,8 @@ public final class MageTpView extends ProfileView {
         });
         VBox general = card(title("Mage TP"), tpEnabled,
                 row(10, new Label("TP Bar"), tpBar, new Label("Slot"), tpSlot,
-                        new Label("Bekleme (ms)"), tpCooldown, tpReturn),
+                        new Label("Üye kilidi (ms, en az 15000)"), tpCooldown,
+                        new Label("Büyü süresi (ms)"), tpCast, tpReturn),
                 row(10, new Label("Tetik Kelimeler"), tpWords),
                 row(10, pickChat, chatCoords));
 
@@ -110,6 +114,7 @@ public final class MageTpView extends ProfileView {
         tpBar.setValue(t.tpBarKey());
         tpSlot.setValue(slotLabel(t.tpSlotKey()));
         tpCooldown.setText(Long.toString(t.cooldownMs()));
+        tpCast.setText(Long.toString(t.castMs()));
         tpReturn.setSelected(t.returnToMainBar());
         tpWords.setText(String.join(", ", t.triggerWords()));
         Rect cr = t.chatRegion();
@@ -143,6 +148,7 @@ public final class MageTpView extends ProfileView {
                 .withSlot(valueOr(tpBar, t.tpBarKey()), slotKey(tpSlot, t.tpSlotKey()))
                 .withReturnToMainBar(tpReturn.isSelected())
                 .withCooldownMs((long) parseD(tpCooldown.getText(), t.cooldownMs()))
+                .withCastMs((long) parseD(tpCast.getText(), t.castMs()))
                 .withTriggerWords(words)));
     }
 

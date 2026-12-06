@@ -27,6 +27,7 @@ import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PartyNameMatcher;
 import com.kotomate.vision.InkMatcher;
+import com.kotomate.vision.PartySelection;
 import com.kotomate.vision.OcrWord;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.modules.RepairSwapModule;
@@ -772,6 +773,23 @@ public class AppContext {
     }
 
     /**
+     * True when the party list shows its selection frame (the bright lime border the game draws around the selected
+     * member) around {@code clicked}. In dry run nothing was clicked, so the check is skipped and logged.
+     */
+    boolean partySelectionAt(ProfileConfig.Point2D clicked) {
+        if (profile.safety().dryRun()) {
+            Log.info("AppContext", "Kuru çalıştırma: parti seçimi doğrulaması atlandı");
+            return true;
+        }
+        Rect r = profile.tp().partyRegion();
+        if (r == null || clicked == null) return false;
+        CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+        if (area == null) return false;
+        int lx = clicked.x() - r.x(), ly = clicked.y() - r.y();
+        return PartySelection.framesPoint(area, lx, ly);
+    }
+
+    /**
      * Reads the party list now, for the UI check: the text lines as OCR sees them, and for each saved member whether
      * its name is found. Never call on the FX thread.
      */
@@ -1234,7 +1252,7 @@ public class AppContext {
         lastChatOcrMs = now;
         Thread.ofVirtual().start(() -> {
             try {
-                tpModule.evaluateChat(chatReader.readLines(crop), now, actionQueue);
+                tpModule.evaluateChat(chatReader.readLinesScaled(crop), now, actionQueue);
             } catch (RuntimeException e) {
                 Log.warn("AppContext", "chat OCR hata: " + e.getMessage());
             } finally {
@@ -1335,6 +1353,7 @@ public class AppContext {
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);
+            tpModule.setSelectionCheck(this::partySelectionAt);
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
@@ -1428,6 +1447,7 @@ public class AppContext {
         gameWatch.reset();
         supplyWatch.reset();
         weaponSwapModule.reset();
+        tpModule.resetChat(); // chat already on screen at start is old: no TP for stale requests
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";

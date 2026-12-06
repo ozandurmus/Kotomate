@@ -125,19 +125,37 @@ public final class ProfileConfig {
 
     /**
      * Mage TP settings. When {@code partyRegion} is set, a member is found by reading the names in that part of the
-     * screen (OCR) at TP time, so the party order does not matter; otherwise its saved slot point is clicked.
+     * screen at TP time, so the party order does not matter; otherwise its saved slot point is clicked.
+     * {@code cooldownMs} is the per-member lock after a TP; {@code castMs} is how long to wait for the cast to finish.
      */
     public record TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
                            long cooldownMs, List<String> triggerWords, Rect chatRegion,
-                           List<PartyMember> members, Rect partyRegion) {
+                           List<PartyMember> members, Rect partyRegion, long castMs) {
+        public static final long DEFAULT_CAST_MS = 2000;
+        public static final long DEFAULT_LOCK_MS = 15_000;
+
         public TpConfig {
             triggerWords = triggerWords == null ? List.of() : List.copyOf(triggerWords);
             members = members == null ? List.of() : List.copyOf(members);
+            castMs = Math.max(0, castMs);
         }
 
         public TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
                         long cooldownMs, List<String> triggerWords, Rect chatRegion, List<PartyMember> members) {
-            this(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion, members, null);
+            this(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion, members, null,
+                    DEFAULT_CAST_MS);
+        }
+
+        public TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
+                        long cooldownMs, List<String> triggerWords, Rect chatRegion, List<PartyMember> members,
+                        Rect partyRegion) {
+            this(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion, members,
+                    partyRegion, DEFAULT_CAST_MS);
+        }
+
+        public TpConfig withCastMs(long v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion,
+                    members, partyRegion, v);
         }
 
         /** True when the member can be teleported: found by name, or a slot point was picked. */
@@ -147,42 +165,42 @@ public final class ProfileConfig {
 
         public TpConfig withEnabled(boolean v) {
             return new TpConfig(v, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion,
-                    members, partyRegion);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withSlot(String bar, String slot) {
             return new TpConfig(enabled, bar, slot, returnToMainBar, cooldownMs, triggerWords, chatRegion,
-                    members, partyRegion);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withReturnToMainBar(boolean v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, v, cooldownMs, triggerWords, chatRegion, members,
-                    partyRegion);
+                    partyRegion, castMs);
         }
 
         public TpConfig withCooldownMs(long v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, v, triggerWords, chatRegion,
-                    members, partyRegion);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withTriggerWords(List<String> v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, v, chatRegion,
-                    members, partyRegion);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withChatRegion(Rect v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, v,
-                    members, partyRegion);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withMembers(List<PartyMember> v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords,
-                    chatRegion, v, partyRegion);
+                    chatRegion, v, partyRegion, castMs);
         }
 
         public TpConfig withPartyRegion(Rect v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords,
-                    chatRegion, members, v);
+                    chatRegion, members, v, castMs);
         }
     }
 
@@ -750,7 +768,8 @@ public final class ProfileConfig {
     }
 
     public static TpConfig defaultTpConfig() {
-        return new TpConfig(false, "F1", "DIGIT_8", true, 3000, List.of("tp", "tptp", "4444"), null, List.of());
+        return new TpConfig(false, "F1", "DIGIT_8", true, TpConfig.DEFAULT_LOCK_MS, List.of("tp", "tptp", "4444"),
+                null, List.of());
     }
 
     public static RepairConfig defaultRepairConfig() {
@@ -876,7 +895,7 @@ public final class ProfileConfig {
         TpConfig tp = new TpConfig(getBool(p, "tp.enabled", dt.enabled()),
                 p.getProperty("tp.barKey", dt.tpBarKey()), p.getProperty("tp.slotKey", dt.tpSlotKey()),
                 getBool(p, "tp.returnToMainBar", dt.returnToMainBar()), getLong(p, "tp.cooldownMs", dt.cooldownMs()),
-                words, chat, members, party);
+                words, chat, members, party, getLong(p, "tp.castMs", dt.castMs()));
         return new Profile(
                 p.getProperty("mainSkillBar", d.mainSkillBar()),
                 readBar(p, "hpBar", d.hpBar()), readBar(p, "mpBar", d.mpBar()),
@@ -952,6 +971,7 @@ public final class ProfileConfig {
         p.setProperty("tp.slotKey", t.tpSlotKey());
         p.setProperty("tp.returnToMainBar", Boolean.toString(t.returnToMainBar()));
         p.setProperty("tp.cooldownMs", Long.toString(t.cooldownMs()));
+        p.setProperty("tp.castMs", Long.toString(t.castMs()));
         p.setProperty("tp.triggerWords", String.join(",", t.triggerWords()));
         if (t.chatRegion() != null) {
             Rect r = t.chatRegion();

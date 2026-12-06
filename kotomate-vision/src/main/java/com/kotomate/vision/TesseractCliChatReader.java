@@ -106,6 +106,20 @@ public final class TesseractCliChatReader implements ChatTextReader {
         return out == null ? List.of() : parseTsv(out, WORD_SCALE);
     }
 
+    /**
+     * Text lines read at {@link #WORD_SCALE}x (the game's chat font is far more readable upscaled), top to bottom,
+     * words joined by a space. Empty when tesseract is missing or fails.
+     */
+    public List<String> readLinesScaled(CapturedFrame crop) {
+        java.util.Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
+        for (OcrWord w : readWords(crop)) {
+            StringBuilder sb = lines.computeIfAbsent(w.line(), k -> new StringBuilder());
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(w.text());
+        }
+        return lines.values().stream().map(StringBuilder::toString).toList();
+    }
+
     /** Parses tesseract TSV output (level 5 rows are words); boxes are divided by {@code scale}. */
     static List<OcrWord> parseTsv(String tsv, int scale) {
         List<OcrWord> words = new ArrayList<>();
