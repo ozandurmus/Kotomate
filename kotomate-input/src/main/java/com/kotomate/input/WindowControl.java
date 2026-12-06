@@ -1,0 +1,123 @@
+package com.kotomate.input;
+
+import com.sun.jna.Native;
+import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.WinDef.HWND;
+import com.sun.jna.platform.win32.WinUser;
+
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Windows window control through JNA: which window is in front, bringing the game to the front, and making a
+ * Kotomate window that never takes the keyboard focus. On other systems, or if JNA cannot load, every query answers
+ * "unknown" and every command does nothing, so callers keep their old behaviour.
+ */
+public final class WindowControl {
+
+    /** Part of the game window's title; override with -Dkotomate.gameTitle. */
+    public static final String GAME_TITLE = System.getProperty("kotomate.gameTitle", "Knight OnLine");
+
+    private static final boolean WINDOWS =
+            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    private static final int WS_EX_NOACTIVATE = 0x08000000;
+    private static final int WS_EX_TOOLWINDOW = 0x00000080;
+    private static final int WS_EX_APPWINDOW = 0x00040000;
+
+    private static volatile Boolean available;
+
+    private WindowControl() {
+    }
+
+    /** True on Windows when JNA's user32 binding loaded. */
+    public static boolean available() {
+        Boolean a = available;
+        if (a != null) return a;
+        boolean ok = false;
+        if (WINDOWS) {
+            try {
+                User32.INSTANCE.GetForegroundWindow();
+                ok = true;
+            } catch (Throwable t) {
+                ok = false;
+            }
+        }
+        available = ok;
+        return ok;
+    }
+
+    /** Title of the window in front, or null when unknown. */
+    public static String foregroundTitle() {
+        if (!available()) return null;
+        HWND fg = User32.INSTANCE.GetForegroundWindow();
+        return fg == null ? null : title(fg);
+    }
+
+    /** First visible top-level window whose title contains {@code part} (case-insensitive), or null. */
+    static HWND find(String part) {
+        if (!available() || part == null || part.isBlank()) return null;
+        String needle = part.toLowerCase(Locale.ROOT);
+        AtomicReference<HWND> found = new AtomicReference<>();
+        User32.INSTANCE.EnumWindows((hwnd, data) -> {
+            if (!User32.INSTANCE.IsWindowVisible(hwnd)) return true;
+            String t = title(hwnd);
+            if (t != null && t.toLowerCase(Locale.ROOT).contains(needle)) {
+                found.set(hwnd);
+                return false;
+            }
+            return true;
+        }, null);
+        return found.get();
+    }
+
+    /** Whether the game window exists at all. */
+    public static boolean gameWindowExists() {
+        return find(GAME_TITLE) != null;
+    }
+
+    /**
+     * Front-window state of the game: TRUE in front, FALSE behind another window, null when unknown (not Windows,
+     * JNA missing, or no window with the game title).
+     */
+    public static Boolean gameInFront() {
+        if (!available()) return null;
+        HWND game = find(GAME_TITLE);
+        if (game == null) return null;
+        HWND fg = User32.INSTANCE.GetForegroundWindow();
+        return fg != null && fg.equals(game);
+    }
+
+    /** Brings the game window to the front; true when it is in front afterwards. */
+    public static boolean activateGame() {
+        if (!available()) return false;
+        HWND game = find(GAME_TITLE);
+        if (game == null) return false;
+        WinUser.WINDOWPLACEMENT wp = new WinUser.WINDOWPLACEMENT();
+        if (User32.INSTANCE.GetWindowPlacement(game, wp).booleanValue() && wp.showCmd == WinUser.SW_SHOWMINIMIZED) {
+            User32.INSTANCE.ShowWindow(game, WinUser.SW_RESTORE);
+        }
+        User32.INSTANCE.SetForegroundWindow(game);
+        HWND fg = User32.INSTANCE.GetForegroundWindow();
+        return fg != null && fg.equals(game);
+    }
+
+    /**
+     * Makes the window with exactly this title a "no activate" tool window: clicking it does not take the focus from
+     * the game, and it has no taskbar button. Returns false when the window was not found or JNA is unavailable.
+     */
+    public static boolean makeNoActivate(String exactTitle) {
+        if (!available() || exactTitle == null) return false;
+        HWND hwnd = User32.INSTANCE.FindWindow(null, exactTitle);
+        if (hwnd == null) return false;
+        int ex = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+        ex = (ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+        User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, ex);
+        return true;
+    }
+
+    private static String title(HWND hwnd) {
+        char[] buf = new char[512];
+        int n = User32.INSTANCE.GetWindowText(hwnd, buf, buf.length);
+        return n <= 0 ? null : Native.toString(buf);
+    }
+}

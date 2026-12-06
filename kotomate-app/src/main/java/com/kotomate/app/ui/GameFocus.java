@@ -25,7 +25,9 @@ public final class GameFocus {
      * its result to {@code onResult} on the FX thread.
      */
     public static void yieldThen(Node source, BooleanSupplier action, Consumer<Boolean> onResult) {
-        if (source.getScene() != null && source.getScene().getWindow() instanceof Stage stage) {
+        // Bring the game to the front directly (Windows); minimise Kotomate only if that is not possible.
+        if (!com.kotomate.input.WindowControl.activateGame()
+                && source.getScene() != null && source.getScene().getWindow() instanceof Stage stage) {
             stage.setIconified(true);
         }
         Thread.ofVirtual().name("GameFocus").start(() -> {

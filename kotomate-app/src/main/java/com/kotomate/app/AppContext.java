@@ -150,7 +150,9 @@ public class AppContext {
     private ActionWorker actionWorker;
 
     public AppContext() {
-        this(new HumanizedInputProvider(new RobotInputProvider()));
+        // Real input goes out only while the game window is in front (Windows, via JNA).
+        this(new HumanizedInputProvider(new com.kotomate.input.ForegroundGuardInputProvider(new RobotInputProvider(),
+                com.kotomate.input.WindowControl::gameInFront, msg -> Log.warn("Girdi", msg))));
     }
 
     public AppContext(InputProvider inputProvider) {
@@ -216,6 +218,10 @@ public class AppContext {
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
         this.hotkeyListener.register(KeyCode.F11, this::resume);
+        featureHotkeys().forEach((f, hk) -> {
+            if (hk.alt()) this.hotkeyListener.registerAlt(hk.key(), () -> toggleFeature(f));
+            else this.hotkeyListener.register(hk.key(), () -> toggleFeature(f));
+        });
         this.snapshotPublisher.subscribe(this::onSnapshot);
         this.telegramRemote = new TelegramRemote(() -> profile.safety(), () -> profile.session().telegramCommands(),
                 notifier, this::onRemoteCommand);
@@ -1369,6 +1375,119 @@ public class AppContext {
         }
     }
 
+    /** Features the control panel and the Alt+digit hotkeys switch on and off one by one. */
+    public enum Feature {
+        POT("Pot"), MINOR("Minör"), FARM("Farm"), TP("TP"), RPR("Rpr"), VIP("VIP"), SILAH("Silah");
+
+        private final String label;
+
+        Feature(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    /** A feature hotkey: a key, optionally with Alt. */
+    public record Hotkey(boolean alt, KeyCode key) {
+        @Override
+        public String toString() {
+            String k = key.name().startsWith("DIGIT_") ? key.name().substring(6) : key.name();
+            return alt ? "Alt+" + k : k;
+        }
+
+        /** "ALT+DIGIT_1", "Alt+1", "F5" → hotkey; null when it cannot be read. */
+        static Hotkey parse(String s) {
+            if (s == null || s.isBlank()) return null;
+            String t = s.strip().toUpperCase(java.util.Locale.ROOT).replace(" ", "");
+            boolean alt = t.startsWith("ALT+");
+            if (alt) t = t.substring(4);
+            if (t.length() == 1 && Character.isDigit(t.charAt(0))) t = "DIGIT_" + t;
+            try {
+                return new Hotkey(alt, KeyCode.valueOf(t));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+    }
+
+    private static final Map<Feature, String> DEFAULT_HOTKEYS = Map.of(
+            Feature.POT, "Alt+1", Feature.FARM, "Alt+2", Feature.TP, "Alt+3", Feature.RPR, "Alt+4",
+            Feature.VIP, "Alt+5", Feature.SILAH, "Alt+6", Feature.MINOR, "Alt+7");
+
+    private Map<Feature, Hotkey> featureHotkeys;
+
+    /**
+     * Feature toggle hotkeys: Alt+1 … Alt+7 by default; each can be changed (or switched off with an empty value) in
+     * %USERPROFILE%\.kotomate\hotkeys.properties, e.g. {@code TP=Alt+9}.
+     */
+    public synchronized Map<Feature, Hotkey> featureHotkeys() {
+        if (featureHotkeys != null) return featureHotkeys;
+        java.util.Properties p = new java.util.Properties();
+        Path file = Path.of(System.getProperty("user.home"), ".kotomate", "hotkeys.properties");
+        try {
+            if (Files.exists(file)) {
+                try (var in = Files.newBufferedReader(file)) {
+                    p.load(in);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", "hotkeys.properties okunamadı: " + e.getMessage());
+        }
+        Map<Feature, Hotkey> out = new java.util.EnumMap<>(Feature.class);
+        for (Feature f : Feature.values()) {
+            String raw = p.getProperty(f.name(), DEFAULT_HOTKEYS.get(f));
+            Hotkey hk = Hotkey.parse(raw);
+            if (hk != null) out.put(f, hk);
+            else if (raw != null && !raw.isBlank()) Log.warn("AppContext", "Kısayol anlaşılamadı: " + f + "=" + raw);
+        }
+        featureHotkeys = java.util.Collections.unmodifiableMap(out);
+        return featureHotkeys;
+    }
+
+    public boolean featureOn(Feature f) {
+        ProfileConfig.Profile p = profile;
+        return switch (f) {
+            case POT -> p.hpPot().enabled() || p.mpPot().enabled();
+            case MINOR -> p.supply().minor().enabled();
+            case FARM -> p.farm().enabled();
+            case TP -> p.tp().enabled();
+            case RPR -> p.repair().enabled();
+            case VIP -> p.vip().enabled();
+            case SILAH -> p.weaponSwap().enabled();
+        };
+    }
+
+    /** Switches one feature; saved in the profile like the checkbox on its page, applied immediately. */
+    public synchronized void setFeature(Feature f, boolean on) {
+        ProfileConfig.Profile p = profile;
+        ProfileConfig.Profile n = switch (f) {
+            case POT -> p.withHpPot(p.hpPot().withEnabled(on)).withMpPot(p.mpPot().withEnabled(on));
+            case MINOR -> p.withSupply(p.supply().withMinor(p.supply().minor().withEnabled(on),
+                    p.supply().minorMinMp()));
+            case FARM -> p.withFarm(p.farm().withEnabled(on));
+            case TP -> p.withTp(p.tp().withEnabled(on));
+            case RPR -> p.withRepair(p.repair().withEnabled(on));
+            case VIP -> p.withVip(p.vip().withEnabled(on));
+            case SILAH -> p.withWeaponSwap(p.weaponSwap().withEnabled(on));
+        };
+        updateProfile(n);
+        Log.info("AppContext", "Özellik " + f.label() + (on ? " açıldı" : " kapatıldı"));
+    }
+
+    public void toggleFeature(Feature f) {
+        setFeature(f, !featureOn(f));
+    }
+
+    private volatile String lastAction = "";
+
+    /** The last action started or finished, as the session log writes it ("başladı tp-…"). */
+    public String lastAction() {
+        return lastAction;
+    }
+
     private boolean profileEnabled(AutomationModule m) {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
@@ -1462,7 +1581,10 @@ public class AppContext {
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
             actionWorker.setOnActionDone(stats::action);
-            actionWorker.setTrace(s -> sessionLog.line("EYLEM", s));
+            actionWorker.setTrace(s -> {
+                sessionLog.line("EYLEM", s);
+                lastAction = java.time.LocalTime.now().withNano(0) + "  " + s;
+            });
         }
         actionWorker.start();
         setRunning(true);

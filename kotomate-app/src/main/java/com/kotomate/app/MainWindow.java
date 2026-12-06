@@ -88,6 +88,8 @@ public class MainWindow {
     private final VipView vipView;
     private final SafetyView safetyView;
     private final MiniHud hud = new MiniHud();
+    private com.kotomate.app.ui.ControlPanel panel;
+    private boolean iconListener;
     private int selectedView;
 
     private boolean committing;
@@ -394,8 +396,50 @@ public class MainWindow {
 
     // ---- status -------------------------------------------------------------------------------
 
+    private javafx.stage.Stage mainStage() {
+        return root.getScene() != null && root.getScene().getWindow() instanceof javafx.stage.Stage s ? s : null;
+    }
+
+    private com.kotomate.app.ui.ControlPanel panel() {
+        if (panel == null) {
+            panel = new com.kotomate.app.ui.ControlPanel(ctx, () -> run(paused ? onResume : onPause),
+                    this::toggleStartStop, this::openMainWindow);
+        }
+        javafx.stage.Stage s = mainStage();
+        if (s != null && !iconListener) {
+            iconListener = true;
+            // Minimising the main window while running brings the panel up.
+            s.iconifiedProperty().addListener((o, was, now) -> {
+                if (now && running) panel.show();
+            });
+        }
+        return panel;
+    }
+
+    /** Panel's "main window" button: restore the main window and hide the panel. */
+    private void openMainWindow() {
+        javafx.stage.Stage s = mainStage();
+        if (s != null) {
+            s.setIconified(false);
+            s.toFront();
+        }
+        if (panel != null) panel.hide();
+    }
+
     private void setRunning(boolean on) {
+        boolean wasRunning = running;
         running = on;
+        if (on && !wasRunning) {
+            // Started: switch to the small panel and give the keyboard back to the game.
+            panel().show();
+            javafx.stage.Stage s = mainStage();
+            if (s != null) s.setIconified(true);
+            Thread.ofVirtual().start(com.kotomate.input.WindowControl::activateGame);
+        }
+        if (panel != null) {
+            String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
+            panel.update(on ? stateText(FSMState.MONITORING) : "DURDU", false, on, "--%", "--%", dry);
+        }
         startButton.setText(on ? "■ DURDUR" : "▶ BAŞLAT");
         startButton.getStyleClass().remove("km-pill-stop");
         if (on) startButton.getStyleClass().add("km-pill-stop");
@@ -443,6 +487,10 @@ public class MainWindow {
         setStateChip(s.state());
         String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
         hud.setText(dry + stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
+        if (panel != null && panel.isShowing()) {
+            String why = reason == null ? "" : " · " + reason;
+            panel.update(stateText(s.state()) + why, paused, true, hpText, mpText, dry);
+        }
     }
 
     private void setStateChip(FSMState state) {
