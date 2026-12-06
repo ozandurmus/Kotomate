@@ -41,18 +41,39 @@ public final class TesseractCliChatReader implements ChatTextReader {
         if (override != null && !override.isBlank()) return override;
         String exe = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")
                 ? "tesseract.exe" : "tesseract";
-        String path = System.getenv("PATH");
-        if (path != null) {
-            for (String dir : path.split(java.io.File.pathSeparator)) {
-                if (dir.isBlank()) continue;
-                Path candidate = Path.of(dir, exe);
-                if (Files.isExecutable(candidate)) return candidate.toString();
-            }
-        }
+        String found = findOnPath(System.getenv("PATH"), java.io.File.pathSeparator, exe);
+        if (found != null) return found;
         for (String loc : FALLBACK_LOCATIONS) {
-            if (Files.isExecutable(Path.of(loc))) return loc;
+            if (executable(loc, null)) return loc;
         }
         return null;
+    }
+
+    /**
+     * First directory of {@code path} holding an executable {@code exe}. Entries may be quoted
+     * ({@code "C:\Program Files\App"} is common on Windows) and malformed ones are skipped, so a strange PATH
+     * never stops the app from starting.
+     */
+    static String findOnPath(String path, String separator, String exe) {
+        if (path == null) return null;
+        for (String raw : path.split(java.util.regex.Pattern.quote(separator))) {
+            String dir = raw.strip();
+            if (dir.length() >= 2 && dir.startsWith("\"") && dir.endsWith("\"")) {
+                dir = dir.substring(1, dir.length() - 1).strip();
+            }
+            dir = dir.replace("\"", "");
+            if (dir.isEmpty()) continue;
+            if (executable(dir, exe)) return Path.of(dir, exe).toString();
+        }
+        return null;
+    }
+
+    private static boolean executable(String first, String more) {
+        try {
+            return Files.isExecutable(more == null ? Path.of(first) : Path.of(first, more));
+        } catch (RuntimeException e) {
+            return false; // InvalidPathException and the like: not a usable entry
+        }
     }
 
     /** True when a tesseract executable was found at construction time. */
