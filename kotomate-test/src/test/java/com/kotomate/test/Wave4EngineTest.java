@@ -196,6 +196,52 @@ class Wave4EngineTest {
         assertEquals(0.18, spec.satMin(), 1e-9);
     }
 
+    /** Thin HP bar (rows 1-4, red) right above a thin MP bar (rows 6-9, blue), like the bars over the character. */
+    private static CapturedFrame stackedBars(int w, int mpFilledCols) {
+        int h = 11;
+        byte[] px = new byte[w * h * 3];
+        fill(px, w, 0, 0, w, h, 30, 30, 30);
+        fill(px, w, 0, 1, w, 4, 210, 25, 25);
+        fill(px, w, 0, 6, mpFilledCols, 4, 25, 60, 220);
+        return new CapturedFrame(w, h, 1L, px);
+    }
+
+    @Test
+    void mpCropCatchingHpBarLearnsBlueAndTrimsRows() {
+        CapturedFrame crop = stackedBars(40, 40);
+        BarSpec spec = BarColorLearner.learn("mp", 100, 200, crop);
+        assertTrue(spec.contains(228, 0.85, 0.85), "must learn the blue MP colour, not a red/blue mix");
+        assertFalse(spec.contains(0, 0.85, 0.85));
+        assertEquals(206, spec.y());
+        assertEquals(4, spec.height());
+        CapturedFrame trimmed = crop(crop, 0, 6, 40, 4);
+        assertEquals(1.0, new BarReader().read(trimmed, new BarSpec("mp", 0, 0, 40, 4,
+                spec.hueMin(), spec.hueMax(), spec.satMin(), spec.valMin())), 0.001);
+    }
+
+    @Test
+    void hpCropCatchingMpBarLearnsRedEvenWhenMpDominates() {
+        // HP rows 1-4 only half filled, MP rows full: blue has more pixels, but the crop is named "hp".
+        int w = 40, h = 11;
+        byte[] px = new byte[w * h * 3];
+        fill(px, w, 0, 0, w, h, 30, 30, 30);
+        fill(px, w, 0, 1, 20, 4, 210, 25, 25);
+        fill(px, w, 0, 5, w, 6, 25, 60, 220);
+        BarSpec spec = BarColorLearner.learn("hp", 0, 0, new CapturedFrame(w, h, 1L, px));
+        assertTrue(spec.contains(0, 0.85, 0.85));
+        assertFalse(spec.contains(228, 0.85, 0.85));
+        assertEquals(1, spec.y());
+        assertEquals(4, spec.height());
+    }
+
+    private static CapturedFrame crop(CapturedFrame f, int x, int y, int w, int h) {
+        byte[] out = new byte[w * h * 3];
+        for (int r = 0; r < h; r++) {
+            System.arraycopy(f.pixels(), ((y + r) * f.width() + x) * 3, out, r * w * 3, w * 3);
+        }
+        return new CapturedFrame(w, h, 1L, out);
+    }
+
     // ---- VisionEngine.analyzeFull ----
 
     private static CapturedFrame noisePatch(int w, int h, long seed) {
