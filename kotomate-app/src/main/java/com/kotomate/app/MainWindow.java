@@ -104,6 +104,7 @@ public class MainWindow {
     private Runnable onPickNovaPoint;
     private Runnable onPickChatRegion;
     private Consumer<String> onPickPartySlot;
+    private Runnable onPickPartyRegion;
     private BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
@@ -114,7 +115,8 @@ public class MainWindow {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
         autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick);
-        MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick));
+        MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick),
+                () -> run(onPickPartyRegion));
         repairView = new RepairView(ctx, sink, pick);
         vipView = new VipView(ctx, sink, pick);
         safetyView = new SafetyView(ctx, sink, pick);
@@ -502,6 +504,10 @@ public class MainWindow {
 
     public void setOnPickPartySlot(Consumer<String> onPickPartySlot) {
         this.onPickPartySlot = onPickPartySlot;
+    }
+
+    public void setOnPickPartyRegion(Runnable onPickPartyRegion) {
+        this.onPickPartyRegion = onPickPartyRegion;
     }
 
     /** Opens a point picker with a title; the callback receives the picked point and its frame. */

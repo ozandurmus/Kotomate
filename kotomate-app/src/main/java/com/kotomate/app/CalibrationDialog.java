@@ -561,7 +561,11 @@ public final class CalibrationDialog {
         redraw.run();
 
         Stage stage = new Stage();
-        stage.setTitle(fixedName == null ? "Canavar İsmi Seç" : fixedName.toUpperCase() + " Barı Seç");
+        stage.setTitle(fixedName == null ? "Canavar İsmi Seç"
+                : "chat".equals(fixedName) ? "Chat Bölgesi Seç"
+                : "party".equals(fixedName) ? "Parti Listesi Bölgesi Seç (tüm isimleri kapsayın)"
+                : "isim".equals(fixedName) ? "Parti Listesinde İsmi Seç (sadece yazıyı çevreleyin)"
+                : fixedName.toUpperCase(java.util.Locale.ROOT) + " Barı Seç");
         Runnable confirm = () -> {
             if (!has[0]) return;
             int fx = Math.min(sel[0], sel[2]);

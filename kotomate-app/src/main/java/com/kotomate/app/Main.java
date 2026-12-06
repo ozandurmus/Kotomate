@@ -65,8 +65,11 @@ public class Main extends Application {
 
         window.setOnPickChatRegion(() -> calibDialog.showForBar("chat",
                 sel -> Thread.ofVirtual().start(() -> context.onChatRegionCalibrated(sel))));
-        window.setOnPickPartySlot(nick -> calibDialog.showForPoint("Parti Slotu Seç: " + nick,
-                pt -> Thread.ofVirtual().start(() -> context.onPartyMemberAdded(nick, pt))));
+        window.setOnPickPartyRegion(() -> calibDialog.showForBar("party",
+                sel -> Thread.ofVirtual().start(() -> context.onPartyRegionCalibrated(sel))));
+        // A member is added by drawing a box around its name in the party list: the name image finds it later.
+        window.setOnPickPartySlot(nick -> calibDialog.showForBar("isim",
+                sel -> Thread.ofVirtual().start(() -> context.onPartyNamePicked(nick, sel))));
 
         window.setPointPicker(calibDialog::showForPointPick);
 

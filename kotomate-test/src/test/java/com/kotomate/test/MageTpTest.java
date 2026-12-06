@@ -131,5 +131,41 @@ class MageTpTest {
         Path file = dir.resolve("profile.properties");
         ProfileConfig.save(p, file);
         assertEquals(tp, ProfileConfig.load(file).tp());
+
+        TpConfig withParty = tp.withPartyRegion(new Rect(1400, 170, 180, 340));
+        ProfileConfig.save(p.withTp(withParty), file);
+        assertEquals(withParty, ProfileConfig.load(file).tp());
+    }
+
+    // ---- name-based TP (party list OCR) ----
+
+    private static TpConfig byName(List<PartyMember> members) {
+        return new TpConfig(true, "F2", "DIGIT_8", false, 0, WORDS, null, members, new Rect(1400, 170, 180, 340));
+    }
+
+    @Test
+    void partyRegionClicksWhereTheNameIsFoundNow() {
+        Rec rec = new Rec();
+        // Ali was added by name only (no slot point); the locator reports where the name is right now.
+        TpConfig c = byName(List.of(new PartyMember("Ali", 0, 0, true)));
+        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2);
+        mod.setNameLocator(nick -> "Ali".equals(nick)
+                ? Optional.of(new ProfileConfig.Point2D(1450, 300)) : Optional.empty());
+        ActionQueue q = new ActionQueue(10);
+        mod.evaluateChat(List.of("Ali: tp"), 0, q);
+        drain(q).getFirst().action().run();
+        assertEquals("click:1450,300", rec.log.getFirst());
+    }
+
+    @Test
+    void partyRegionSkipsTpWhenNameIsNotOnScreen() {
+        Rec rec = new Rec();
+        // A stale slot point exists, but with a party region it must not be used: it may be someone else now.
+        TpConfig c = byName(List.of(new PartyMember("Ali", 100, 220, true)));
+        MageTpModule mod = new MageTpModule(rec, () -> c, () -> KeyCode.F2);
+        ActionQueue q = new ActionQueue(10);
+        assertEquals(1, mod.pullParty(q));
+        drain(q).getFirst().action().run();
+        assertTrue(rec.log.isEmpty(), "no click and no keys when the name is not found");
     }
 }

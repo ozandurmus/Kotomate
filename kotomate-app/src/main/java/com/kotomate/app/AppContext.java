@@ -25,6 +25,9 @@ import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.InventoryGate;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
+import com.kotomate.modules.PartyNameMatcher;
+import com.kotomate.vision.InkMatcher;
+import com.kotomate.vision.OcrWord;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.modules.RepairSwapModule;
 import com.kotomate.modules.VipStorageModule;
@@ -54,6 +57,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.ArrayDeque;
@@ -676,6 +680,124 @@ public class AppContext {
                 sel.height()))));
     }
 
+    public synchronized void onPartyRegionCalibrated(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        updateProfile(profile.withTp(t.withPartyRegion(new Rect(sel.screenX(), sel.screenY(), sel.width(),
+                sel.height()))));
+    }
+
+    /** Adds (or replaces) a member found by name only; needs the party region to be set. */
+    public synchronized void addPartyMemberByName(String nick) {
+        if (nick == null || nick.isBlank()) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
+        members.removeIf(m -> m.nick().equalsIgnoreCase(nick.strip()));
+        members.add(new ProfileConfig.PartyMember(nick.strip(), 0, 0, true));
+        updateProfile(profile.withTp(t.withMembers(members)));
+    }
+
+    // Party list OCR, shared by the TP lookups of one burst (e.g. "pull party" reads the list once).
+    private static final long PARTY_OCR_TTL_MS = 1500;
+    private final Object partyOcrLock = new Object();
+    private List<OcrWord> partyWords = List.of();
+    private long partyWordsMs = Long.MIN_VALUE;
+    private Rect partyWordsRegion;
+
+    private List<OcrWord> partyWords(Rect r, boolean fresh) {
+        synchronized (partyOcrLock) {
+            long now = System.currentTimeMillis();
+            if (!fresh && r.equals(partyWordsRegion) && now - partyWordsMs < PARTY_OCR_TTL_MS) return partyWords;
+            CapturedFrame crop = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+            partyWords = crop == null ? List.of() : chatReader.readWords(crop);
+            partyWordsMs = now;
+            partyWordsRegion = r;
+            return partyWords;
+        }
+    }
+
+    /** Template name of a member's name sample: party_&lt;nick&gt;. */
+    static String partyNameTemplate(String nick) {
+        return "party_" + FrameSaver.safeName(nick);
+    }
+
+    private final Map<String, CapturedFrame> partyNameSamples = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The saved image of a member's name (picked from the party list), or null. Loaded lazily from disk. */
+    CapturedFrame partyNameSample(String nick) {
+        String key = partyNameTemplate(nick);
+        CapturedFrame cached = partyNameSamples.get(key);
+        if (cached != null) return cached;
+        CapturedFrame loaded = loadSample(key);
+        if (loaded != null) partyNameSamples.put(key, loaded);
+        return loaded;
+    }
+
+    /**
+     * Adds a member from a selection drawn around its name in the party list: the name image is saved (it is what
+     * the member is found by later, whatever the party order) and the selection centre is kept as the slot point for
+     * when no party region is set.
+     */
+    public synchronized void onPartyNamePicked(String nick, CalibrationDialog.CapturedSelection sel) {
+        if (nick == null || nick.isBlank() || sel == null) return;
+        String key = partyNameTemplate(nick.strip());
+        try {
+            FrameSaver.save(sel.crop(), key);
+        } catch (IOException e) {
+            Log.error("AppContext", "isim örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        partyNameSamples.put(key, sel.crop());
+        onPartyMemberAdded(nick.strip(), new ProfileConfig.Point2D(sel.screenX() + sel.width() / 2,
+                sel.screenY() + sel.height() / 2));
+    }
+
+    /**
+     * Screen point of {@code nick} in the party list, or empty when it is not there. The saved name image is matched
+     * first (exact for the game font, any text colour); OCR is the fallback for members added by nick only.
+     */
+    Optional<ProfileConfig.Point2D> locatePartyMember(String nick) {
+        Rect r = profile.tp().partyRegion();
+        if (r == null) return Optional.empty();
+        CapturedFrame sample = partyNameSample(nick);
+        if (sample != null) {
+            CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+            if (area == null) return Optional.empty();
+            var m = InkMatcher.find(area, sample, InkMatcher.DEFAULT_THRESHOLD);
+            if (m == null) return Optional.empty();
+            return Optional.of(new ProfileConfig.Point2D(r.x() + m.x() + m.width() / 2, r.y() + m.y() + m.height() / 2));
+        }
+        Optional<PartyNameMatcher.Hit> hit = PartyNameMatcher.find(partyWords(r, false), nick);
+        if (hit.isEmpty()) hit = PartyNameMatcher.find(partyWords(r, true), nick); // the cached read may be stale
+        return hit.map(h -> new ProfileConfig.Point2D(r.x() + h.centerX(), r.y() + h.centerY()));
+    }
+
+    /**
+     * Reads the party list now, for the UI check: the text lines as OCR sees them, and for each saved member whether
+     * its name is found. Never call on the FX thread.
+     */
+    public PartyPreview previewParty() {
+        ProfileConfig.TpConfig t = profile.tp();
+        Rect r = t.partyRegion();
+        if (r == null) return new PartyPreview(List.of(), List.of(), chatReader.isAvailable());
+        List<OcrWord> words = partyWords(r, true);
+        Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
+        for (OcrWord w : words) {
+            StringBuilder sb = lines.computeIfAbsent(w.line(), k -> new StringBuilder());
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(w.text());
+        }
+        List<String> found = new ArrayList<>();
+        for (ProfileConfig.PartyMember m : t.members()) {
+            if (locatePartyMember(m.nick()).isPresent()) found.add(m.nick());
+        }
+        return new PartyPreview(lines.values().stream().map(StringBuilder::toString).toList(), found,
+                chatReader.isAvailable());
+    }
+
+    /** What the party-list OCR read, which saved nicks it found, and whether tesseract is installed. */
+    public record PartyPreview(List<String> lines, List<String> foundNicks, boolean ocrAvailable) {
+    }
+
     public synchronized void onPartyMemberAdded(String nick, ProfileConfig.Point2D pt) {
         if (nick == null || nick.isBlank() || pt == null) return;
         ProfileConfig.TpConfig t = profile.tp();
@@ -1212,6 +1334,7 @@ public class AppContext {
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
+            tpModule.setNameLocator(this::locatePartyMember);
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
@@ -1450,7 +1573,11 @@ public class AppContext {
             issues.add("Otomatik town açık ama town slotu ya da town noktası seçilmedi (Autopot → Town).");
         }
         if (t.enabled() && !chatReader.isAvailable()) {
-            issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");
+            issues.add("Mage TP açık ama 'tesseract' bulunamadı (Windows: Tesseract-OCR kurun; macOS: brew install"
+                    + " tesseract).");
+        }
+        if (t.enabled() && t.members().stream().anyMatch(m -> m.enabled() && !t.canReach(m))) {
+            issues.add("Mage TP: isimle eklenen üyeler için parti listesi bölgesi seçilmedi.");
         }
         return issues;
     }

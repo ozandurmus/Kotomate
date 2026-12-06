@@ -3,6 +3,7 @@ package com.kotomate.modules;
 import com.kotomate.core.action.Action;
 import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.ProfileConfig.PartyMember;
+import com.kotomate.core.config.ProfileConfig.Point2D;
 import com.kotomate.core.config.ProfileConfig.TpConfig;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -27,6 +29,12 @@ public final class MageTpModule implements AutomationModule {
     private final Supplier<TpConfig> tpSupplier;
     private final Supplier<KeyCode> mainBarSupplier;
     private final Map<String, Long> lastTpMs = new HashMap<>();
+    /** Finds a nick in the party list on screen (OCR); used when the TP config has a party region. */
+    private volatile Function<String, Optional<Point2D>> nameLocator = nick -> Optional.empty();
+
+    public void setNameLocator(Function<String, Optional<Point2D>> locator) {
+        this.nameLocator = locator != null ? locator : nick -> Optional.empty();
+    }
 
     public MageTpModule(InputProvider input, Supplier<TpConfig> tpSupplier, Supplier<KeyCode> mainBarSupplier) {
         if (input == null) throw new IllegalArgumentException("input must not be null");
@@ -117,7 +125,7 @@ public final class MageTpModule implements AutomationModule {
                 cfg.members());
         if (match.isEmpty()) return;
         PartyMember m = match.get();
-        if (m.slotX() <= 0 || m.slotY() <= 0) return;
+        if (!cfg.canReach(m)) return;
         synchronized (lastTpMs) {
             Long last = lastTpMs.get(m.nick());
             if (last != null && nowMs - last < cfg.cooldownMs()) return;
@@ -156,7 +164,7 @@ public final class MageTpModule implements AutomationModule {
         int count = 0;
         int i = 0;
         for (PartyMember m : cfg.members()) {
-            if (!m.enabled() || m.slotX() <= 0 || m.slotY() <= 0) continue;
+            if (!m.enabled() || !cfg.canReach(m)) continue;
             if (queue.offer(tpAction("tp-pull-" + i + "-" + m.nick(), 24, m, cfg))) count++;
             i++;
         }
@@ -168,11 +176,27 @@ public final class MageTpModule implements AutomationModule {
         KeyCode tpSlot = key(cfg.tpSlotKey(), KeyCode.DIGIT_8);
         KeyCode mainBar = mainBarSupplier.get();
         return new Action(id, priority, () -> {
-            input.leftClick(m.slotX(), m.slotY());
+            Optional<Point2D> target = targetOf(m, cfg);
+            if (target.isEmpty()) {
+                com.kotomate.core.logging.Log.warn(MageTpModule.class, m.nick()
+                        + " parti listesinde bulunamadı, TP atlandı");
+                return;
+            }
+            input.leftClick(target.get().x(), target.get().y());
             if (mainBar != null && !tpBar.equals(mainBar)) input.tap(tpBar);
             input.tap(tpSlot);
             if (cfg.returnToMainBar() && mainBar != null && !tpBar.equals(mainBar)) input.tap(mainBar);
         });
+    }
+
+    /**
+     * Where to click for {@code m}: with a party region, the name is looked up on screen at TP time (the party order
+     * may have changed) and nothing is clicked when it is not found; otherwise the saved slot point.
+     */
+    Optional<Point2D> targetOf(PartyMember m, TpConfig cfg) {
+        if (cfg.partyRegion() != null) return nameLocator.apply(m.nick());
+        if (m.slotX() > 0 && m.slotY() > 0) return Optional.of(new Point2D(m.slotX(), m.slotY()));
+        return Optional.empty();
     }
 
     private static KeyCode key(String name, KeyCode fallback) {
