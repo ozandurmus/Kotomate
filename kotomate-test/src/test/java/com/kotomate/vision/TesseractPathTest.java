@@ -19,7 +19,9 @@ class TesseractPathTest {
     void skipsBadEntriesAndAcceptsQuotedOnes() throws Exception {
         Path bin = Files.createDirectories(dir.resolve("my tools"));
         Path exe = Files.createFile(bin.resolve("tesseract"));
-        Files.setPosixFilePermissions(exe, PosixFilePermissions.fromString("rwxr-xr-x"));
+        if (Files.getFileAttributeView(exe, java.nio.file.attribute.PosixFileAttributeView.class) != null) {
+            Files.setPosixFilePermissions(exe, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
         String path = "\u0000bad;;\"" + dir.resolve("missing") + "\";\"" + bin + "\"";
         assertEquals(exe.toString(), TesseractCliChatReader.findOnPath(path, ";", "tesseract"));
     }
