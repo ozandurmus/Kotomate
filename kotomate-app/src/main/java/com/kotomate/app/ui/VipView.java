@@ -128,8 +128,9 @@ public final class VipView extends ProfileView {
 
         Button dumpNow = new Button("Şimdi Boşalt");
         dumpNow.getStyleClass().add("km-pill");
-        dumpNow.setOnAction(e -> manualHint.setText(ctx.dumpVipNow()
-                ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve kalibrasyonu tamamlayın."));
+        // Kotomate minimises itself first so the keys reach the game, not this window.
+        dumpNow.setOnAction(e -> GameFocus.yieldThen(dumpNow, ctx::dumpVipNow, ok -> manualHint.setText(ok
+                ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve kalibrasyonu tamamlayın.")));
         VBox dump = card(title("Boşaltma"), doubleClick, enterEach, escClose,
                 row(10, new Label("Adım arası (ms)"), stepDelay), row(10, dumpNow, manualHint));
         node = scroll(new VBox(12, general, inventory.node(), calib, check, protect, dump));
