@@ -96,3 +96,11 @@
    - Black box: `BlackBoxRecorder` keeps 10 half-size frames (one per 500 ms) and 300 log lines (root-logger handler); dumps to `~/.kotomate/blackbox/` (next to a relocated profile) on crit hold, any pause (F12, crit, alarm) and a failed inventory open; async, 30 s rate limit, newest 20 kept.
    - Death / disconnect: `GameWatch` raises once per run: HP empty for 3 s, learned death / disconnect window samples (3 frames), or a frozen picture (96×54 grey grid) for N s; the bot pauses. Closes the death / disconnect gap above.
    - Alerts: `Notifier` (JDK `HttpClient`, no new dependency) to a Telegram bot and / or Discord webhook, one per kind per minute; test button and Telegram chat-ID lookup. `InventoryGate` gained an `onFailed` hook.
+
+## Handoff: live test on Windows (2026-12-06)
+
+- **Branch:** `feature/session-log` (not merged to main yet; main = `19fc332`). Windows EXE: GitHub Actions run `47692940493`.
+- **On this branch:** session log file `~/.kotomate/logs/session-<time>.log` (`SessionLog`; tags `GÖRDÜ` / `EYLEM` / `GİRDİ` / `LOG` / `UYARI`), and a start-up crash fix: a quoted PATH entry (`"C:\Program Files\Calibre2"`) made `TesseractCliChatReader.resolveBinary` throw `InvalidPathException`.
+- **Tests:** 180/180 (`TesseractPathTest`, `SessionLogTest` new).
+- **Next:** run the EXE in the game, read the session log and black-box dumps, fix what the live test shows. Open items: foreground-window check (needs JNA approval), mob match score not logged, no screenshots in the session log.
+- **Rules:** reply to the user in Turkish; never merge or push to main without an explicit yes.
