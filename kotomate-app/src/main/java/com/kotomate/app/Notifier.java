@@ -61,11 +61,43 @@ public final class Notifier {
         Long last = lastByKind.get(kind);
         if (last != null && now - last < SAME_KIND_GAP_MS) return;
         lastByKind.put(kind, now);
-        Runnable send = () -> {
-            for (String r : sendAll(c, "Kotomate: " + text)) Log.info("Notifier", r);
-        };
+        Runnable send = () -> deliver(c, "Kotomate: " + text);
         if (async) Thread.ofVirtual().name("Notifier").start(send);
         else send.run();
+    }
+
+    /** Waits between retries when a channel fails (internet down, rate limit): about 4 minutes in all. */
+    static final long[] RETRY_MS = {15_000, 30_000, 60_000, 120_000};
+
+    /** Sends to every channel; a failed channel is retried with back-off (async mode only). */
+    private void deliver(SafetyConfig c, String text) {
+        boolean tg = c.telegramReady();
+        boolean dc = c.discordReady();
+        for (int attempt = 0; ; attempt++) {
+            if (tg) tg = !ok("Telegram", sendTelegram(c, text));
+            if (dc) dc = !ok("Discord", sendDiscord(c, text));
+            if ((!tg && !dc) || !async || attempt >= RETRY_MS.length) return;
+            try {
+                Thread.sleep(RETRY_MS[attempt]);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    private static boolean ok(String channel, String result) {
+        Log.info("Notifier", channel + ": " + result);
+        return "gönderildi".equals(result);
+    }
+
+    private String sendTelegram(SafetyConfig c, String text) {
+        return result(() -> transport.post(TELEGRAM_API + c.telegramToken() + "/sendMessage",
+                "application/x-www-form-urlencoded", "chat_id=" + enc(c.telegramChatId()) + "&text=" + enc(text)));
+    }
+
+    private String sendDiscord(SafetyConfig c, String text) {
+        return result(() -> transport.post(c.discordWebhook(), "application/json",
+                "{\"content\":\"" + jsonEscape(text) + "\"}"));
     }
 
     /** Test button: sends right away regardless of the alert switch; returns one result line per channel. */
@@ -79,15 +111,8 @@ public final class Notifier {
 
     private List<String> sendAll(SafetyConfig c, String text) {
         List<String> out = new ArrayList<>();
-        if (c.telegramReady()) {
-            out.add("Telegram: " + result(() -> transport.post(TELEGRAM_API + c.telegramToken() + "/sendMessage",
-                    "application/x-www-form-urlencoded",
-                    "chat_id=" + enc(c.telegramChatId()) + "&text=" + enc(text))));
-        }
-        if (c.discordReady()) {
-            out.add("Discord: " + result(() -> transport.post(c.discordWebhook(), "application/json",
-                    "{\"content\":\"" + jsonEscape(text) + "\"}")));
-        }
+        if (c.telegramReady()) out.add("Telegram: " + sendTelegram(c, text));
+        if (c.discordReady()) out.add("Discord: " + sendDiscord(c, text));
         return out;
     }
 

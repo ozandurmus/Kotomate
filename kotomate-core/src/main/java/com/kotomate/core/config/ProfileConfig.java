@@ -433,22 +433,128 @@ public final class ProfileConfig {
         }
     }
 
+    /** What to do when the potions run out. */
+    public enum PotOutAction { WARN, TOWN, STOP_ATTACK }
+
+    /**
+     * Potion supply: a third "Minör" potion (HP threshold, only while MP is at least {@code minorMinMp}), the
+     * out-of-potions check (bar stays low although pots are pressed) with its action, automatic town at an HP
+     * level, and how town is done (a skill-bar slot such as a town scroll, then an optional click e.g. on the
+     * town button).
+     */
+    public record SupplyConfig(PotConfig minor, double minorMinMp, boolean potOutCheck, PotOutAction potOutAction,
+                               boolean autoTown, double autoTownHp, String townBarKey, String townSlotKey,
+                               Point2D townClick) {
+        public SupplyConfig {
+            if (minor == null) minor = new PotConfig(false, "F1", "DIGIT_8", 0.80, 600, true);
+            if (potOutAction == null) potOutAction = PotOutAction.WARN;
+            if (townBarKey == null || townBarKey.isBlank()) townBarKey = "F1";
+            if (townSlotKey == null) townSlotKey = "";
+        }
+
+        public boolean townReady() {
+            return !townSlotKey.isBlank() || townClick != null;
+        }
+
+        public SupplyConfig withMinor(PotConfig v, double minMp) {
+            return new SupplyConfig(v, minMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey,
+                    townSlotKey, townClick);
+        }
+
+        public SupplyConfig withPotOut(boolean on, PotOutAction action) {
+            return new SupplyConfig(minor, minorMinMp, on, action, autoTown, autoTownHp, townBarKey, townSlotKey,
+                    townClick);
+        }
+
+        public SupplyConfig withAutoTown(boolean on, double hp) {
+            return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, on, hp, townBarKey, townSlotKey,
+                    townClick);
+        }
+
+        public SupplyConfig withTownKeys(String bar, String slot) {
+            return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, bar, slot,
+                    townClick);
+        }
+
+        public SupplyConfig withTownClick(Point2D v) {
+            return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey,
+                    townSlotKey, v);
+        }
+    }
+
+    /**
+     * Recovery-weapon swap: when {@code bar} ("hp" or "mp") drops below {@code low} the recovery weapon is equipped,
+     * when it rises above {@code high} the main weapon goes back on. The other weapon always sits in
+     * {@code swapSlot} (inventory); it is equipped by a right-click there or, with {@code drag}, by dragging it onto
+     * {@code equippedSlot}. Learned samples of both weapons at {@code equippedSlot} confirm what is worn.
+     */
+    public record WeaponSwapConfig(boolean enabled, String bar, double low, double high, Point2D equippedSlot,
+                                   Point2D swapSlot, boolean drag) {
+        public WeaponSwapConfig {
+            bar = "hp".equals(bar) ? "hp" : "mp";
+            low = Math.max(0, Math.min(1, low));
+            high = Math.max(low, Math.min(1, high));
+        }
+
+        public boolean ready() {
+            return swapSlot != null && (!drag || equippedSlot != null);
+        }
+
+        public WeaponSwapConfig withEnabled(boolean v) {
+            return new WeaponSwapConfig(v, bar, low, high, equippedSlot, swapSlot, drag);
+        }
+
+        public WeaponSwapConfig withRule(String b, double lo, double hi) {
+            return new WeaponSwapConfig(enabled, b, lo, hi, equippedSlot, swapSlot, drag);
+        }
+
+        public WeaponSwapConfig withEquippedSlot(Point2D v) {
+            return new WeaponSwapConfig(enabled, bar, low, high, v, swapSlot, drag);
+        }
+
+        public WeaponSwapConfig withSwapSlot(Point2D v) {
+            return new WeaponSwapConfig(enabled, bar, low, high, equippedSlot, v, drag);
+        }
+
+        public WeaponSwapConfig withDrag(boolean v) {
+            return new WeaponSwapConfig(enabled, bar, low, high, equippedSlot, swapSlot, v);
+        }
+    }
+
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
-                          SafetyConfig safety) {
+                          SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap) {
         public Profile {
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
             if (vip == null) vip = defaultVipConfig();
             if (safety == null) safety = defaultSafetyConfig();
+            if (supply == null) supply = defaultSupplyConfig();
+            if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
+        }
+
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, null);
+        }
+
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                        boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                        TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, inventoryAnchor, null);
+                    repair, vip, inventoryAnchor, null, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -472,66 +578,76 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap);
+        }
+
+        public Profile withSupply(SupplyConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap);
+        }
+
+        public Profile withWeaponSwap(WeaponSwapConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v);
         }
     }
 
@@ -549,6 +665,14 @@ public final class ProfileConfig {
     public static VipConfig defaultVipConfig() {
         return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
                 true, false, true, 450);
+    }
+
+    public static WeaponSwapConfig defaultWeaponSwapConfig() {
+        return new WeaponSwapConfig(false, "mp", 0.30, 0.90, null, null, false);
+    }
+
+    public static SupplyConfig defaultSupplyConfig() {
+        return new SupplyConfig(null, 0.05, true, PotOutAction.WARN, false, 0.30, "F1", "", null);
     }
 
     public static SafetyConfig defaultSafetyConfig() {
@@ -655,7 +779,8 @@ public final class ProfileConfig {
                 readPot(p, "hpPot", d.hpPot()), readPot(p, "mpPot", d.mpPot()),
                 getBool(p, "crit.enabled", d.critGuardEnabled()), getDouble(p, "crit.threshold", d.critThreshold()),
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
-                readPoint(p, "inventory.anchor"), readSafety(p, d.safety()));
+                readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
+                readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -674,6 +799,8 @@ public final class ProfileConfig {
         p.setProperty("crit.action", profile.critAction());
         writePoint(p, "inventory.anchor", profile.inventoryAnchor());
         writeSafety(p, profile.safety());
+        writeSupply(p, profile.supply());
+        writeWeaponSwap(p, profile.weaponSwap());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -740,8 +867,21 @@ public final class ProfileConfig {
         writeVip(p, profile.vip());
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) Files.createDirectories(parent);
-        try (OutputStream out = Files.newOutputStream(path)) {
+        // Write a temp file and move it into place, so a crash mid-save never leaves a half-written profile; the
+        // previous version is kept as .bak.
+        Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+        try (OutputStream out = Files.newOutputStream(tmp)) {
             p.store(out, "Kotomate profile");
+        }
+        if (Files.exists(path)) {
+            Files.copy(path, path.resolveSibling(path.getFileName() + ".bak"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        try {
+            Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -807,6 +947,48 @@ public final class ProfileConfig {
                 getBool(p, "vip.doubleClick", d.doubleClickButton()),
                 getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
                 getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+    }
+
+    private static void writeWeaponSwap(Properties p, WeaponSwapConfig w) {
+        p.setProperty("swap.enabled", Boolean.toString(w.enabled()));
+        p.setProperty("swap.bar", w.bar());
+        p.setProperty("swap.low", fmt(w.low()));
+        p.setProperty("swap.high", fmt(w.high()));
+        writePoint(p, "swap.equipped", w.equippedSlot());
+        writePoint(p, "swap.slot", w.swapSlot());
+        p.setProperty("swap.drag", Boolean.toString(w.drag()));
+    }
+
+    private static WeaponSwapConfig readWeaponSwap(Properties p, WeaponSwapConfig d) {
+        return new WeaponSwapConfig(getBool(p, "swap.enabled", d.enabled()), p.getProperty("swap.bar", d.bar()),
+                getDouble(p, "swap.low", d.low()), getDouble(p, "swap.high", d.high()),
+                readPoint(p, "swap.equipped"), readPoint(p, "swap.slot"), getBool(p, "swap.drag", d.drag()));
+    }
+
+    private static void writeSupply(Properties p, SupplyConfig s) {
+        writePot(p, "supply.minor", s.minor());
+        p.setProperty("supply.minorMinMp", fmt(s.minorMinMp()));
+        p.setProperty("supply.potOut", Boolean.toString(s.potOutCheck()));
+        p.setProperty("supply.potOutAction", s.potOutAction().name());
+        p.setProperty("supply.autoTown", Boolean.toString(s.autoTown()));
+        p.setProperty("supply.autoTownHp", fmt(s.autoTownHp()));
+        p.setProperty("supply.town.bar", s.townBarKey());
+        p.setProperty("supply.town.slot", s.townSlotKey());
+        writePoint(p, "supply.town.click", s.townClick());
+    }
+
+    private static SupplyConfig readSupply(Properties p, SupplyConfig d) {
+        PotOutAction action;
+        try {
+            action = PotOutAction.valueOf(p.getProperty("supply.potOutAction", d.potOutAction().name()));
+        } catch (IllegalArgumentException e) {
+            action = d.potOutAction();
+        }
+        return new SupplyConfig(readPot(p, "supply.minor", d.minor()), getDouble(p, "supply.minorMinMp",
+                d.minorMinMp()), getBool(p, "supply.potOut", d.potOutCheck()), action,
+                getBool(p, "supply.autoTown", d.autoTown()), getDouble(p, "supply.autoTownHp", d.autoTownHp()),
+                p.getProperty("supply.town.bar", d.townBarKey()), p.getProperty("supply.town.slot", d.townSlotKey()),
+                readPoint(p, "supply.town.click"));
     }
 
     private static void writeSafety(Properties p, SafetyConfig s) {

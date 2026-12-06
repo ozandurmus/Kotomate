@@ -2,6 +2,7 @@ package com.kotomate.modules;
 
 import com.kotomate.core.action.Action;
 import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.action.ActionSteps;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
 import com.kotomate.core.config.ProfileConfig.MobTarget;
@@ -92,14 +93,18 @@ public final class MageFarmComboModule implements AutomationModule {
             boolean queued = queue.offer(new Action("farm-skill-" + skill.name(), priority, () -> {
                 // Always select the skill's bar: a pot or repair may have left another bar active.
                 input.tap(skillBar);
+                ActionSteps.abortIfInterrupted();
                 input.tap(slotKey);
                 if (skill.areaSkill() && !cfg.novaPoints().isEmpty()) {
                     Point2D pt = cfg.novaPoints().get(
                             Math.floorMod(novaIndex.getAndIncrement(), cfg.novaPoints().size()));
+                    // F12 / crit between steps: stop here instead of sending the click and S/W anyway.
                     pause.accept(NOVA_CAST_WAIT_MS);
+                    ActionSteps.abortIfInterrupted();
                     input.leftClick(pt.x(), pt.y());
                     if (cfg.novaSwCancel()) {
                         pause.accept(NOVA_CLICK_WAIT_MS);
+                        ActionSteps.abortIfInterrupted();
                         input.tap(KeyCode.S);
                         input.tap(KeyCode.W);
                     }

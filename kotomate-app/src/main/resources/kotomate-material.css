@@ -170,3 +170,4 @@
     -fx-border-radius: 10;
     -fx-padding: 10;
 }
+.km-status-alert { -fx-text-fill: #B91C1C; -fx-font-weight: bold; }

@@ -20,6 +20,7 @@ public final class ActionWorker {
     private volatile boolean running;
     private volatile long generation;
     private volatile boolean acting;
+    private volatile String currentId;
     private volatile Thread thread;
 
     public ActionWorker(FSM fsm, ActionQueue actionQueue) {
@@ -61,6 +62,18 @@ public final class ActionWorker {
         if (t != null && acting) t.interrupt();
     }
 
+    /** Like {@link #abortCurrent()}, but leaves the running action alone when {@code keep} accepts its id. */
+    public void abortCurrentUnless(java.util.function.Predicate<String> keep) {
+        String id = currentId;
+        if (id != null && keep.test(id)) return;
+        abortCurrent();
+    }
+
+    /** Id of the action running right now (null when idle). */
+    public String currentActionId() {
+        return currentId;
+    }
+
     private void run(long gen) {
         Log.info(ActionWorker.class, "ActionWorker başlatıldı");
         while (running && gen == generation) {
@@ -68,18 +81,26 @@ public final class ActionWorker {
                 Action action = actionQueue.poll(100);
                 if (action == null) continue;
 
-                // Duraklatılmış veya durdurulmuş iken eylem çalıştırma
+                // Mark as acting before the state check: a pause landing in between either is seen here or
+                // finds acting == true and interrupts the action, so nothing runs to the end while paused.
+                currentId = action.id();
+                acting = true;
                 FSMState state = fsm.current();
-                if (state == FSMState.PAUSED || state == FSMState.IDLE) continue;
+                if (state == FSMState.PAUSED || state == FSMState.IDLE) {
+                    acting = false;
+                    currentId = null;
+                    Thread.interrupted();
+                    continue;
+                }
 
                 fsm.transition(new Event.ActionQueued(action.id()));
-                acting = true;
                 try {
                     action.action().run();
                 } catch (ActionSteps.ActionAborted e) {
                     Log.info(ActionWorker.class, "eylem kesildi: " + action.id());
                 } finally {
                     acting = false;
+                    currentId = null;
                     Thread.interrupted(); // never leak an abort into the next action
                 }
                 fsm.transition(new Event.ActionCompleted(action.id()));

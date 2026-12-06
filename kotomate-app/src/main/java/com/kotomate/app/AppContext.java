@@ -28,6 +28,7 @@ import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.modules.RepairSwapModule;
 import com.kotomate.modules.VipStorageModule;
+import com.kotomate.modules.WeaponSwapModule;
 import com.kotomate.vision.AnchorMatcher;
 import com.kotomate.vision.BarColorLearner;
 import com.kotomate.vision.BarReader;
@@ -101,10 +102,19 @@ public class AppContext {
     private volatile ProfileConfig.Profile profile;
     private volatile PotionModule hpPotModule;
     private volatile PotionModule mpPotModule;
+    private volatile PotionModule minorPotModule;
+    private final SupplyWatch supplyWatch = new SupplyWatch();
+    /** Set by the out-of-potions "stop attack" action: farm stays off until the next start / resume. */
+    private volatile boolean attackHeld;
     private volatile MageFarmComboModule farmModule;
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
+    private volatile WeaponSwapModule weaponSwapModule;
+    private volatile CapturedFrame weaponMainSample;
+    private volatile CapturedFrame weaponRecoverySample;
+    static final String WEAPON_MAIN_TEMPLATE = "weapon_main";
+    static final String WEAPON_RECOVERY_TEMPLATE = "weapon_recovery";
     private volatile CapturedFrame vipEmptySample;
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
     private volatile CapturedFrame inventoryAnchorSample;
@@ -119,6 +129,7 @@ public class AppContext {
     private volatile long lastChatOcrMs = Long.MIN_VALUE;
     private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
     private volatile boolean running;
+    private volatile String pauseReason;
 
     private MainWorker mainWorker;
     private ActionWorker actionWorker;
@@ -181,11 +192,14 @@ public class AppContext {
         inventoryAnchorSample = loadSample(INVENTORY_ANCHOR_TEMPLATE);
         deathSample = loadSample(DEATH_TEMPLATE);
         disconnectSample = loadSample(DISCONNECT_TEMPLATE);
+        weaponMainSample = loadSample(WEAPON_MAIN_TEMPLATE);
+        weaponRecoverySample = loadSample(WEAPON_RECOVERY_TEMPLATE);
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
+        this.hotkeyListener.register(KeyCode.F11, this::resume);
     }
 
     /** Template referanslarını classpath (IDE / fat JAR) ve harici dizinden yükle. */
@@ -306,7 +320,9 @@ public class AppContext {
         this.barSpecs = List.of(updated.hpBar(), updated.mpBar());
         dryRunInput.setDryRun(updated.safety().dryRun());
         boolean potsChanged = !old.hpPot().equals(updated.hpPot()) || !old.mpPot().equals(updated.mpPot())
-                || !old.mainSkillBar().equals(updated.mainSkillBar());
+                || !old.mainSkillBar().equals(updated.mainSkillBar())
+                || !old.supply().minor().equals(updated.supply().minor())
+                || old.supply().minorMinMp() != updated.supply().minorMinMp();
         if (potsChanged) rebuildModules(false);
         notifyProfile(updated);
     }
@@ -418,6 +434,43 @@ public class AppContext {
     }
 
     /** Stores one VIP calibration point: slot1, slotLast, button or vipSlot1. */
+    public WeaponSwapModule weaponSwapModule() {
+        return weaponSwapModule;
+    }
+
+    /**
+     * Learns what the main ({@code recovery} false) or recovery weapon looks like where it is worn; the picked
+     * point also becomes the worn-weapon slot. Pick while that weapon is equipped and the inventory is open.
+     */
+    public synchronized boolean onWeaponSamplePicked(boolean recovery, ProfileConfig.Point2D screenPt,
+                                                     ProfileConfig.Point2D framePt, CapturedFrame frame) {
+        if (screenPt == null || framePt == null || frame == null) return false;
+        CapturedFrame sample = SlotProbe.cropCentered(frame, framePt.x(), framePt.y(), INVENTORY_ANCHOR_SIZE,
+                INVENTORY_ANCHOR_SIZE);
+        if (sample == null) return false;
+        try {
+            FrameSaver.save(sample, recovery ? WEAPON_RECOVERY_TEMPLATE : WEAPON_MAIN_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "silah örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        if (recovery) weaponRecoverySample = sample;
+        else weaponMainSample = sample;
+        updateProfile(profile.withWeaponSwap(profile.weaponSwap().withEquippedSlot(screenPt)));
+        return true;
+    }
+
+    public CapturedFrame weaponSample(boolean recovery) {
+        return recovery ? weaponRecoverySample : weaponMainSample;
+    }
+
+    public synchronized void onWeaponSwapSlotPicked(ProfileConfig.Point2D pt) {
+        updateProfile(profile.withWeaponSwap(profile.weaponSwap().withSwapSlot(pt)));
+    }
+
+    public synchronized void onTownClickPicked(ProfileConfig.Point2D pt) {
+        updateProfile(profile.withSupply(profile.supply().withTownClick(pt)));
+    }
+
     public synchronized void onVipPointPicked(String kind, ProfileConfig.Point2D pt) {
         if (pt == null) return;
         ProfileConfig.VipConfig v = profile.vip();
@@ -666,8 +719,11 @@ public class AppContext {
         return gameWatch;
     }
 
+    private static final BarSpec DEFAULT_HP_BAR = ProfileConfig.defaultProfile().hpBar();
+    private static final BarSpec DEFAULT_MP_BAR = ProfileConfig.defaultProfile().mpBar();
+
     private boolean hpCalibrated() {
-        return !sameRegion(profile.hpBar(), ProfileConfig.defaultProfile().hpBar());
+        return !sameRegion(profile.hpBar(), DEFAULT_HP_BAR);
     }
 
     GameWatch.Reading watchReading(CapturedFrame frame, long nowMs) {
@@ -684,12 +740,86 @@ public class AppContext {
     }
 
     private void watch(CapturedFrame frame) {
-        GameWatch.Alarm alarm = gameWatch.feed(watchReading(frame, System.currentTimeMillis()), profile.safety());
-        if (alarm != null) onAlarm(alarm);
+        long now = System.currentTimeMillis();
+        GameWatch.Reading r = watchReading(frame, now);
+        GameWatch.Alarm alarm = gameWatch.feed(r, profile.safety());
+        if (alarm != null) {
+            onAlarm(alarm);
+            return;
+        }
+        ProfileConfig.Profile p = profile;
+        OptionalDouble mp = sameRegion(p.mpBar(), DEFAULT_MP_BAR) ? OptionalDouble.empty()
+                : OptionalDouble.of(barReader.read(frame, p.mpBar()));
+        SupplyWatch.Event e = supplyWatch.feed(now, r.hp(), mp, p.hpPot(), p.mpPot(), p.supply());
+        if (e != null) onSupplyEvent(e);
+    }
+
+    void onSupplyEvent(SupplyWatch.Event e) {
+        ProfileConfig.SupplyConfig s = profile.supply();
+        if (e == SupplyWatch.Event.LOW_HP_TOWN) {
+            town(e.text());
+            return;
+        }
+        switch (s.potOutAction()) {
+            case TOWN -> town(e.text());
+            case STOP_ATTACK -> holdAttack(e.text());
+            default -> {
+                Log.warn("AppContext", e.text());
+                alarmSound();
+                notifier.alert(e.name(), e.text() + ".");
+            }
+        }
+    }
+
+    /** Stops farming (potions keep going) until the next start / resume. */
+    private void holdAttack(String reason) {
+        attackHeld = true;
+        actionQueue.retainIf(a -> !a.id().startsWith("farm-"));
+        if (actionWorker != null) actionWorker.abortCurrentUnless(id -> !id.startsWith("farm-"));
+        pauseReason = "Saldırı durduruldu: " + reason;
+        Log.warn("AppContext", "Saldırı durduruldu: " + reason);
+        alarmSound();
+        notifier.alert("ATTACK_HELD", reason + ". Saldırı durduruldu, potlar çalışmaya devam ediyor.");
+        blackBox.dump("saldiri durduruldu");
+    }
+
+    /**
+     * Town: drop everything but potions, then one high-priority action presses the town slot (and the optional
+     * click) and pauses the bot. Without a town setup it just pauses.
+     */
+    void town(String reason) {
+        ProfileConfig.SupplyConfig s = profile.supply();
+        alarmSound();
+        notifier.alert("TOWN", reason + (s.townReady() ? ". Town atılıyor, bot duraklatılacak."
+                : ". Bot duraklatıldı."));
+        if (!s.townReady()) {
+            pause(reason + " (town ayarı yok)");
+            return;
+        }
+        actionQueue.retainIf(a -> a.id().startsWith("potion-"));
+        if (actionWorker != null) actionWorker.abortCurrentUnless(id -> id.startsWith("potion-"));
+        KeyCode bar = key(s.townBarKey(), KeyCode.F1);
+        KeyCode slot = s.townSlotKey().isBlank() ? null : key(s.townSlotKey(), null);
+        ProfileConfig.Point2D click = s.townClick();
+        Log.warn("AppContext", "Town: " + reason);
+        actionQueue.offer(new com.kotomate.core.action.Action("town", 50, () -> {
+            inputProvider.tap(bar);
+            if (slot != null) inputProvider.tap(slot);
+            if (click != null) {
+                try {
+                    Thread.sleep(400);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                inputProvider.leftClick(click.x(), click.y());
+            }
+            Thread.ofVirtual().start(() -> pause("town atıldı: " + reason));
+        }));
     }
 
     void onAlarm(GameWatch.Alarm alarm) {
         pause(alarm.text());
+        alarmSound();
         notifier.alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
     }
 
@@ -847,11 +977,21 @@ public class AppContext {
                 key(c.slotKey(), KeyCode.DIGIT_1), mainBar, c.returnToMainBar(), c.cooldownMs(), 20);
     }
 
+    /** Minör: an HP potion-like skill used only while MP is at least the configured minimum. */
+    private PotionModule buildMinor(ProfileConfig.SupplyConfig s, KeyCode mainBar) {
+        PotConfig c = s.minor();
+        double minMp = s.minorMinMp();
+        return new PotionModule(inputProvider, "hp", c.threshold(), key(c.barKey(), mainBar),
+                key(c.slotKey(), KeyCode.DIGIT_8), mainBar, c.returnToMainBar(), Math.max(1, c.cooldownMs()), 19,
+                "minor", snap -> snap.bar("mp").orElse(1.0) >= minMp);
+    }
+
     /** Pot modüllerini profilden yeniden kur; farm modülü canlı supplier ile bir kez kurulur. */
     private void rebuildModules(boolean includeFarm) {
         KeyCode mainBar = key(profile.mainSkillBar(), KeyCode.F1);
         hpPotModule = buildPot("hp", profile.hpPot(), mainBar);
         mpPotModule = buildPot("mp", profile.mpPot(), mainBar);
+        minorPotModule = buildMinor(profile.supply(), mainBar);
         if (includeFarm) {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
@@ -861,20 +1001,27 @@ public class AppContext {
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
-            modules.addAll(List.of(hpPotModule, mpPotModule, farmModule, tpModule, repairModule, vipModule));
+            weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
+                    () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
+            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, tpModule, repairModule,
+                    vipModule, weaponSwapModule));
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
+            modules.set(2, minorPotModule);
         }
     }
 
     private boolean profileEnabled(AutomationModule m) {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
+        if (m == minorPotModule) return profile.supply().minor().enabled();
+        if (m == farmModule && attackHeld) return false;
         if (m == farmModule) return profile.farm().enabled();
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();
+        if (m == weaponSwapModule) return profile.weaponSwap().enabled();
         return true;
     }
 
@@ -920,7 +1067,7 @@ public class AppContext {
     }
 
     /** MainWorker başlat — MainWorker gerçek yakalama-analiz-döngüsünü yürütür. */
-    public MainWorker start() {
+    public synchronized MainWorker start() {
         if (mainWorker == null) {
             mainWorker = MainWorker.builder(captureSource, visionEngine, fsm, actionQueue, snapshotPublisher)
                     .liveBars(() -> barSpecs)
@@ -928,7 +1075,7 @@ public class AppContext {
                     .liveRegion(this::targetRegion)
                     .liveProfile(() -> profile)
                     .onCritGuard(this::critPause)
-                    .critExempt(m -> m == hpPotModule || m == mpPotModule)
+                    .critExempt(m -> m == hpPotModule || m == mpPotModule || m == minorPotModule)
                     .onCritHold(this::critHold)
                     .modules(modules)
                     .pollIntervalMs(appConfig.pollIntervalMs())
@@ -938,7 +1085,12 @@ public class AppContext {
                     .build();
         }
         fsm.transition(new Event.RunRequested());
+        pauseReason = null;
+        attackHeld = false;
         gameWatch.reset();
+        supplyWatch.reset();
+        weaponSwapModule.reset();
+        blackBox.clearFrames();
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
@@ -949,7 +1101,7 @@ public class AppContext {
     }
 
     /** MainWorker ve ActionWorker durdur; kuyruğu boşalt, basılı tuşları bırak, FSM'i IDLE'a al. */
-    public void stop() {
+    public synchronized void stop() {
         setRunning(false);
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
@@ -961,13 +1113,15 @@ public class AppContext {
     /** HP critical: drop everything but potions and stop the running non-potion action; potions keep going. */
     private void critHold() {
         int dropped = actionQueue.retainIf(a -> a.id().startsWith("potion-"));
-        if (actionWorker != null) actionWorker.abortCurrent();
+        // Never cut a running potion: it is what keeps the character alive right now.
+        if (actionWorker != null) actionWorker.abortCurrentUnless(id -> id.startsWith("potion-"));
         Log.warn("AppContext", "Kritik can: yalnızca pot (" + dropped + " eylem iptal)");
         blackBox.dump("kritik can");
     }
 
     private void critPause() {
         pause("kritik can eşiği uzun sürdü");
+        alarmSound();
         notifier.alert("CRIT", "Can 10 saniyeden uzun kritik kaldı. Bot duraklatıldı.");
     }
 
@@ -982,7 +1136,32 @@ public class AppContext {
         if (actionWorker != null) actionWorker.abortCurrent();
         inputProvider.releaseAll();
         Log.warn("AppContext", "Duraklatıldı: " + reason);
+        pauseReason = reason;
         blackBox.dump(reason);
+    }
+
+    /** Why the bot paused itself last (null after resume / start). */
+    public String pauseReason() {
+        return pauseReason;
+    }
+
+    /** Extra global hotkey (e.g. F10 start / stop from the window); callbacks run on the hook thread. */
+    public void registerHotkey(KeyCode key, Runnable callback) {
+        hotkeyListener.register(key, callback);
+    }
+
+    /** Three short beeps for alarms the user must notice (death, disconnect, out of potions). */
+    static void alarmSound() {
+        Thread.ofVirtual().name("Alarm").start(() -> {
+            try {
+                for (int i = 0; i < 3; i++) {
+                    java.awt.Toolkit.getDefaultToolkit().beep();
+                    Thread.sleep(350);
+                }
+            } catch (InterruptedException | RuntimeException | Error ignored) {
+                // headless / no sound device
+            }
+        });
     }
 
     /**
@@ -1025,8 +1204,18 @@ public class AppContext {
         if (v.enabled() && !v.timerMode() && vipEmptySample == null) {
             issues.add("VIP Kasa otomatik modda ama boş slot örneği alınmadı (ya da Süreli moda geçin).");
         }
-        if ((r.enabled() || v.enabled()) && !inventoryAnchorReady()) {
+        ProfileConfig.WeaponSwapConfig ws = p.weaponSwap();
+        if (ws.enabled() && !ws.ready()) {
+            issues.add("Recovery silahı açık ama yedek silah slotu seçilmedi (sürükle modunda takılı slot da gerekir).");
+        }
+        if ((r.enabled() || v.enabled() || ws.enabled()) && !inventoryAnchorReady()) {
             issues.add("Rpr & Değiştir / VIP Kasa için envanter referansı seçilmedi (Envanter Kontrolü kartı).");
+        }
+        ProfileConfig.SupplyConfig sup = p.supply();
+        boolean needsTown = sup.autoTown()
+                || (sup.potOutCheck() && sup.potOutAction() == ProfileConfig.PotOutAction.TOWN);
+        if (needsTown && !sup.townReady()) {
+            issues.add("Otomatik town açık ama town slotu ya da town noktası seçilmedi (Autopot → Town).");
         }
         if (t.enabled() && !chatReader.isAvailable()) {
             issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");
@@ -1087,7 +1276,10 @@ public class AppContext {
 
     /** Duraklatılmış FSM'i devam ettir. */
     public void resume() {
+        pauseReason = null;
+        attackHeld = false;
         gameWatch.reset();
+        supplyWatch.reset();
         fsm.transition(new Event.ResumeRequested());
     }
 

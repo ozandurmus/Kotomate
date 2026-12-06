@@ -133,6 +133,12 @@ public final class BlackBoxRecorder {
         }
     }
 
+    /** Drops buffered frames (new run): a dump never shows the screen of an earlier session. */
+    public synchronized void clearFrames() {
+        frames.clear();
+        lastFrameMs = Long.MIN_VALUE;
+    }
+
     public synchronized int frameCount() {
         return frames.size();
     }

@@ -158,7 +158,8 @@ public final class VipStorageModule implements AutomationModule {
             }
         } finally {
             deposited.addAndGet(done);
-            if (cfg.closeWithEsc()) input.tap(KeyCode.ESCAPE);
+            // After F12 / stop nothing more is sent; the user takes over.
+            if (cfg.closeWithEsc() && !Thread.currentThread().isInterrupted()) input.tap(KeyCode.ESCAPE);
         }
         dumps.incrementAndGet();
     }

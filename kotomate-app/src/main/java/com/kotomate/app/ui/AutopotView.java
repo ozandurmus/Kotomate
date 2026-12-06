@@ -1,6 +1,10 @@
 package com.kotomate.app.ui;
 
 import com.kotomate.app.AppContext;
+import com.kotomate.app.CalibrationDialog.PointPick;
+import com.kotomate.core.config.ProfileConfig.Point2D;
+import com.kotomate.core.config.ProfileConfig.PotOutAction;
+import com.kotomate.core.config.ProfileConfig.SupplyConfig;
 import com.kotomate.core.config.BarSpec;
 import com.kotomate.core.config.ProfileConfig.PotConfig;
 import com.kotomate.core.config.ProfileConfig.Profile;
@@ -15,20 +19,53 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.kotomate.app.ui.UiKit.*;
 
-/** Autopot page: HP / MP potion cards with a live bar preview, plus the crit guard. */
+/**
+ * Autopot page: HP / MP potion cards with a live bar preview, Minör, the crit guard, and what to do when the
+ * potions run out or HP gets too low (warn, town, stop attacking).
+ */
 public final class AutopotView extends ProfileView {
     private final PotCard hpCard;
     private final PotCard mpCard;
     private final CheckBox critBox =
             new CheckBox("Kritik Can Güvenliği (can eşiğin altına düşerse her şeyi duraklat)");
     private final TextField critThreshold = new TextField();
+    // Minör
+    private final CheckBox minorOn = new CheckBox("Aktif");
+    private final ComboBox<String> minorBar = combo(BAR_KEYS);
+    private final ComboBox<String> minorSlot = combo(SLOTS);
+    private final CheckBox minorReturn = new CheckBox("Ana bara dön");
+    private final TextField minorHp = new TextField();
+    private final TextField minorMinMp = new TextField();
+    private final TextField minorCooldown = new TextField();
+    // pot out / town
+    private final CheckBox potOut = new CheckBox("Pot bitince algıla");
+    private final ComboBox<String> potOutAction = combo(List.of(ACT_WARN, ACT_TOWN, ACT_STOP));
+    private final CheckBox autoTown = new CheckBox("Can şu yüzdenin altına düşerse town at");
+    private final TextField autoTownHp = new TextField();
+    private final ComboBox<String> townBar = combo(BAR_KEYS);
+    private final ComboBox<String> townSlot = combo(withNone(SLOTS));
+    private final Label townClick = new Label("(yok)");
     private final Node node;
+    private static final String ACT_WARN = "Uyar (sesli + bildirim)";
+    private static final String ACT_TOWN = "Town at ve duraklat";
+    private static final String ACT_STOP = "Saldırıyı kes (pot devam)";
+    private static final String NONE = "-";
 
-    public AutopotView(AppContext ctx, Consumer<Profile> sink, Consumer<String> onPickBar) {
+    private static List<String> withNone(List<String> items) {
+        List<String> out = new java.util.ArrayList<>();
+        out.add(NONE);
+        out.addAll(items);
+        return out;
+    }
+
+    public AutopotView(AppContext ctx, Consumer<Profile> sink, Consumer<String> onPickBar,
+                       BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
         hpCard = new PotCard("hp", onPickBar);
         mpCard = new PotCard("mp", onPickBar);
@@ -36,7 +73,33 @@ public final class AutopotView extends ProfileView {
         critThreshold.setPrefColumnCount(4);
         onCommit(critThreshold, this::commit);
         VBox crit = card(title("Güvenlik"), critBox, row(10, new Label("Kritik eşik (%)"), critThreshold));
-        node = scroll(new VBox(12, hpCard.node, mpCard.node, crit));
+
+        for (TextField f : List.of(minorHp, minorMinMp, autoTownHp)) f.setPrefColumnCount(4);
+        minorCooldown.setPrefColumnCount(6);
+        for (CheckBox c : List.of(minorOn, minorReturn, potOut, autoTown)) c.setOnAction(e -> commit());
+        for (ComboBox<String> c : List.of(minorBar, minorSlot, potOutAction, townBar, townSlot)) {
+            c.setOnAction(e -> commit());
+        }
+        for (TextField f : List.of(minorHp, minorMinMp, minorCooldown, autoTownHp)) onCommit(f, this::commit);
+        VBox minor = card(title("Minör"),
+                row(10, minorOn, new Label("Skill Bar"), minorBar, new Label("Slot"), minorSlot, minorReturn),
+                row(10, new Label("Can eşiği (%)"), minorHp, new Label("En az MP (%)"), minorMinMp,
+                        new Label("Bekleme (ms)"), minorCooldown),
+                muted("Can eşiğin altındayken ve mana yeterliyse basılır; HP potundan önce devreye girer."));
+
+        Button pickTown = tonal("Town Noktası Seç", () -> pickPoint.accept(
+                "Town butonu (tuştan sonra tıklanacak yer)", p -> Thread.ofVirtual().start(
+                        () -> ctx.onTownClickPicked(p.screen()))));
+        Button clearTown = danger("Sil", () -> Thread.ofVirtual().start(() -> ctx.onTownClickPicked(null)));
+        VBox supply = card(title("Pot Bitince / Town"),
+                row(10, potOut, potOutAction),
+                muted("Pota basıldığı halde bar birkaç bekleme süresi boyunca hiç yükselmezse pot bitti sayılır."),
+                row(10, autoTown, autoTownHp),
+                sectionLabel("TOWN NASIL ATILIR"),
+                row(10, new Label("Skill Bar"), townBar, new Label("Slot"), townSlot),
+                row(10, pickTown, townClick, clearTown),
+                muted("Town parşömeni slotu ve / veya tuştan sonra tıklanacak town butonu. Town sonrası bot duraklar."));
+        node = scroll(new VBox(12, hpCard.node, mpCard.node, minor, crit, supply));
     }
 
     @Override
@@ -50,6 +113,27 @@ public final class AutopotView extends ProfileView {
         mpCard.show(p.mpPot(), p.mpBar());
         critThreshold.setText(Long.toString(Math.round(p.critThreshold() * 100)));
         critBox.setSelected(p.critGuardEnabled());
+        SupplyConfig s = p.supply();
+        PotConfig m = s.minor();
+        minorOn.setSelected(m.enabled());
+        minorBar.setValue(m.barKey());
+        minorSlot.setValue(slotLabel(m.slotKey()));
+        minorReturn.setSelected(m.returnToMainBar());
+        minorHp.setText(Long.toString(Math.round(m.threshold() * 100)));
+        minorMinMp.setText(Long.toString(Math.round(s.minorMinMp() * 100)));
+        minorCooldown.setText(Long.toString(m.cooldownMs()));
+        potOut.setSelected(s.potOutCheck());
+        potOutAction.setValue(switch (s.potOutAction()) {
+            case WARN -> ACT_WARN;
+            case TOWN -> ACT_TOWN;
+            case STOP_ATTACK -> ACT_STOP;
+        });
+        autoTown.setSelected(s.autoTown());
+        autoTownHp.setText(Long.toString(Math.round(s.autoTownHp() * 100)));
+        townBar.setValue(s.townBarKey());
+        townSlot.setValue(s.townSlotKey().isBlank() ? NONE : slotLabel(s.townSlotKey()));
+        Point2D c = s.townClick();
+        townClick.setText(c == null ? "(yok)" : "(" + c.x() + ", " + c.y() + ")");
     }
 
     private void commit() {
@@ -58,7 +142,24 @@ public final class AutopotView extends ProfileView {
         push(p.withHpPot(hpCard.read(p.hpPot()))
                 .withMpPot(mpCard.read(p.mpPot()))
                 .withCritGuardEnabled(critBox.isSelected())
-                .withCritThreshold(clamp01(parseD(critThreshold.getText(), p.critThreshold() * 100) / 100.0)));
+                .withCritThreshold(clamp01(parseD(critThreshold.getText(), p.critThreshold() * 100) / 100.0))
+                .withSupply(readSupply(p.supply())));
+    }
+
+    private SupplyConfig readSupply(SupplyConfig s) {
+        PotConfig m = s.minor();
+        PotConfig minor = new PotConfig(minorOn.isSelected(), valueOr(minorBar, m.barKey()),
+                slotKey(minorSlot, m.slotKey()), clamp01(parseD(minorHp.getText(), m.threshold() * 100) / 100.0),
+                Math.max(1, (long) parseD(minorCooldown.getText(), m.cooldownMs())), minorReturn.isSelected());
+        String action = valueOr(potOutAction, ACT_WARN);
+        PotOutAction a = ACT_TOWN.equals(action) ? PotOutAction.TOWN
+                : ACT_STOP.equals(action) ? PotOutAction.STOP_ATTACK : PotOutAction.WARN;
+        String slot = townSlot.getValue() == null || NONE.equals(townSlot.getValue()) ? ""
+                : "DIGIT_" + townSlot.getValue();
+        return s.withMinor(minor, clamp01(parseD(minorMinMp.getText(), s.minorMinMp() * 100) / 100.0))
+                .withPotOut(potOut.isSelected(), a)
+                .withAutoTown(autoTown.isSelected(), clamp01(parseD(autoTownHp.getText(), s.autoTownHp() * 100) / 100.0))
+                .withTownKeys(valueOr(townBar, s.townBarKey()), slot);
     }
 
     /** Shows the latest live crop / reading for one bar. */

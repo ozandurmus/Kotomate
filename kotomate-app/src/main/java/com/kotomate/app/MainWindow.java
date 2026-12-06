@@ -110,11 +110,11 @@ public class MainWindow {
         this.ctx = ctx;
         Consumer<Profile> sink = this::push;
         FarmView farm = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint));
-        autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar));
-        MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick));
         BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pick = (title, cb) -> {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
+        autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick);
+        MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick));
         repairView = new RepairView(ctx, sink, pick);
         vipView = new VipView(ctx, sink, pick);
         safetyView = new SafetyView(ctx, sink, pick);
@@ -233,7 +233,8 @@ public class MainWindow {
         hudBox.selectedProperty().addListener((o, a, on) -> hud.setVisible(on, stylesheets()));
         CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
-        Label hint = new Label("F12 = Acil Durdur");
+        Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur");
+        hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
         VBox viewBox = new VBox(8, viewTitle, hudBox, regionsBox, hint);
         viewBox.setPadding(new Insets(0, 6, 0, 10));
@@ -430,7 +431,11 @@ public class MainWindow {
         paused = s.state() == FSMState.PAUSED;
         pauseButton.setText(paused ? "Devam" : "Duraklat (F12)");
         queueLabel.setText("Kuyruk: " + s.queuedActions());
-        statusLabel.setText("Çerçeve " + s.frameIndex());
+        String reason = ctx.pauseReason();
+        statusLabel.setText(reason == null ? "Çerçeve " + s.frameIndex()
+                : (paused ? "Duraklatıldı: " : "") + reason + "  (F11 = Devam)");
+        statusLabel.getStyleClass().remove("km-status-alert");
+        if (reason != null) statusLabel.getStyleClass().add("km-status-alert");
         setStateChip(s.state());
         String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
         hud.setText(dry + stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
@@ -500,6 +505,11 @@ public class MainWindow {
     /** Opens a point picker with a title; the callback receives the picked point and its frame. */
     public void setPointPicker(BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker) {
         this.pointPicker = pointPicker;
+    }
+
+    /** F10: same as pressing the start / stop button (start still runs the pre-flight check). */
+    public void toggleStartStop() {
+        startButton.fire();
     }
 
     public BorderPane getRoot() {

@@ -5,6 +5,8 @@ import com.kotomate.app.CalibrationDialog.PointPick;
 import com.kotomate.core.config.ProfileConfig.Point2D;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.config.ProfileConfig.RepairConfig;
+import com.kotomate.core.config.ProfileConfig.WeaponSwapConfig;
+import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -40,6 +42,17 @@ public final class RepairView extends ProfileView {
     private final VBox swapList = new VBox(8);
     private final Label manualHint = muted("");
     private final InventoryAnchorCard inventory;
+    // recovery weapon swap
+    private final CheckBox swapOn = new CheckBox("Aktif");
+    private final ComboBox<String> swapBar = combo(List.of("MP", "HP"));
+    private final TextField swapLow = new TextField();
+    private final TextField swapHigh = new TextField();
+    private final CheckBox swapDrag = new CheckBox("Sağ tık yerine sürükle-bırak");
+    private final Label swapSlot = new Label("(seçilmedi)");
+    private final Label wornSlot = new Label("(seçilmedi)");
+    private final ImageView mainThumb = new ImageView();
+    private final ImageView recoveryThumb = new ImageView();
+    private final Label swapInfo = muted("");
     private final Node node;
 
     public RepairView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
@@ -87,7 +100,35 @@ public final class RepairView extends ProfileView {
         VBox swap = card(title("Yedek İtemler"), swapEnabled, toggleInv,
                 muted("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."),
                 addItem, swapList, row(10, equipNow, manualHint));
-        node = scroll(new VBox(12, watch, inventory.node(), hammer, swap));
+        for (ImageView v : List.of(mainThumb, recoveryThumb)) {
+            v.setPreserveRatio(true);
+            v.setSmooth(false);
+            v.setFitHeight(28);
+        }
+        swapLow.setPrefColumnCount(4);
+        swapHigh.setPrefColumnCount(4);
+        swapOn.setOnAction(e -> commitSwap());
+        swapDrag.setOnAction(e -> commitSwap());
+        swapBar.setOnAction(e -> commitSwap());
+        onCommit(swapLow, this::commitSwap);
+        onCommit(swapHigh, this::commitSwap);
+        Button pickSwapSlot = tonal("Yedek Silah Slotu", () -> pickPoint.accept(
+                "Envanterde bekleyen diğer silah (envanter açıkken)", pick -> Thread.ofVirtual().start(
+                        () -> ctx.onWeaponSwapSlotPicked(pick.screen()))));
+        Button pickMain = tonal("Ana Silah Örneği", () -> pickPoint.accept(
+                "Ana silah TAKILIYKEN takılı silah slotu", pick -> learnWeapon(false, pick)));
+        Button pickRecovery = tonal("Recovery Silah Örneği", () -> pickPoint.accept(
+                "Recovery silah TAKILIYKEN takılı silah slotu", pick -> learnWeapon(true, pick)));
+        VBox recovery = card(title("Recovery Silahı (HP / MP'ye göre)"),
+                row(10, swapOn, swapBar, new Label("şunun altına düşünce tak (%)"), swapLow,
+                        new Label("şunun üstüne çıkınca ana silaha dön (%)"), swapHigh),
+                muted("Örn. Mage: MP %30 altında MP recovery asası, %90 üstünde ana asa. Takılı olmayan silah hep"),
+                muted("aynı envanter slotunda durur; sağ tık iki silahı yer değiştirir."),
+                row(10, pickSwapSlot, swapSlot, swapDrag),
+                row(10, pickMain, mainThumb, pickRecovery, recoveryThumb, wornSlot),
+                muted("Örnekler isteğe bağlı: takılı silahı tanıyıp yanlışsa düzeltir, doğruysa hiç tıklamaz."),
+                swapInfo);
+        node = scroll(new VBox(12, watch, inventory.node(), hammer, swap, recovery));
     }
 
     @Override
@@ -112,6 +153,36 @@ public final class RepairView extends ProfileView {
         swapEnabled.setSelected(r.swapEnabled());
         toggleInv.setSelected(r.toggleInventory());
         rebuildSwapList(r.swapItems());
+        WeaponSwapConfig ws = p.weaponSwap();
+        swapOn.setSelected(ws.enabled());
+        swapBar.setValue("hp".equals(ws.bar()) ? "HP" : "MP");
+        swapLow.setText(Long.toString(Math.round(ws.low() * 100)));
+        swapHigh.setText(Long.toString(Math.round(ws.high() * 100)));
+        swapDrag.setSelected(ws.drag());
+        Point2D ss = ws.swapSlot();
+        swapSlot.setText(ss == null ? "(seçilmedi)" : "(" + ss.x() + ", " + ss.y() + ")");
+        wornSlot.setText(ws.equippedSlot() == null ? "takılı slot: (seçilmedi)"
+                : "takılı slot: (" + ws.equippedSlot().x() + ", " + ws.equippedSlot().y() + ")");
+        mainThumb.setImage(ctx.weaponSample(false) == null ? null : toImage(ctx.weaponSample(false)));
+        recoveryThumb.setImage(ctx.weaponSample(true) == null ? null : toImage(ctx.weaponSample(true)));
+    }
+
+    private void learnWeapon(boolean recovery, PointPick pick) {
+        Thread.ofVirtual().start(() -> {
+            boolean ok = ctx.onWeaponSamplePicked(recovery, pick.screen(), pick.local(), pick.frame());
+            if (!ok) Platform.runLater(() -> swapInfo.setText("Seçim ekran dışında, tekrar deneyin."));
+        });
+    }
+
+    private void commitSwap() {
+        if (refreshing()) return;
+        Profile p = ctx.profile();
+        WeaponSwapConfig w = p.weaponSwap();
+        String bar = "HP".equals(swapBar.getValue()) ? "hp" : "mp";
+        push(p.withWeaponSwap(w.withEnabled(swapOn.isSelected())
+                .withRule(bar, clamp01(parseD(swapLow.getText(), w.low() * 100) / 100.0),
+                        clamp01(parseD(swapHigh.getText(), w.high() * 100) / 100.0))
+                .withDrag(swapDrag.isSelected())));
     }
 
     private void commit() {

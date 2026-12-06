@@ -36,7 +36,8 @@ public final class BarReader {
     /**
      * Column-based fill: a column counts as filled when >= 50% of its pixels match the spec's HSV filter. The fill
      * ends at the right-most filled column that is reachable from the left edge across gaps of at most
-     * {@link #maxGap(int)} columns, so the white HP/MP numbers drawn on the bar do not cut the reading short.
+     * {@link #maxGap(int)} columns, so the white HP/MP numbers drawn on the bar do not cut the reading short. The same
+     * tolerance applies at the left edge, so a selection a pixel or two wider than the bar does not read 0.
      */
     public double read(CapturedFrame frame, BarSpec spec) {
         int clampedX = Math.max(0, spec.x());
@@ -57,8 +58,8 @@ public final class BarReader {
             if (filledRows * 2 >= clampedH) {
                 filledUpTo = i + 1;
                 gap = 0;
-            } else if (filledUpTo == 0 || ++gap > maxGap) {
-                break;
+            } else if (++gap > maxGap) {
+                break; // also covers a selection that starts a few columns left of the bar
             }
         }
         return (double) filledUpTo / clampedW;

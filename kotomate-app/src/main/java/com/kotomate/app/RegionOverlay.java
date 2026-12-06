@@ -24,6 +24,7 @@ public final class RegionOverlay {
     }
 
     private static final int PAD = 2;
+    private static final double LABEL_H = 14;
 
     private final List<Stage> stages = new ArrayList<>();
     private ProfileConfig.Profile profile;
@@ -99,18 +100,20 @@ public final class RegionOverlay {
 
         static Stage buildStage(OverlayBox box) {
             Color color = Color.web(box.colorHex());
-            double w = box.width() + 2.0 * PAD;
-            double h = box.height() + 2.0 * PAD;
+            double w = Math.max(box.width() + 2.0 * PAD, 60);
+            double boxH = box.height() + 2.0 * PAD;
+            double h = boxH + LABEL_H;
 
-            Rectangle rect = new Rectangle(1, 1, w - 2, h - 2);
+            // The label sits under the frame so it never covers the pixels being read.
+            Rectangle rect = new Rectangle(1, 1, box.width() + 2.0 * PAD - 2, boxH - 2);
             rect.setFill(Color.TRANSPARENT);
             rect.setStroke(color);
             rect.setStrokeWidth(2);
             rect.setMouseTransparent(true);
 
             Label tag = new Label(box.label());
-            tag.setLayoutX(PAD);
-            tag.setLayoutY(PAD);
+            tag.setLayoutX(0);
+            tag.setLayoutY(boxH + 1);
             tag.setMouseTransparent(true);
             tag.setStyle("-fx-font-size: 9px; -fx-text-fill: white; -fx-padding: 0 3 0 3;"
                     + " -fx-background-radius: 6; -fx-background-color: rgba(0,0,0,0.55);");

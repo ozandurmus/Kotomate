@@ -3,6 +3,7 @@ package com.kotomate.app;
 import com.kotomate.core.config.ProductConfig;
 import com.kotomate.core.logging.Log;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
@@ -37,10 +38,11 @@ public class Main extends Application {
             return true;
         });
 
-        window.setOnStop(() -> {
+        // Stopping joins both workers (up to a few seconds): never on the FX thread.
+        window.setOnStop(() -> Thread.ofVirtual().name("Stop").start(() -> {
             context.stop();
             Log.info(Main.class, "Kotomate durdu");
-        });
+        }));
 
         regionOverlay = new RegionOverlay();
         regionOverlay.update(context.profile());
@@ -48,6 +50,8 @@ public class Main extends Application {
         context.addProfileListener(regionOverlay::update);
 
         window.setOnPause(context::emergencyStop);
+        context.registerHotkey(com.kotomate.input.KeyCode.F10,
+                () -> Platform.runLater(window::toggleStartStop));
         window.setOnResume(context::resume);
 
         calibDialog = new CalibrationDialog(context.captureSource());

@@ -44,6 +44,20 @@ public final class HumanizedInputProvider implements InputProvider {
         this.gaps = gaps;
     }
 
+    /**
+     * Runs one complete input (press, hold, release, gap) with real timing even if the thread was interrupted
+     * (F12 / crit abort): a key sent with a 0 ms hold may be dropped by the game. The interrupt is restored
+     * afterwards so the caller still stops at its next safe point.
+     */
+    private void whole(Runnable input) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            input.run();
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
     private void pause(long ms) {
         try {
             sleeper.sleep(ms);
@@ -77,6 +91,10 @@ public final class HumanizedInputProvider implements InputProvider {
 
     @Override
     public void tap(KeyCode key) {
+        whole(() -> tapNow(key));
+    }
+
+    private void tapNow(KeyCode key) {
         delegate.pressKey(key);
         try {
             sleeper.sleep(timing.sampleHoldMs(rng));
@@ -105,6 +123,10 @@ public final class HumanizedInputProvider implements InputProvider {
 
     @Override
     public void leftClick(int x, int y) {
+        whole(() -> leftClickNow(x, y));
+    }
+
+    private void leftClickNow(int x, int y) {
         delegate.moveMouse(x, y);
         settleAfterMove();
         delegate.pressLeftMouse();
@@ -129,6 +151,10 @@ public final class HumanizedInputProvider implements InputProvider {
 
     @Override
     public void rightClick(int x, int y) {
+        whole(() -> rightClickNow(x, y));
+    }
+
+    private void rightClickNow(int x, int y) {
         delegate.moveMouse(x, y);
         settleAfterMove();
         delegate.pressRightMouse();
