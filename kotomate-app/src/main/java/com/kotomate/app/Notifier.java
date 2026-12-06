@@ -31,6 +31,11 @@ public final class Notifier {
     /** One HTTP POST; returns the status code (or throws). Replaceable in tests. */
     public interface Transport {
         Response post(String url, String contentType, String body) throws Exception;
+
+        /** Binary POST (multipart photo upload). */
+        default Response postBytes(String url, String contentType, byte[] body) throws Exception {
+            throw new UnsupportedOperationException("binary upload not supported");
+        }
     }
 
     public record Response(int status, String body) {
@@ -55,13 +60,21 @@ public final class Notifier {
 
     /** Sends {@code text} (rate limited per {@code kind}) when alerts are enabled. */
     public void alert(String kind, String text) {
+        alert(kind, text, null);
+    }
+
+    /**
+     * Like {@link #alert(String, String)}, with a screenshot: {@code photo} (JPEG bytes, may return null) is taken on
+     * the sending thread. If the photo upload fails the text still goes out.
+     */
+    public void alert(String kind, String text, Supplier<byte[]> photo) {
         SafetyConfig c = config.get();
         if (c == null || !c.alerts() || (!c.telegramReady() && !c.discordReady())) return;
         long now = clock.getAsLong();
         Long last = lastByKind.get(kind);
         if (last != null && now - last < SAME_KIND_GAP_MS) return;
         lastByKind.put(kind, now);
-        Runnable send = () -> deliver(c, "Kotomate: " + text);
+        Runnable send = () -> deliver(c, "Kotomate: " + text, photo == null ? null : photo.get());
         if (async) Thread.ofVirtual().name("Notifier").start(send);
         else send.run();
     }
@@ -70,12 +83,12 @@ public final class Notifier {
     static final long[] RETRY_MS = {15_000, 30_000, 60_000, 120_000};
 
     /** Sends to every channel; a failed channel is retried with back-off (async mode only). */
-    private void deliver(SafetyConfig c, String text) {
+    private void deliver(SafetyConfig c, String text, byte[] photo) {
         boolean tg = c.telegramReady();
         boolean dc = c.discordReady();
         for (int attempt = 0; ; attempt++) {
-            if (tg) tg = !ok("Telegram", sendTelegram(c, text));
-            if (dc) dc = !ok("Discord", sendDiscord(c, text));
+            if (tg) tg = !ok("Telegram", photo != null ? sendTelegram(c, text, photo) : sendTelegram(c, text));
+            if (dc) dc = !ok("Discord", photo != null ? sendDiscord(c, text, photo) : sendDiscord(c, text));
             if ((!tg && !dc) || !async || attempt >= RETRY_MS.length) return;
             try {
                 Thread.sleep(RETRY_MS[attempt]);
@@ -93,6 +106,64 @@ public final class Notifier {
     private String sendTelegram(SafetyConfig c, String text) {
         return result(() -> transport.post(TELEGRAM_API + c.telegramToken() + "/sendMessage",
                 "application/x-www-form-urlencoded", "chat_id=" + enc(c.telegramChatId()) + "&text=" + enc(text)));
+    }
+
+    /** Photo with caption; falls back to plain text when the upload fails. */
+    private String sendTelegram(SafetyConfig c, String text, byte[] jpeg) {
+        String boundary = boundary();
+        byte[] body = multipart(boundary, new String[][]{{"chat_id", c.telegramChatId()},
+                {"caption", text.length() > 1000 ? text.substring(0, 1000) + "…" : text}}, "photo", jpeg);
+        String r = result(() -> transport.postBytes(TELEGRAM_API + c.telegramToken() + "/sendPhoto",
+                "multipart/form-data; boundary=" + boundary, body));
+        return "gönderildi".equals(r) ? r : sendTelegram(c, text);
+    }
+
+    private String sendDiscord(SafetyConfig c, String text, byte[] jpeg) {
+        String boundary = boundary();
+        byte[] body = multipart(boundary, new String[][]{{"payload_json",
+                "{\"content\":\"" + jsonEscape(text) + "\"}"}}, "files[0]", jpeg);
+        String r = result(() -> transport.postBytes(c.discordWebhook(), "multipart/form-data; boundary=" + boundary,
+                body));
+        return "gönderildi".equals(r) ? r : sendDiscord(c, text);
+    }
+
+    /**
+     * Direct reply to the configured Telegram chat (remote commands): not rate limited, sent on the caller's
+     * thread, independent of the alert switch.
+     */
+    public String reply(String text, byte[] jpeg) {
+        SafetyConfig c = config.get();
+        if (c == null || !c.telegramReady()) return "Telegram ayarlı değil";
+        String t = "Kotomate: " + text;
+        return jpeg != null ? sendTelegram(c, t, jpeg) : sendTelegram(c, t);
+    }
+
+    Transport transport() {
+        return transport;
+    }
+
+    private static String boundary() {
+        return "kotomate" + Long.toHexString(System.nanoTime());
+    }
+
+    /** multipart/form-data with text fields and one JPEG file part. */
+    static byte[] multipart(String boundary, String[][] fields, String fileField, byte[] jpeg) {
+        var out = new java.io.ByteArrayOutputStream(jpeg.length + 512);
+        StringBuilder head = new StringBuilder();
+        for (String[] f : fields) {
+            head.append("--").append(boundary).append("\r\n")
+                    .append("Content-Disposition: form-data; name=\"").append(f[0]).append("\"\r\n")
+                    .append("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
+                    .append(f[1]).append("\r\n");
+        }
+        head.append("--").append(boundary).append("\r\n")
+                .append("Content-Disposition: form-data; name=\"").append(fileField)
+                .append("\"; filename=\"ekran.jpg\"\r\n")
+                .append("Content-Type: image/jpeg\r\n\r\n");
+        out.writeBytes(head.toString().getBytes(StandardCharsets.UTF_8));
+        out.writeBytes(jpeg);
+        out.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return out.toByteArray();
     }
 
     private String sendDiscord(SafetyConfig c, String text) {
@@ -175,12 +246,23 @@ public final class Notifier {
 
     static Transport httpTransport() {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        return (url, contentType, body) -> {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", contentType)
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
-            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Response(resp.statusCode(), resp.body());
+        return new Transport() {
+            @Override
+            public Response post(String url, String contentType, String body) throws Exception {
+                return send(url, contentType, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public Response postBytes(String url, String contentType, byte[] body) throws Exception {
+                return send(url, contentType, HttpRequest.BodyPublishers.ofByteArray(body));
+            }
+
+            private Response send(String url, String contentType, HttpRequest.BodyPublisher body) throws Exception {
+                HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
+                        .header("Content-Type", contentType).POST(body).build();
+                HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+                return new Response(resp.statusCode(), resp.body());
+            }
         };
     }
 }

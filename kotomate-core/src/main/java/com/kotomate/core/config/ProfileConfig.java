@@ -521,10 +521,71 @@ public final class ProfileConfig {
         }
     }
 
+    /**
+     * Session limits and extras: stop after {@code maxMinutes} (0 = off) or at {@code stopAt} ("HH:mm", blank =
+     * off), a stats summary to the phone every {@code summaryMinutes} (0 = off), a screenshot with each alert,
+     * Telegram commands, a no-target watchdog ({@code noTargetSeconds}, 0 = off) and random jitter (px) around
+     * the nova points.
+     */
+    public record SessionConfig(int maxMinutes, String stopAt, int summaryMinutes, boolean alertPhotos,
+                                boolean telegramCommands, int noTargetSeconds, int novaJitterPx) {
+        public SessionConfig {
+            maxMinutes = Math.max(0, maxMinutes);
+            stopAt = stopAt == null ? "" : stopAt.strip();
+            summaryMinutes = Math.max(0, summaryMinutes);
+            noTargetSeconds = Math.max(0, noTargetSeconds);
+            novaJitterPx = Math.max(0, Math.min(60, novaJitterPx));
+        }
+
+        /** The stop time as minutes after midnight, or -1 when unset / malformed. */
+        public int stopAtMinutes() {
+            String[] hm = stopAt.split(":");
+            if (hm.length != 2) return -1;
+            try {
+                int h = Integer.parseInt(hm[0].trim());
+                int m = Integer.parseInt(hm[1].trim());
+                return h >= 0 && h < 24 && m >= 0 && m < 60 ? h * 60 + m : -1;
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+
+        public SessionConfig withLimits(int minutes, String at) {
+            return new SessionConfig(minutes, at, summaryMinutes, alertPhotos, telegramCommands, noTargetSeconds,
+                    novaJitterPx);
+        }
+
+        public SessionConfig withSummaryMinutes(int v) {
+            return new SessionConfig(maxMinutes, stopAt, v, alertPhotos, telegramCommands, noTargetSeconds,
+                    novaJitterPx);
+        }
+
+        public SessionConfig withAlertPhotos(boolean v) {
+            return new SessionConfig(maxMinutes, stopAt, summaryMinutes, v, telegramCommands, noTargetSeconds,
+                    novaJitterPx);
+        }
+
+        public SessionConfig withTelegramCommands(boolean v) {
+            return new SessionConfig(maxMinutes, stopAt, summaryMinutes, alertPhotos, v, noTargetSeconds,
+                    novaJitterPx);
+        }
+
+        public SessionConfig withNoTargetSeconds(int v) {
+            return new SessionConfig(maxMinutes, stopAt, summaryMinutes, alertPhotos, telegramCommands, v,
+                    novaJitterPx);
+        }
+
+        public SessionConfig withNovaJitterPx(int v) {
+            return new SessionConfig(maxMinutes, stopAt, summaryMinutes, alertPhotos, telegramCommands,
+                    noTargetSeconds, v);
+        }
+    }
+
     public record Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
-                          SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap) {
+                          SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                          SessionConfig session) {
         public Profile {
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
@@ -532,6 +593,15 @@ public final class ProfileConfig {
             if (safety == null) safety = defaultSafetyConfig();
             if (supply == null) supply = defaultSupplyConfig();
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
+            if (session == null) session = defaultSessionConfig();
+        }
+
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -539,7 +609,7 @@ public final class ProfileConfig {
                        TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                        SafetyConfig safety, SupplyConfig supply) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, inventoryAnchor, safety, supply, null);
+                    repair, vip, inventoryAnchor, safety, supply, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -547,14 +617,14 @@ public final class ProfileConfig {
                        TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                        SafetyConfig safety) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, inventoryAnchor, safety, null, null);
+                    repair, vip, inventoryAnchor, safety, null, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
                        boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                        TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, inventoryAnchor, null, null, null);
+                    repair, vip, inventoryAnchor, null, null, null, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -578,76 +648,81 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session);
+        }
+
+        public Profile withSession(SessionConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v);
         }
     }
 
@@ -665,6 +740,10 @@ public final class ProfileConfig {
     public static VipConfig defaultVipConfig() {
         return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
                 true, false, true, 450);
+    }
+
+    public static SessionConfig defaultSessionConfig() {
+        return new SessionConfig(0, "", 0, true, false, 0, 0);
     }
 
     public static WeaponSwapConfig defaultWeaponSwapConfig() {
@@ -780,7 +859,8 @@ public final class ProfileConfig {
                 getBool(p, "crit.enabled", d.critGuardEnabled()), getDouble(p, "crit.threshold", d.critThreshold()),
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
-                readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()));
+                readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
+                readSession(p, d.session()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -801,6 +881,7 @@ public final class ProfileConfig {
         writeSafety(p, profile.safety());
         writeSupply(p, profile.supply());
         writeWeaponSwap(p, profile.weaponSwap());
+        writeSession(p, profile.session());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -947,6 +1028,25 @@ public final class ProfileConfig {
                 getBool(p, "vip.doubleClick", d.doubleClickButton()),
                 getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
                 getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+    }
+
+    private static void writeSession(Properties p, SessionConfig s) {
+        p.setProperty("session.maxMinutes", Integer.toString(s.maxMinutes()));
+        p.setProperty("session.stopAt", s.stopAt());
+        p.setProperty("session.summaryMinutes", Integer.toString(s.summaryMinutes()));
+        p.setProperty("session.alertPhotos", Boolean.toString(s.alertPhotos()));
+        p.setProperty("session.telegramCommands", Boolean.toString(s.telegramCommands()));
+        p.setProperty("session.noTargetSeconds", Integer.toString(s.noTargetSeconds()));
+        p.setProperty("session.novaJitterPx", Integer.toString(s.novaJitterPx()));
+    }
+
+    private static SessionConfig readSession(Properties p, SessionConfig d) {
+        return new SessionConfig(getInt(p, "session.maxMinutes", d.maxMinutes()),
+                p.getProperty("session.stopAt", d.stopAt()), getInt(p, "session.summaryMinutes", d.summaryMinutes()),
+                getBool(p, "session.alertPhotos", d.alertPhotos()),
+                getBool(p, "session.telegramCommands", d.telegramCommands()),
+                getInt(p, "session.noTargetSeconds", d.noTargetSeconds()),
+                getInt(p, "session.novaJitterPx", d.novaJitterPx()));
     }
 
     private static void writeWeaponSwap(Properties p, WeaponSwapConfig w) {

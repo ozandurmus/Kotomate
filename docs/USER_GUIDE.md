@@ -91,6 +91,18 @@ While the inventory is closed nothing is measured. With `Envanter kapalıysa I i
 open it with `I` for a short check now and then (repair every 30 s, VIP auto mode every 60 s) and close
 it again; a VIP dump always opens it first and is skipped if it does not open.
 
+### Minör, pot bitince and town — `Autopot`
+- **Minör** card: Minor Healing (mage) as a third potion: bar, slot, HP %, cooldown and `Min MP %`
+  (no Minör while MP is below that, so the MP is kept for the farm skills).
+- **Pot Bitince / Town** card:
+  - `Pot bitti kontrolü`: when HP (or MP) stays under its pot threshold for a while (at least 8 s, or 4 pot
+    cooldowns) without ever rising, the pots are taken as finished. Then, per `Pot bitince`:
+    `Uyar (sesli + bildirim)` beeps and alerts; `Town at ve duraklat` presses the town slot and pauses;
+    `Saldırıyı kes (pot devam)` stops the farm skills but keeps drinking, until `Devam` / `F11`.
+  - `Otomatik town`: HP at or below the % for two readings → town and pause (like MRX's "Otomatik Town Aç").
+  - Town = `Town barı` + `Town slotu` (empty slot = bar key only), then the optional `Town Noktası` click
+    (e.g. the town button of a dialog). Without a town setup the bot only pauses.
+
 ### Rpr & Değiştir (optional)
 A broken item gets a red tint on its icon. The module measures the share of red pixels in a small square
 around the equipped weapon.
@@ -104,6 +116,13 @@ around the equipped weapon.
    equipped (right-click), in turn. `Envanter kapalıysa I ile aç, işten sonra kapat` opens the inventory
    only when it is closed and restores it afterwards. `Listeyi Şimdi Giy` equips the whole list once
    (classic "item change"; only while running).
+
+**Recovery Silahı (HP / MP'ye göre)** (on the same page): wear a recovery weapon (e.g. an MP staff) while
+the bar is low and the main weapon again once it is high (`Düşükse` / `Yüksekse`, with a gap between, so it does
+not flip back and forth). `Yedek Silah Slotu` = where the recovery weapon sits in the inventory; it is
+equipped by right-click, or with `Sürükleyerek` by drag to the worn slot. `Ana Silah Örneği` / `Recovery Silah
+Örneği` (optional, picked on the worn slot while each is worn) let the bot see which weapon is worn and fix a
+change you made by hand. Needs the inventory reference (it opens the inventory with `I` when closed).
 
 ### VIP Kasa (optional)
 1. Open the inventory. `1. Slotu Seç` → centre of the top-left slot; `28. Slotu Seç` → centre of the
@@ -141,6 +160,19 @@ around the equipped weapon.
   - `Test Gönder` sends a test message and shows the result per channel. The token / webhook is stored in plain
     text in `~/.kotomate/profile.properties`.
 
+- **Oturum** — `En çok … dk çalış` and / or `saat SS:dd olunca dur` end the run: town if set up, else
+  pause, and a summary goes to the phone. `Her … dk telefona özet gönder` sends the stats regularly.
+  `Hedef mob … sn görülmezse duraklat` (only with `Sadece Seçili Canavarlara Saldır` on the Farm page): no mob recognised for that long
+  → pause and alert. `Nova tıkı rastgele ± … piksel` moves every nova click a little (0-60). `Bildirimlere
+  ekran görüntüsü ekle` attaches the current screen to alerts. The line under the card shows the live stats
+  (pots per hour, skills, TP, repairs, alarms).
+- **Telegram komutları** — write to your bot: `/durum` (state, stats and a screenshot), `/duraklat` (like
+  F12), `/devam` (like F11, only while the bot runs), `/ekran` (screenshot). Only the configured Chat ID is
+  obeyed; messages written while the option was off are ignored.
+- **Profiller** — save the whole setup under a name (e.g. per farm spot or character) and load it later;
+  `Yükle` makes it the active profile. Saved under `profiles/` next to `profile.properties`; samples (PNG) are
+  shared.
+
 ## 5. Settings reference
 
 | Setting | Meaning |
@@ -167,7 +199,8 @@ Press `Enter` or leave a number field to apply it.
 1. `▶ BAŞLAT`. If a red banner/dialog appears, fix what it lists (usually: calibrate HP/MP, or turn the
    related module off). Amber warnings ask for confirmation.
 2. Click into the game window so it has keyboard focus.
-3. `F12` = emergency pause (works while the game has focus). `Devam` resumes.
+3. `F12` = emergency pause (works while the game has focus). `F11` or `Devam` resumes. `F10` starts / stops.
+   Why the bot paused is shown in red in the status line.
 4. `■ DURDUR` stops completely (queue cleared, keys released).
 
 ## 7. First live test plan
@@ -196,6 +229,9 @@ Do the steps in order; only go on when the current one behaves.
 Write down for each step: works / does not work + what the log console says.
 
 ## 8. Troubleshooting
+
+- **Windows display scaling:** use 100 % scaling (Settings → Display → Scale) and run the game on the primary
+  monitor; with 125 % / 150 % the picked points and the captured screen do not line up.
 
 | Symptom | Fix |
 |---|---|

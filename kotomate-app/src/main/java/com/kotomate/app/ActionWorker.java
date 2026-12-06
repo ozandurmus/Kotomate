@@ -22,6 +22,7 @@ public final class ActionWorker {
     private volatile boolean acting;
     private volatile String currentId;
     private volatile Thread thread;
+    private volatile java.util.function.Consumer<String> onActionDone = id -> { };
 
     public ActionWorker(FSM fsm, ActionQueue actionQueue) {
         if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
@@ -69,6 +70,11 @@ public final class ActionWorker {
         abortCurrent();
     }
 
+    /** Called with the id of every action that ran (also when it was cut short); for the session stats. */
+    public void setOnActionDone(java.util.function.Consumer<String> listener) {
+        onActionDone = listener != null ? listener : id -> { };
+    }
+
     /** Id of the action running right now (null when idle). */
     public String currentActionId() {
         return currentId;
@@ -104,6 +110,11 @@ public final class ActionWorker {
                     Thread.interrupted(); // never leak an abort into the next action
                 }
                 fsm.transition(new Event.ActionCompleted(action.id()));
+                try {
+                    onActionDone.accept(action.id());
+                } catch (RuntimeException e) {
+                    Log.warn(ActionWorker.class, "eylem dinleyicisi hata: " + e.getClass().getSimpleName());
+                }
             } catch (InterruptedException e) {
                 // abort arrived while idle: nothing to stop, keep looping
             } catch (Exception e) {

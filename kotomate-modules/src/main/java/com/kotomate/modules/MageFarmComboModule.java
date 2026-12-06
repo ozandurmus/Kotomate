@@ -62,6 +62,17 @@ public final class MageFarmComboModule implements AutomationModule {
         return "MageFarmComboModule";
     }
 
+    private volatile java.util.function.IntSupplier novaJitter = () -> 0;
+
+    /** Random offset (0..px in each direction) added to every nova click so the clicks never repeat exactly. */
+    public void setNovaJitter(java.util.function.IntSupplier px) {
+        novaJitter = px != null ? px : () -> 0;
+    }
+
+    static int jitter(int px) {
+        return px <= 0 ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextInt(-px, px + 1);
+    }
+
     @Override
     public void evaluate(Snapshot snapshot, ActionQueue queue) {
         if (snapshot == null) throw new IllegalArgumentException("snapshot must not be null");
@@ -101,7 +112,8 @@ public final class MageFarmComboModule implements AutomationModule {
                     // F12 / crit between steps: stop here instead of sending the click and S/W anyway.
                     pause.accept(NOVA_CAST_WAIT_MS);
                     ActionSteps.abortIfInterrupted();
-                    input.leftClick(pt.x(), pt.y());
+                    int j = Math.max(0, novaJitter.getAsInt());
+                    input.leftClick(pt.x() + jitter(j), pt.y() + jitter(j));
                     if (cfg.novaSwCancel()) {
                         pause.accept(NOVA_CLICK_WAIT_MS);
                         ActionSteps.abortIfInterrupted();

@@ -3,7 +3,7 @@
 - **Repository:** `ozandurmus/Kotomate`
 - **Branch / HEAD:** `main` (Wave 1 merged on top of `3d10ed1`)
 - **Design Review:** [docs/DESIGN_REVIEW_2026_12_05.md](docs/DESIGN_REVIEW_2026_12_05.md)
-- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (157/157 JUnit 5 tests across 21 test classes including `PreLiveHardeningTest`, `ProfileWithersTest`, `RepairVipTest`, `LiveHardeningTest` and `SafetyToolsTest`)
+- **Build & Test Baseline:** `mvn -B -Djava.awt.headless=true test` PASS (171/171 JUnit 5 tests across 22 test classes including `PreLiveHardeningTest`, `ProfileWithersTest`, `RepairVipTest`, `LiveHardeningTest`, `SafetyToolsTest` and `Wave12Test`)
 - **Toolchain Verified:** Temurin OpenJDK `25.0.5.1` (LTS), JavaFX `27.0.1`, Maven, `claude` CLI, `gh` CLI
 
 ## PO-Approved Architectural Decisions (2026-12-05)
@@ -79,6 +79,15 @@
    - Pot / farm / hammer always select their bar first; pot cooldown starts only when queued; nova waits 150 ms before the click and 600 ms before S/W; humanized 20–60 ms gaps after taps and 30–50 ms settle before clicks; `releaseAll` also releases mouse buttons.
    - Repair skips broken backups; TP ignores chat lines handled in the last 120 s.
    - Open (need a live session): input delivery on Windows (SendInput vs. Interception), foreground-window check, empty-slot metric (normalised correlation), death / disconnect detection, region-only capture.
+
+## Wave 12 Resolved Items (2026-12-06)
+
+1. **`live-tools` (continued):** review fixes, hotkeys, supply / town, recovery weapon swap and session tools.
+   - Fixes: `HumanizedInputProvider` finishes a tap / click with real timing when interrupted; `ActionWorker` re-checks the FSM after marking itself acting and exposes `abortCurrentUnless` (crit hold never cuts a running potion); the farm combo aborts between nova steps; `BarReader` tolerates a leading gap; atomic profile save with `.bak`; `Notifier` retries (15 s → 2 min).
+   - Hotkeys: `F11` resume, `F10` start / stop; pause reason in the status line; alarm beeps.
+   - Supply (`supply.*`): Minör potion (min MP), `SupplyWatch` pot-out detection with warn / town / stop-attack actions, auto town at HP %.
+   - `WeaponSwapModule` (`swap.*`): recovery weapon by HP / MP with hysteresis, right-click or drag, sample check.
+   - Session (`session.*`): `SessionStats` (via `ActionWorker.setOnActionDone`), max minutes / stop time (town or pause), periodic summary, alert screenshots (multipart `sendPhoto` / Discord files), `TelegramRemote` (`/durum /duraklat /devam /ekran`, configured chat only, backlog skipped), `NoTargetWatch`, nova click jitter, named profiles under `profiles/`.
 
 ## Wave 11 Resolved Items (2026-12-06)
 

@@ -99,3 +99,9 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`live-tools`**
   - **Scope:** dry-run input mode, black-box recorder, death / disconnect / frozen-screen watch, Telegram / Discord alerts, `Güvenlik` page, `SafetyToolsTest`.
   - **Files:** `kotomate-core/.../ProfileConfig.java`, `kotomate-input/.../DryRunInputProvider.java`, `kotomate-modules/.../InventoryGate.java`, `kotomate-app/.../{AppContext,BlackBoxRecorder,GameWatch,Notifier,MainWindow}.java`, `kotomate-app/.../ui/SafetyView.java`, `docs/USER_GUIDE.md`, tests.
+
+## Wave 12 — Live Tools II
+
+- [x] **`live-tools` (continued)**
+  - **Scope:** review fixes, F10 / F11 hotkeys, Minör, pot-out / auto town, recovery weapon swap, session limits and stats, alert screenshots, Telegram commands, no-target watchdog, nova jitter, named profiles, `Wave12Test`.
+  - **Files:** `ProfileConfig.java`, `HumanizedInputProvider.java`, `MageFarmComboModule.java`, `PotionModule.java`, `WeaponSwapModule.java`, `BarReader.java`, `kotomate-app/.../{AppContext,ActionWorker,Main,MainWindow,Notifier,SessionStats,SupplyWatch,NoTargetWatch,TelegramRemote}.java`, `ui/{AutopotView,RepairView,SafetyView}.java`, docs, tests.

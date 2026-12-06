@@ -84,6 +84,14 @@ public class AppContext {
     private final BlackBoxRecorder blackBox;
     private final GameWatch gameWatch = new GameWatch();
     private final Notifier notifier;
+    private final SessionStats stats = new SessionStats();
+    private final NoTargetWatch noTargetWatch = new NoTargetWatch();
+    private final TelegramRemote telegramRemote;
+    private volatile CapturedFrame lastFrame;
+    private volatile boolean sessionEnded;
+    private volatile long sessionStopAtMs = -1;
+    private volatile String sessionStopAtFor = "";
+    private volatile long lastSummaryMs;
     private volatile CapturedFrame deathSample;
     private volatile CapturedFrame disconnectSample;
     static final String DEATH_TEMPLATE = "death_anchor";
@@ -200,6 +208,10 @@ public class AppContext {
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
         this.hotkeyListener.register(KeyCode.F11, this::resume);
+        this.snapshotPublisher.subscribe(this::onSnapshot);
+        this.telegramRemote = new TelegramRemote(() -> profile.safety(), () -> profile.session().telegramCommands(),
+                notifier, this::onRemoteCommand);
+        this.telegramRemote.start();
     }
 
     /** Template referanslarını classpath (IDE / fat JAR) ve harici dizinden yükle. */
@@ -680,9 +692,177 @@ public class AppContext {
 
     /** Per-frame hook while monitoring / acting: chat OCR, black-box buffer and the death / disconnect watch. */
     private void onFrame(CapturedFrame frame) {
+        lastFrame = frame;
         onFrameForChat(frame);
         blackBox.offerFrame(frame);
         watch(frame);
+        sessionCheck(System.currentTimeMillis());
+    }
+
+    // ---- Session: stats, limits, summaries, screenshots, remote commands, no-target watchdog -----------
+
+    public SessionStats stats() {
+        return stats;
+    }
+
+    /** Sends an alert, with a screenshot when "alert photos" is on. */
+    private void alert(String kind, String text) {
+        notifier.alert(kind, text, profile.session().alertPhotos() ? this::screenJpeg : null);
+    }
+
+    /** The latest captured frame at half size as JPEG; null before the first frame. */
+    byte[] screenJpeg() {
+        CapturedFrame f = lastFrame;
+        if (f == null) return null;
+        try {
+            var out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(FrameSaver.toBufferedImage(BlackBoxRecorder.halfSize(f)), "jpg", out);
+            return out.toByteArray();
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", "ekran görüntüsü alınamadı: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** Session limit / stop time and the periodic summary; runs on every captured frame. */
+    void sessionCheck(long now) {
+        if (!stats.running()) return;
+        ProfileConfig.SessionConfig s = profile.session();
+        if (!sessionStopAtFor.equals(s.stopAt())) {
+            sessionStopAtFor = s.stopAt();
+            sessionStopAtMs = SessionStats.stopAtMs(s.stopAtMinutes(), now, java.time.ZoneId.systemDefault());
+        }
+        if (!sessionEnded) {
+            String reason = null;
+            if (s.maxMinutes() > 0 && stats.elapsedMs() >= s.maxMinutes() * 60_000L) {
+                reason = "Oturum süresi doldu (" + s.maxMinutes() + " dk)";
+            } else if (sessionStopAtMs > 0 && now >= sessionStopAtMs) {
+                reason = "Durma saati geldi (" + s.stopAt() + ")";
+            }
+            if (reason != null) {
+                sessionEnded = true;
+                endSession(reason);
+                return;
+            }
+        }
+        if (s.summaryMinutes() > 0 && now - lastSummaryMs >= s.summaryMinutes() * 60_000L) {
+            lastSummaryMs = now;
+            alert("SUMMARY", "Özet: " + stats.summary());
+        }
+    }
+
+    private void endSession(String reason) {
+        Log.warn("AppContext", reason);
+        alert("SESSION_END", reason + ". " + stats.summary());
+        if (profile.supply().townReady() && fsm.current() != com.kotomate.core.fsm.FSMState.PAUSED) {
+            town(reason);
+        } else {
+            pause(reason);
+        }
+    }
+
+    /** Sends the session summary now (button in the UI). */
+    public void sendSummaryNow() {
+        notifier.alert("SUMMARY_NOW", "Özet: " + stats.summary(),
+                profile.session().alertPhotos() ? this::screenJpeg : null);
+    }
+
+    /** Telegram command → action and reply. */
+    TelegramRemote.Reply onRemoteCommand(String command) {
+        return switch (command) {
+            case "durum" -> new TelegramRemote.Reply(statusLine(), screenJpeg());
+            case "duraklat" -> {
+                emergencyStop();
+                yield new TelegramRemote.Reply("Duraklatıldı (telefondan).", null);
+            }
+            case "devam" -> {
+                if (!running) yield new TelegramRemote.Reply("Bot çalışmıyor; önce bilgisayardan Başlat.", null);
+                resume();
+                yield new TelegramRemote.Reply("Devam ediyor.", null);
+            }
+            case "ekran" -> {
+                byte[] jpg = screenJpeg();
+                yield new TelegramRemote.Reply(jpg == null ? "Henüz ekran görüntüsü yok." : "Ekran", jpg);
+            }
+            default -> new TelegramRemote.Reply("Komutlar: /durum /duraklat /devam /ekran", null);
+        };
+    }
+
+    /** "Çalışıyor · 1 sa 5 dk · HP pot 40 ..." or the pause reason. */
+    public String statusLine() {
+        String state;
+        if (!running) state = "Durdu";
+        else if (fsm.current() == com.kotomate.core.fsm.FSMState.PAUSED) {
+            state = "Duraklatıldı" + (pauseReason != null ? " (" + pauseReason + ")" : "");
+        } else state = attackHeld ? "Çalışıyor, saldırı durduruldu" : "Çalışıyor";
+        return state + (stats.running() ? " · " + stats.summary() : "");
+    }
+
+    /** No-target watchdog: farm with "attack only recognised mobs" that sees no mob for N seconds pauses. */
+    private void onSnapshot(com.kotomate.core.snapshot.Snapshot snap) {
+        ProfileConfig.Profile p = profile;
+        FarmConfig farm = p.farm();
+        List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
+        boolean active = running && farm.enabled() && farm.requireTargetMatch() && !mobs.isEmpty() && !attackHeld
+                && snap.state() != com.kotomate.core.fsm.FSMState.PAUSED
+                && snap.state() != com.kotomate.core.fsm.FSMState.IDLE;
+        String seen = snap.lastTemplate();
+        boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
+        if (noTargetWatch.feed(snap.timestampMs(), active, matched, p.session().noTargetSeconds())) {
+            String reason = p.session().noTargetSeconds() + " sn boyunca hedef mob görülmedi";
+            pause(reason);
+            alarmSound();
+            alert("NO_TARGET", reason + ". Bot duraklatıldı.");
+        }
+    }
+
+    // ---- Named profiles (copies of the whole profile; templates stay shared) ----------------------
+
+    static final java.util.regex.Pattern PROFILE_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{N} _.-]{1,32}");
+
+    Path profilesDir() {
+        Path base = ProfileConfig.defaultPath().toAbsolutePath().getParent();
+        return (base != null ? base : Path.of(".")).resolve("profiles");
+    }
+
+    public List<String> profileNames() {
+        Path dir = profilesDir();
+        if (!Files.isDirectory(dir)) return List.of();
+        try (var files = Files.list(dir)) {
+            return files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".properties"))
+                    .map(n -> n.substring(0, n.length() - ".properties".length())).sorted().toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    private Path profileFile(String name) {
+        String n = name == null ? "" : name.strip();
+        if (!PROFILE_NAME.matcher(n).matches() || n.startsWith(".")) {
+            throw new IllegalArgumentException("Geçersiz profil adı (harf, rakam, boşluk, _ . -; en çok 32)");
+        }
+        return profilesDir().resolve(n + ".properties");
+    }
+
+    /** Saves the current profile under {@code name} (overwrites). */
+    public void saveNamedProfile(String name) throws IOException {
+        Path f = profileFile(name);
+        Files.createDirectories(f.getParent());
+        ProfileConfig.save(profile, f);
+    }
+
+    /** Replaces the active profile with the saved one (and saves it as the active profile). */
+    public synchronized void loadNamedProfile(String name) throws IOException {
+        Path f = profileFile(name);
+        if (!Files.exists(f)) throw new IOException("Profil yok: " + name);
+        ProfileConfig.Profile p = ProfileConfig.load(f);
+        updateProfile(p);
+        loadMobRefs(p);
+        rebuildModules(false);
+    }
+
+    public void deleteNamedProfile(String name) throws IOException {
+        Files.deleteIfExists(profileFile(name));
     }
 
     // ---- Safety: dry run, black box, death / disconnect watch, alerts --------------------------
@@ -766,7 +946,7 @@ public class AppContext {
             default -> {
                 Log.warn("AppContext", e.text());
                 alarmSound();
-                notifier.alert(e.name(), e.text() + ".");
+                alert(e.name(), e.text() + ".");
             }
         }
     }
@@ -779,7 +959,7 @@ public class AppContext {
         pauseReason = "Saldırı durduruldu: " + reason;
         Log.warn("AppContext", "Saldırı durduruldu: " + reason);
         alarmSound();
-        notifier.alert("ATTACK_HELD", reason + ". Saldırı durduruldu, potlar çalışmaya devam ediyor.");
+        alert("ATTACK_HELD", reason + ". Saldırı durduruldu, potlar çalışmaya devam ediyor.");
         blackBox.dump("saldiri durduruldu");
     }
 
@@ -790,7 +970,7 @@ public class AppContext {
     void town(String reason) {
         ProfileConfig.SupplyConfig s = profile.supply();
         alarmSound();
-        notifier.alert("TOWN", reason + (s.townReady() ? ". Town atılıyor, bot duraklatılacak."
+        alert("TOWN", reason + (s.townReady() ? ". Town atılıyor, bot duraklatılacak."
                 : ". Bot duraklatıldı."));
         if (!s.townReady()) {
             pause(reason + " (town ayarı yok)");
@@ -818,16 +998,17 @@ public class AppContext {
     }
 
     void onAlarm(GameWatch.Alarm alarm) {
+        stats.count("Alarm");
         pause(alarm.text());
         alarmSound();
-        notifier.alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
+        alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
     }
 
     private void onInventoryFailed() {
         Log.warn("AppContext", "Envanter açılamadı (I basıldı, referans görünmedi)");
         if (profile.safety().dryRun()) return; // I was never really pressed
         blackBox.dump("envanter acilamadi");
-        notifier.alert("INVENTORY", "Envanter açılamadı; tamir / VIP işlemi atlandı.");
+        alert("INVENTORY", "Envanter açılamadı; tamir / VIP işlemi atlandı.");
     }
 
     /**
@@ -995,6 +1176,7 @@ public class AppContext {
         if (includeFarm) {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
+            farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
@@ -1090,10 +1272,16 @@ public class AppContext {
         gameWatch.reset();
         supplyWatch.reset();
         weaponSwapModule.reset();
+        noTargetWatch.reset();
+        sessionEnded = false;
+        sessionStopAtFor = "";
+        lastSummaryMs = System.currentTimeMillis();
+        stats.start();
         blackBox.clearFrames();
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
+            actionWorker.setOnActionDone(stats::action);
         }
         actionWorker.start();
         setRunning(true);
@@ -1103,6 +1291,8 @@ public class AppContext {
     /** MainWorker ve ActionWorker durdur; kuyruğu boşalt, basılı tuşları bırak, FSM'i IDLE'a al. */
     public synchronized void stop() {
         setRunning(false);
+        if (stats.running()) Log.info("AppContext", "Oturum özeti: " + stats.summary());
+        stats.stop();
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
         actionQueue.clear();
@@ -1122,7 +1312,7 @@ public class AppContext {
     private void critPause() {
         pause("kritik can eşiği uzun sürdü");
         alarmSound();
-        notifier.alert("CRIT", "Can 10 saniyeden uzun kritik kaldı. Bot duraklatıldı.");
+        alert("CRIT", "Can 10 saniyeden uzun kritik kaldı. Bot duraklatıldı.");
     }
 
     /** Acil durdurma (F12 / Duraklat düğmesi): FSM'i duraklat, kuyruğu boşalt, basılı tuşları bırak. */
@@ -1280,12 +1470,14 @@ public class AppContext {
         attackHeld = false;
         gameWatch.reset();
         supplyWatch.reset();
+        noTargetWatch.reset();
         fsm.transition(new Event.ResumeRequested());
     }
 
     /** Uygulama kapanışı: worker'ları durdur ve global kısayol dinleyicisini kapat. */
     public void shutdown() {
         stop();
+        telegramRemote.stop();
         hotkeyListener.close();
         blackBox.uninstall();
     }

@@ -6,10 +6,12 @@ import com.kotomate.app.GameWatch;
 import com.kotomate.core.config.ProfileConfig.Point2D;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.config.ProfileConfig.SafetyConfig;
+import com.kotomate.core.config.ProfileConfig.SessionConfig;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
@@ -27,7 +29,8 @@ import static com.kotomate.app.ui.UiKit.*;
 
 /**
  * "Güvenlik" page: dry run with a feed of the swallowed inputs, black-box recording, death / disconnect /
- * frozen-screen detection and phone alerts (Telegram / Discord).
+ * frozen-screen detection, phone alerts (Telegram / Discord) with remote commands, session limits / stats and
+ * named profiles.
  */
 public final class SafetyView extends ProfileView {
     private final CheckBox dryRun = new CheckBox("Kuru çalıştırma (oyuna tuş / tık gönderme)");
@@ -48,11 +51,32 @@ public final class SafetyView extends ProfileView {
     private final TextField tgChat = new TextField();
     private final PasswordField discord = new PasswordField();
     private final Label alertResult = muted("");
+    private final TextField maxMinutes = new TextField();
+    private final TextField stopAt = new TextField();
+    private final TextField summaryMinutes = new TextField();
+    private final TextField noTarget = new TextField();
+    private final TextField novaJitter = new TextField();
+    private final CheckBox photos = new CheckBox("Bildirimlere ekran görüntüsü ekle");
+    private final CheckBox commands = new CheckBox("Telegram komutları (/durum /duraklat /devam /ekran)");
+    private final Label statsLine = new Label("Oturum: --");
+    private final ComboBox<String> profileList = new ComboBox<>();
+    private final TextField profileName = new TextField();
+    private final Label profileResult = muted("");
     private final Node node;
 
     public SafetyView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
-        for (CheckBox c : List.of(dryRun, blackBox, deathByHp, freeze, alerts)) c.setOnAction(e -> commit());
+        for (CheckBox c : List.of(dryRun, blackBox, deathByHp, freeze, alerts, photos, commands)) {
+            c.setOnAction(e -> commit());
+        }
+        for (TextField f : List.of(maxMinutes, summaryMinutes, noTarget, novaJitter)) {
+            f.setPrefColumnCount(4);
+            onCommit(f, this::commit);
+        }
+        stopAt.setPrefColumnCount(5);
+        stopAt.setPromptText("SS:dd");
+        onCommit(stopAt, this::commit);
+        statsLine.getStyleClass().add("km-vital-value");
         freezeSeconds.setPrefColumnCount(4);
         onCommit(freezeSeconds, this::commit);
         tgToken.setPromptText("Bot token (BotFather)");
@@ -121,7 +145,61 @@ public final class SafetyView extends ProfileView {
                 row(10, new Label("Telegram"), tgToken, tgChat, findChat),
                 row(10, new Label("Discord"), discord),
                 row(10, test, alertResult));
-        node = scroll(new VBox(12, dry, box, watch, notify));
+        Button summaryNow = tonal("Özet Gönder", () -> {
+            commit();
+            ctx.sendSummaryNow();
+        });
+        VBox session = card(title("Oturum"),
+                row(10, new Label("En çok"), maxMinutes, new Label("dk çalış"), new Label("  ya da saat"), stopAt,
+                        new Label("olunca dur (0 / boş = sınırsız)")),
+                muted("Süre dolunca town ayarlıysa town atar, yoksa duraklar; telefona özet gelir."),
+                row(10, new Label("Her"), summaryMinutes, new Label("dk telefona özet gönder (0 = kapalı)")),
+                row(10, new Label("Hedef mob"), noTarget,
+                        new Label("sn görülmezse duraklat (Farm: Sadece Seçili Canavarlara Saldır açıkken; 0 = kapalı)")),
+                row(10, new Label("Nova tıkı rastgele ±"), novaJitter, new Label("piksel kaydır (0-60)")),
+                photos, commands,
+                muted("Komutlar yalnız ayarlı Chat ID'den kabul edilir; bot açılmadan önce yazılanlar yok sayılır."),
+                row(10, summaryNow), statsLine);
+
+        profileList.setPrefWidth(180);
+        profileList.setOnShowing(e -> refreshProfiles());
+        profileList.setOnAction(e -> {
+            if (profileList.getValue() != null) profileName.setText(profileList.getValue());
+        });
+        profileName.setPromptText("Profil adı");
+        profileName.setPrefColumnCount(14);
+        Button saveProfile = tonal("Kaydet", () -> profileOp("kaydedildi", () -> ctx.saveNamedProfile(
+                profileName.getText())));
+        Button loadProfile = tonal("Yükle", () -> profileOp("yüklendi", () -> ctx.loadNamedProfile(
+                profileList.getValue() != null ? profileList.getValue() : profileName.getText())));
+        Button deleteProfile = danger("Sil", () -> profileOp("silindi", () -> ctx.deleteNamedProfile(
+                profileList.getValue() != null ? profileList.getValue() : profileName.getText())));
+        VBox profiles = card(title("Profiller"),
+                muted("Tüm ayarların (bar, pot, farm, TP, tamir, VIP, güvenlik) kopyasını adıyla saklayın;"),
+                muted("örneğin farm yeri ya da karakter başına bir profil. Örnek resimler ortak kalır."),
+                row(10, profileList, profileName, saveProfile, loadProfile, deleteProfile), profileResult);
+        refreshProfiles();
+        node = scroll(new VBox(12, dry, session, box, watch, notify, profiles));
+    }
+
+    private interface IoAction {
+        void run() throws Exception;
+    }
+
+    private void profileOp(String done, IoAction op) {
+        try {
+            op.run();
+            profileResult.setText("Profil " + done + ".");
+        } catch (Exception e) {
+            profileResult.setText("Olmadı: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        }
+        refreshProfiles();
+    }
+
+    private void refreshProfiles() {
+        String keep = profileList.getValue();
+        profileList.getItems().setAll(ctx.profileNames());
+        if (keep != null && profileList.getItems().contains(keep)) profileList.setValue(keep);
     }
 
     private static ImageView thumb() {
@@ -177,6 +255,14 @@ public final class SafetyView extends ProfileView {
         dcCoords.setText(coords(s.disconnectAnchor()));
         deathThumb.setImage(ctx.alarmSample("death") == null ? null : toImage(ctx.alarmSample("death")));
         dcThumb.setImage(ctx.alarmSample("disconnect") == null ? null : toImage(ctx.alarmSample("disconnect")));
+        SessionConfig ss = p.session();
+        maxMinutes.setText(Integer.toString(ss.maxMinutes()));
+        stopAt.setText(ss.stopAt());
+        summaryMinutes.setText(Integer.toString(ss.summaryMinutes()));
+        noTarget.setText(Integer.toString(ss.noTargetSeconds()));
+        novaJitter.setText(Integer.toString(ss.novaJitterPx()));
+        photos.setSelected(ss.alertPhotos());
+        commands.setSelected(ss.telegramCommands());
         if (blackBoxInfo.getText().isEmpty()) blackBoxInfo.setText("Klasör: " + ctx.blackBox().dir());
     }
 
@@ -188,6 +274,13 @@ public final class SafetyView extends ProfileView {
         if (refreshing()) return;
         Profile p = ctx.profile();
         SafetyConfig s = p.safety();
+        SessionConfig ss = p.session();
+        p = p.withSession(ss.withLimits((int) parseD(maxMinutes.getText(), ss.maxMinutes()), stopAt.getText())
+                .withSummaryMinutes((int) parseD(summaryMinutes.getText(), ss.summaryMinutes()))
+                .withNoTargetSeconds((int) parseD(noTarget.getText(), ss.noTargetSeconds()))
+                .withNovaJitterPx((int) parseD(novaJitter.getText(), ss.novaJitterPx()))
+                .withAlertPhotos(photos.isSelected())
+                .withTelegramCommands(commands.isSelected()));
         push(p.withSafety(s.withDryRun(dryRun.isSelected())
                 .withBlackBox(blackBox.isSelected())
                 .withDeathByHp(deathByHp.isSelected())
@@ -213,5 +306,8 @@ public final class SafetyView extends ProfileView {
         GameWatch.Alarm a = w.raised();
         if (a != null) b.append("  ·  SON ALARM: ").append(a.text());
         watchLine.setText(b.toString());
+        String st = ctx.profile().session().stopAt();
+        boolean badTime = !st.isEmpty() && ctx.profile().session().stopAtMinutes() < 0;
+        statsLine.setText("Oturum: " + ctx.statusLine() + (badTime ? "  ·  saat biçimi SS:dd olmalı" : ""));
     }
 }
