@@ -65,7 +65,7 @@ class Wave12Test {
         else System.setProperty(key, value);
     }
 
-    private static final class Rec implements InputProvider {
+    private static class Rec implements InputProvider {
         final List<String> events = new CopyOnWriteArrayList<>();
 
         @Override public void pressKey(KeyCode key) { events.add("down:" + key); }
@@ -351,6 +351,47 @@ class Wave12Test {
         assertNull(t.feed(200, OptionalDouble.of(0.20), OptionalDouble.empty(), hp, mp, town));
         t.reset();
         assertNull(t.feed(300, OptionalDouble.of(0.20), OptionalDouble.empty(), hp, mp, town));
+    }
+
+    @Test
+    void autoTownStaysLatchedAfterResumeUntilHpRecovers() {
+        PotConfig hp = new PotConfig(false, "F1", "DIGIT_1", 0.5, 1_000, true);
+        SupplyConfig town = ProfileConfig.defaultSupplyConfig().withAutoTown(true, 0.30);
+        SupplyWatch w = new SupplyWatch();
+        w.feed(0, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town);
+        assertEquals(SupplyWatch.Event.LOW_HP_TOWN, w.feed(1, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town));
+        w.resetPots(); // resume in town with HP still low
+        assertNull(w.feed(2, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town));
+        assertNull(w.feed(3, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town));
+        assertNull(w.feed(4, OptionalDouble.of(0.9), OptionalDouble.empty(), hp, hp, town)); // healed: re-armed
+        assertNull(w.feed(5, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town));
+        assertEquals(SupplyWatch.Event.LOW_HP_TOWN, w.feed(6, OptionalDouble.of(0.2), OptionalDouble.empty(), hp, hp, town));
+    }
+
+    @Test
+    void weaponDragAlwaysReleasesTheMouseButton() {
+        Rec in = new Rec() {
+            @Override public void releaseLeftMouse() { events.add("release"); }
+            @Override public void pressLeftMouse() { events.add("press"); }
+        };
+        WeaponSwapConfig cfg = new WeaponSwapConfig(true, "mp", 0.30, 0.90, new Point2D(10, 10), new Point2D(500, 400),
+                true);
+        ActionQueue q = new ActionQueue(10);
+        WeaponSwapModule m = new WeaponSwapModule(in, () -> cfg, null, null, ms -> {
+            if (ms == 80) Thread.currentThread().interrupt(); // F12 / crit lands mid-drag
+        }, InventoryGate.UNKNOWN);
+        m.evaluate(mpAt(0, 0.1), q);
+        Action swap = q.poll();
+        q.offer(new Action("potion-hp-DIGIT_1", 99, () -> in.events.add("POTION"))); // would cut in at a safe point
+        try {
+            assertThrows(com.kotomate.core.action.ActionSteps.ActionAborted.class, () -> swap.action().run());
+        } finally {
+            Thread.interrupted();
+        }
+        int press = in.events.indexOf("press");
+        int release = in.events.indexOf("release");
+        assertTrue(press >= 0 && release > press, in.events.toString());
+        assertTrue(in.events.subList(press, release).stream().noneMatch("POTION"::equals));
     }
 
     // ---- Weapon swap and the action hook ----------------------------------------------------------

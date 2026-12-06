@@ -225,6 +225,15 @@ Do the steps in order; only go on when the current one behaves.
     **Rpr & Değiştir** — read the live red % with a healthy and a broken weapon, set the threshold, then test
     with the hammer only before adding backup items.
 12. **VIP Kasa** — protect pots / hammer first, then `Şimdi Boşalt` once while watching; only then `Aktif`.
+13. **Hotkeys** — `F12` pauses, `F11` resumes, `F10` starts / stops while the game has focus.
+14. **Minör** — with Minör on and HP under its %, Minör is pressed only while MP is above `Min MP %`.
+15. **Pot bitti / town** — empty the HP pot slot in a safe place with `Pot bitince = Uyar`: after ~8 s a beep
+    and the message. Then try `Town at ve duraklat` once with the town slot set; then `Otomatik town` with a
+    high % in a safe place.
+16. **Recovery silahı** — with dry run first (check the listed right-click / drag point), then for real:
+    MP under `Düşükse` → recovery weapon worn, above `Yüksekse` → main weapon back.
+17. **Telefon** — `Test Gönder`, then a summary (`Özet Gönder`), then `/durum` and `/duraklat` from Telegram.
+18. **Oturum** — `En çok 2 dk çalış`: after 2 minutes the bot ends the run by itself.
 
 Write down for each step: works / does not work + what the log console says.
 

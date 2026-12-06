@@ -9,7 +9,8 @@ import java.util.OptionalDouble;
  * Watches the potion supply while the bot runs. A bar that stays under its pot threshold for
  * {@link #window(PotConfig)} without ever rising by {@link #RISE} means the pots are not working any more (out of
  * potions, or the slot is empty). Separately, HP at or below the auto-town level for {@link #LOW_FRAMES} readings
- * asks for town. Each event is reported once until {@link #reset()}.
+ * asks for town. A pot-out event is reported once until {@link #reset()}; auto town re-arms once HP is back above
+ * its level.
  */
 public final class SupplyWatch {
     /** A rise of at least this much (0..1) inside the window proves the pots still work. */
@@ -40,10 +41,15 @@ public final class SupplyWatch {
     private boolean townRaised;
 
     public synchronized void reset() {
+        resetPots();
+        townRaised = false;
+    }
+
+    /** After a resume: pot-out tracking starts over; auto town stays latched until HP rose above its level. */
+    public synchronized void resetPots() {
         hp.reset();
         mp.reset();
         lowHpFrames = 0;
-        townRaised = false;
     }
 
     /** How long a bar may stay low without rising before the pots count as gone. */
@@ -56,7 +62,9 @@ public final class SupplyWatch {
                                    PotConfig mpPot, SupplyConfig cfg) {
         if (cfg == null) return null;
         if (cfg.autoTown() && hpRatio.isPresent()) {
-            lowHpFrames = hpRatio.getAsDouble() <= cfg.autoTownHp() ? lowHpFrames + 1 : 0;
+            boolean low = hpRatio.getAsDouble() <= cfg.autoTownHp();
+            lowHpFrames = low ? lowHpFrames + 1 : 0;
+            if (!low) townRaised = false; // HP recovered: the next drop may ask for town again
             if (!townRaised && lowHpFrames >= LOW_FRAMES) {
                 townRaised = true;
                 return Event.LOW_HP_TOWN;

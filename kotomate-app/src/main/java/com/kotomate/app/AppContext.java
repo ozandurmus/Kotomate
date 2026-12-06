@@ -307,7 +307,7 @@ public class AppContext {
 
     // ---- Profil & kalibrasyon -------------------------------------------------------------
 
-    public synchronized ProfileConfig.Profile profile() {
+    public ProfileConfig.Profile profile() {
         return profile;
     }
 
@@ -927,6 +927,8 @@ public class AppContext {
             onAlarm(alarm);
             return;
         }
+        // HP empty: death or disconnect is GameWatch's call (3 s); auto town / pot-out must not pre-empt that alarm.
+        if (r.hp().isPresent() && r.hp().getAsDouble() <= GameWatch.HP_EMPTY) return;
         ProfileConfig.Profile p = profile;
         OptionalDouble mp = sameRegion(p.mpBar(), DEFAULT_MP_BAR) ? OptionalDouble.empty()
                 : OptionalDouble.of(barReader.read(frame, p.mpBar()));
@@ -983,17 +985,22 @@ public class AppContext {
         ProfileConfig.Point2D click = s.townClick();
         Log.warn("AppContext", "Town: " + reason);
         actionQueue.offer(new com.kotomate.core.action.Action("town", 50, () -> {
+            // F12 / stop in between: no further key or click, and the user's pause reason stays.
+            com.kotomate.core.action.ActionSteps.abortIfInterrupted();
             inputProvider.tap(bar);
+            com.kotomate.core.action.ActionSteps.abortIfInterrupted();
             if (slot != null) inputProvider.tap(slot);
             if (click != null) {
                 try {
                     Thread.sleep(400);
                 } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
+                    return;
                 }
                 inputProvider.leftClick(click.x(), click.y());
             }
-            Thread.ofVirtual().start(() -> pause("town atıldı: " + reason));
+            if (!Thread.currentThread().isInterrupted()) {
+                Thread.ofVirtual().start(() -> pause("town atıldı: " + reason));
+            }
         }));
     }
 
@@ -1275,6 +1282,7 @@ public class AppContext {
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";
+        sessionStopAtMs = -1;
         lastSummaryMs = System.currentTimeMillis();
         stats.start();
         blackBox.clearFrames();
@@ -1469,7 +1477,7 @@ public class AppContext {
         pauseReason = null;
         attackHeld = false;
         gameWatch.reset();
-        supplyWatch.reset();
+        supplyWatch.resetPots(); // auto town re-arms only once HP was back above its level
         noTargetWatch.reset();
         fsm.transition(new Event.ResumeRequested());
     }

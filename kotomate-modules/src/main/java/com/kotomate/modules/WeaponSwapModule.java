@@ -112,13 +112,18 @@ public final class WeaponSwapModule implements AutomationModule {
             Point2D from = cfg.swapSlot();
             if (cfg.drag() && cfg.equippedSlot() != null) {
                 Point2D to = cfg.equippedSlot();
+                // One uninterruptible drag: no safe point (and no queued action) between press and release, and
+                // the button is always released, so the weapon can never stay on the cursor.
                 input.moveMouse(from.x(), from.y());
-                steps.pause(40);
+                pause.accept(40);
                 input.pressLeftMouse();
-                steps.pause(80);
-                input.moveMouse(to.x(), to.y());
-                steps.pause(80);
-                input.releaseLeftMouse();
+                try {
+                    pause.accept(80);
+                    input.moveMouse(to.x(), to.y());
+                    pause.accept(80);
+                } finally {
+                    input.releaseLeftMouse();
+                }
             } else {
                 input.rightClick(from.x(), from.y());
             }
