@@ -23,6 +23,7 @@ public final class ActionWorker {
     private volatile String currentId;
     private volatile Thread thread;
     private volatile java.util.function.Consumer<String> onActionDone = id -> { };
+    private volatile java.util.function.Consumer<String> trace = s -> { };
 
     public ActionWorker(FSM fsm, ActionQueue actionQueue) {
         if (fsm == null) throw new IllegalArgumentException("fsm null olamaz");
@@ -75,6 +76,19 @@ public final class ActionWorker {
         onActionDone = listener != null ? listener : id -> { };
     }
 
+    /** Told when an action starts, ends, is cut short or is skipped (session log). */
+    public void setTrace(java.util.function.Consumer<String> listener) {
+        trace = listener != null ? listener : s -> { };
+    }
+
+    private void trace(String text) {
+        try {
+            trace.accept(text);
+        } catch (RuntimeException e) {
+            // logging must never stop the worker
+        }
+    }
+
     /** Id of the action running right now (null when idle). */
     public String currentActionId() {
         return currentId;
@@ -96,15 +110,24 @@ public final class ActionWorker {
                     acting = false;
                     currentId = null;
                     Thread.interrupted();
+                    trace("atlandı " + action.id() + " (" + state + ")");
                     continue;
                 }
 
                 fsm.transition(new Event.ActionQueued(action.id()));
+                trace("başladı " + action.id());
+                long t0 = System.nanoTime();
+                String end = "bitti ";
                 try {
                     action.action().run();
                 } catch (ActionSteps.ActionAborted e) {
+                    end = "kesildi ";
                     Log.info(ActionWorker.class, "eylem kesildi: " + action.id());
+                } catch (RuntimeException e) {
+                    end = "hata ";
+                    throw e;
                 } finally {
+                    trace(end + action.id() + " (" + (System.nanoTime() - t0) / 1_000_000 + " ms)");
                     acting = false;
                     currentId = null;
                     Thread.interrupted(); // never leak an abort into the next action

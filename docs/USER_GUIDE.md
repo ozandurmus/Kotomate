@@ -145,6 +145,11 @@ change you made by hand. Needs the inventory reference (it opens the inventory w
   On crit HP, `F12`, death, disconnect, a frozen screen or a failed inventory open it writes them to
   `~/.kotomate/blackbox/<time>-<reason>/` (`frame-NN.png`, `events.txt`). At most one automatic dump per 30 s;
   the newest 20 are kept. `Şimdi Kaydet` writes one by hand, `Klasörü Aç` opens the folder.
+- **Session log** — every run (Start → Stop) writes `~/.kotomate/logs/session-<time>.log`
+  (Windows: `C:\Users\<name>\.kotomate\logs`), always on, newest 30 kept. One line per event:
+  `GÖRDÜ` (bars in 5% steps and the recognised mob, only when they change), `EYLEM` (action started /
+  finished / cut short, with ms), `GİRDİ` (every key and click really sent to the game, with coordinates),
+  `LOG` / `UYARI` (pauses, alarms, TP chat triggers, errors). Dry-run inputs appear as `KuruCalistirma` lines.
 - **Ölüm ve Kopma** — the bot pauses when
   - HP stays empty for 3 s (`HP 3 sn boyunca boşsa ölüm say`, needs a calibrated HP bar),
   - the picture does not change for `N` seconds (`Ekran donarsa durdur`, default 30): game hung, minimised,

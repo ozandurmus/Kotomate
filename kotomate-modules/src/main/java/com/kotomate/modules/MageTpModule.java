@@ -121,7 +121,11 @@ public final class MageTpModule implements AutomationModule {
         synchronized (lastTpMs) {
             Long last = lastTpMs.get(m.nick());
             if (last != null && nowMs - last < cfg.cooldownMs()) return;
-            if (queue.offer(tpAction("tp-" + m.nick(), 25, m, cfg))) lastTpMs.put(m.nick(), nowMs);
+            if (queue.offer(tpAction("tp-" + m.nick(), 25, m, cfg))) {
+                lastTpMs.put(m.nick(), nowMs);
+                com.kotomate.core.logging.Log.info(MageTpModule.class, "sohbette tetik kelime: " + m.nick()
+                        + " çekiliyor");
+            }
         }
     }
 

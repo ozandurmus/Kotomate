@@ -82,6 +82,8 @@ public class AppContext {
     private final Deque<String> dryRunLines = new ArrayDeque<>();
     static final int DRY_RUN_LINES = 14;
     private final BlackBoxRecorder blackBox;
+    private final SessionLog sessionLog = new SessionLog();
+    private volatile String lastSeenLine = "";
     private final GameWatch gameWatch = new GameWatch();
     private final Notifier notifier;
     private final SessionStats stats = new SessionStats();
@@ -164,6 +166,7 @@ public class AppContext {
             this.actionQueue = new ActionQueue(cfg.actionQueueMaxSize());
             this.snapshotPublisher = new SnapshotPublisher();
             this.dryRunInput = new DryRunInputProvider(inputProvider, this::onDryRunInput);
+            this.dryRunInput.setTrace(s -> sessionLog.line("GİRDİ", s));
             this.inputProvider = dryRunInput;
             this.appConfig = cfg;
             this.productConfig = ProductConfig.load();
@@ -800,6 +803,7 @@ public class AppContext {
 
     /** No-target watchdog: farm with "attack only recognised mobs" that sees no mob for N seconds pauses. */
     private void onSnapshot(com.kotomate.core.snapshot.Snapshot snap) {
+        traceSeen(snap);
         ProfileConfig.Profile p = profile;
         FarmConfig farm = p.farm();
         List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
@@ -814,6 +818,28 @@ public class AppContext {
             alarmSound();
             alert("NO_TARGET", reason + ". Bot duraklatıldı.");
         }
+    }
+
+    /** Session log: what the bot reads off the screen, written only when it changes (bars in 5% steps). */
+    private void traceSeen(com.kotomate.core.snapshot.Snapshot snap) {
+        if (!sessionLog.isOpen()) return;
+        String line = seenLine(snap);
+        if (line.equals(lastSeenLine)) return;
+        lastSeenLine = line;
+        sessionLog.line("GÖRDÜ", line);
+    }
+
+    static String seenLine(com.kotomate.core.snapshot.Snapshot snap) {
+        StringBuilder b = new StringBuilder();
+        new java.util.TreeMap<>(snap.bars()).forEach((name, v) ->
+                b.append(name.toUpperCase(java.util.Locale.ROOT)).append(" %")
+                        .append(Math.round(v * 20) * 5).append("  "));
+        b.append("hedef ").append(snap.lastTemplate() != null ? snap.lastTemplate() : "-");
+        return b.toString();
+    }
+
+    public SessionLog sessionLog() {
+        return sessionLog;
     }
 
     // ---- Named profiles (copies of the whole profile; templates stay shared) ----------------------
@@ -1286,10 +1312,14 @@ public class AppContext {
         lastSummaryMs = System.currentTimeMillis();
         stats.start();
         blackBox.clearFrames();
+        sessionLog.open();
+        lastSeenLine = "";
+        sessionLog.line("OTURUM", "başladı" + (dryRunInput.dryRun() ? " (kuru çalıştırma)" : ""));
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
             actionWorker.setOnActionDone(stats::action);
+            actionWorker.setTrace(s -> sessionLog.line("EYLEM", s));
         }
         actionWorker.start();
         setRunning(true);
@@ -1303,6 +1333,10 @@ public class AppContext {
         stats.stop();
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
+        if (sessionLog.isOpen()) {
+            sessionLog.line("OTURUM", "durdu");
+            sessionLog.close();
+        }
         actionQueue.clear();
         inputProvider.releaseAll();
         fsm.reset();
@@ -1488,6 +1522,7 @@ public class AppContext {
         telegramRemote.stop();
         hotkeyListener.close();
         blackBox.uninstall();
+        sessionLog.close();
     }
 
     /** Modülü canlı olarak etkinleştir / devre dışı bırak. */
