@@ -15,6 +15,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
@@ -43,6 +44,8 @@ public final class CalibrationDialog {
     private static final int CANVAS_WIDTH = 700;
     private static final int CANVAS_HEIGHT = 500;
     private static final int MIN_SIZE = 8;
+    /** Canvas pixels the mouse must move before a press becomes a drag (otherwise it is a click). */
+    private static final double DRAG_THRESHOLD_PX = 5;
 
     private final Pane overlay;
     private final Canvas canvas;
@@ -357,28 +360,35 @@ public final class CalibrationDialog {
         Canvas cv = new Canvas(frame.width() * scale, frame.height() * scale);
         GraphicsContext g = cv.getGraphicsContext2D();
         WritableImage img = toImage(frame);
-        double[] pos = new double[2];
+        ZoomView zv = new ZoomView(frame.width(), frame.height(), cv.getWidth());
+        int[] pos = new int[2]; // frame px
         boolean[] has = new boolean[1];
-        Label readout = new Label("Noktayı tıklayarak seçin");
+        Label readout = new Label();
         Stage stage = new Stage();
         stage.setTitle(title);
 
         Runnable redraw = () -> {
-            g.clearRect(0, 0, cv.getWidth(), cv.getHeight());
-            g.drawImage(img, 0, 0, cv.getWidth(), cv.getHeight());
-            if (!has[0]) return;
+            drawFrame(g, cv, img, zv);
+            if (!has[0]) {
+                readout.setText(zv.isZoomed()
+                        ? "Noktayı tıklayarak seçin" + zoomHint(zv)
+                        : "Seçmek istediğiniz yere tıklayın, orası büyütülür" + zoomHint(zv));
+                return;
+            }
+            double cx = zv.toCanvasX(pos[0] + 0.5);
+            double cy = zv.toCanvasY(pos[1] + 0.5);
             g.setStroke(Color.RED);
             g.setLineWidth(2);
-            g.strokeLine(pos[0] - 10, pos[1], pos[0] + 10, pos[1]);
-            g.strokeLine(pos[0], pos[1] - 10, pos[0], pos[1] + 10);
-            readout.setText("(" + (int) (pos[0] / scale) + ", " + (int) (pos[1] / scale) + ")");
+            g.strokeLine(cx - 10, cy, cx + 10, cy);
+            g.strokeLine(cx, cy - 10, cx, cy + 10);
+            readout.setText("(" + pos[0] + ", " + pos[1] + ")" + zoomHint(zv));
         };
         redraw.run();
 
         Runnable confirm = () -> {
             if (!has[0]) return;
-            int fx = (int) (pos[0] / scale);
-            int fy = (int) (pos[1] / scale);
+            int fx = pos[0];
+            int fy = pos[1];
             int sx = captureSource instanceof RegionCaptureSource rcs ? rcs.x() + fx : fx;
             int sy = captureSource instanceof RegionCaptureSource rcs ? rcs.y() + fy : fy;
             stage.close();
@@ -388,13 +398,27 @@ public final class CalibrationDialog {
             }
         };
         cv.setOnMouseClicked(e -> {
-            pos[0] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
-            pos[1] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
+            if (e.getButton() == MouseButton.SECONDARY) {
+                zv.reset();
+                redraw.run();
+                return;
+            }
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            if (!zv.isZoomed()) {
+                // First click on the full screen only zooms in; the pick happens on the zoomed view.
+                zv.centerOn(zv.toFrameX(e.getX()), zv.toFrameY(e.getY()), ZoomView.CLICK_ZOOM);
+                redraw.run();
+                return;
+            }
+            pos[0] = (int) Math.min(frame.width() - 1, Math.max(0, Math.floor(zv.toFrameX(e.getX()))));
+            pos[1] = (int) Math.min(frame.height() - 1, Math.max(0, Math.floor(zv.toFrameY(e.getY()))));
             has[0] = true;
             redraw.run();
             confirm.run();
         });
+        installWheelZoom(cv, zv, redraw);
 
+        Button full = fullViewButton(zv, redraw);
         Button save = new Button("Kaydet");
         save.setDefaultButton(true);
         save.setOnAction(e -> confirm.run());
@@ -403,7 +427,7 @@ public final class CalibrationDialog {
         cancel.setOnAction(e -> stage.close());
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bottom = new HBox(10, readout, spacer, save, cancel);
+        HBox bottom = new HBox(10, readout, spacer, full, save, cancel);
         bottom.setAlignment(Pos.CENTER_LEFT);
         bottom.setPadding(new Insets(8, 10, 8, 10));
 
@@ -417,6 +441,39 @@ public final class CalibrationDialog {
         });
         stage.setScene(scene);
         return stage;
+    }
+
+    /** Draw the visible part of the frame; pixels stay sharp when zoomed in. */
+    private static void drawFrame(GraphicsContext g, Canvas cv, WritableImage img, ZoomView zv) {
+        g.clearRect(0, 0, cv.getWidth(), cv.getHeight());
+        g.setImageSmoothing(!zv.isZoomed());
+        g.drawImage(img, zv.originX(), zv.originY(), zv.viewWidth(), zv.viewHeight(),
+                0, 0, cv.getWidth(), cv.getHeight());
+    }
+
+    private static String zoomHint(ZoomView zv) {
+        return zv.isZoomed()
+                ? "   ·   ×" + Math.round(zv.zoom()) + "  (tekerlek: yakınlaştır/uzaklaştır, sağ tık: tam ekran)"
+                : "";
+    }
+
+    private static void installWheelZoom(Canvas cv, ZoomView zv, Runnable redraw) {
+        cv.setOnScroll(e -> {
+            if (e.getDeltaY() == 0) return;
+            double factor = e.getDeltaY() > 0 ? ZoomView.WHEEL_STEP : 1 / ZoomView.WHEEL_STEP;
+            zv.zoomAt(e.getX(), e.getY(), zv.zoom() * factor);
+            redraw.run();
+            e.consume();
+        });
+    }
+
+    private static Button fullViewButton(ZoomView zv, Runnable redraw) {
+        Button full = new Button("Tam Ekran");
+        full.setOnAction(e -> {
+            zv.reset();
+            redraw.run();
+        });
+        return full;
     }
 
     private void openPicker(String fixedName, Consumer<CapturedSelection> onPicked) {
@@ -475,21 +532,29 @@ public final class CalibrationDialog {
         Canvas cv = new Canvas(frame.width() * scale, frame.height() * scale);
         GraphicsContext g = cv.getGraphicsContext2D();
         WritableImage img = toImage(frame);
-        double[] sel = new double[4]; // x0,y0,x1,y1 (canvas px)
+        ZoomView zv = new ZoomView(frame.width(), frame.height(), cv.getWidth());
+        int[] sel = new int[4]; // x0,y0,x1,y1 (frame px, pixel edges)
         boolean[] has = new boolean[1];
+        double[] press = new double[2]; // canvas px where the button went down
+        boolean[] pending = new boolean[1]; // pressed, not yet dragged
+        boolean[] selecting = new boolean[1];
 
-        Label readout = new Label("Bölgeyi sürükleyerek seçin");
+        Label readout = new Label();
         Runnable redraw = () -> {
-            g.clearRect(0, 0, cv.getWidth(), cv.getHeight());
-            g.drawImage(img, 0, 0, cv.getWidth(), cv.getHeight());
-            if (!has[0]) return;
-            double rx = Math.min(sel[0], sel[2]), ry = Math.min(sel[1], sel[3]);
-            double rw = Math.abs(sel[2] - sel[0]), rh = Math.abs(sel[3] - sel[1]);
+            drawFrame(g, cv, img, zv);
+            if (!has[0]) {
+                readout.setText(zv.isZoomed()
+                        ? "Sürükleyerek bölgeyi seçin" + zoomHint(zv)
+                        : "Seçmek istediğiniz yere tıklayın, orası büyütülür (büyük alanı doğrudan sürükleyin)"
+                                + zoomHint(zv));
+                return;
+            }
+            int rx = Math.min(sel[0], sel[2]), ry = Math.min(sel[1], sel[3]);
+            int rw = Math.abs(sel[2] - sel[0]), rh = Math.abs(sel[3] - sel[1]);
             g.setStroke(Color.LIMEGREEN);
             g.setLineWidth(2);
-            g.strokeRect(rx, ry, rw, rh);
-            readout.setText((int) (rw / scale) + "×" + (int) (rh / scale)
-                    + " @ (" + (int) (rx / scale) + "," + (int) (ry / scale) + ")");
+            g.strokeRect(zv.toCanvasX(rx), zv.toCanvasY(ry), rw * zv.scale(), rh * zv.scale());
+            readout.setText(rw + "×" + rh + " @ (" + rx + "," + ry + ")" + zoomHint(zv));
         };
         redraw.run();
 
@@ -497,10 +562,10 @@ public final class CalibrationDialog {
         stage.setTitle(fixedName == null ? "Canavar İsmi Seç" : fixedName.toUpperCase() + " Barı Seç");
         Runnable confirm = () -> {
             if (!has[0]) return;
-            int fx = (int) (Math.min(sel[0], sel[2]) / scale);
-            int fy = (int) (Math.min(sel[1], sel[3]) / scale);
-            int fw = (int) (Math.abs(sel[2] - sel[0]) / scale);
-            int fh = (int) (Math.abs(sel[3] - sel[1]) / scale);
+            int fx = Math.min(sel[0], sel[2]);
+            int fy = Math.min(sel[1], sel[3]);
+            int fw = Math.abs(sel[2] - sel[0]);
+            int fh = Math.abs(sel[3] - sel[1]);
             if (fw < MIN_SIZE || fh < MIN_SIZE) {
                 readout.setText("Bölge çok küçük: " + fw + "×" + fh);
                 return;
@@ -528,17 +593,45 @@ public final class CalibrationDialog {
         };
 
         cv.setOnMousePressed(e -> {
-            sel[0] = sel[2] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
-            sel[1] = sel[3] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
-            has[0] = true;
-            redraw.run();
+            if (e.getButton() == MouseButton.SECONDARY) {
+                zv.reset();
+                pending[0] = selecting[0] = false;
+                redraw.run();
+                return;
+            }
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            press[0] = e.getX();
+            press[1] = e.getY();
+            pending[0] = true;
+            selecting[0] = false;
         });
         cv.setOnMouseDragged(e -> {
-            sel[2] = Math.max(0, Math.min(cv.getWidth(), e.getX()));
-            sel[3] = Math.max(0, Math.min(cv.getHeight(), e.getY()));
+            if (pending[0] && Math.hypot(e.getX() - press[0], e.getY() - press[1]) >= DRAG_THRESHOLD_PX) {
+                // A real drag starts a new selection from where the button went down.
+                pending[0] = false;
+                selecting[0] = true;
+                sel[0] = zv.snapFrameX(press[0]);
+                sel[1] = zv.snapFrameY(press[1]);
+                has[0] = true;
+            }
+            if (!selecting[0]) return;
+            sel[2] = zv.snapFrameX(e.getX());
+            sel[3] = zv.snapFrameY(e.getY());
             redraw.run();
         });
+        cv.setOnMouseReleased(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            if (pending[0] && !zv.isZoomed()) {
+                // A plain click on the full screen zooms in around that spot.
+                zv.centerOn(zv.toFrameX(press[0]), zv.toFrameY(press[1]), ZoomView.CLICK_ZOOM);
+                redraw.run();
+            }
+            pending[0] = false;
+            selecting[0] = false;
+        });
+        installWheelZoom(cv, zv, redraw);
 
+        Button full = fullViewButton(zv, redraw);
         Button save = new Button("Kaydet");
         save.setDefaultButton(true);
         save.setOnAction(e -> confirm.run());
@@ -547,7 +640,7 @@ public final class CalibrationDialog {
         cancel.setOnAction(e -> stage.close());
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bottom = new HBox(10, readout, spacer, save, cancel);
+        HBox bottom = new HBox(10, readout, spacer, full, save, cancel);
         bottom.setAlignment(Pos.CENTER_LEFT);
         bottom.setPadding(new Insets(8, 10, 8, 10));
 
