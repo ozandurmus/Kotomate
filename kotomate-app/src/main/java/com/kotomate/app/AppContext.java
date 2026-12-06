@@ -1488,15 +1488,24 @@ public class AppContext {
      * so the UI can show what is really being read. Safe to call while stopped; never call on the FX thread.
      */
     public List<BarPreview> previewBars() {
-        CapturedFrame frame = captureSource.capture();
-        if (frame == null) return List.of();
         ProfileConfig.Profile p = profile;
         ProfileConfig.Profile d = ProfileConfig.defaultProfile();
+        BarSpec hp = p.hpBar(), mp = p.mpBar();
+        // Grab only the box around both bars: a full-screen grab ~3x/s was most of the idle CPU.
+        int ux = Math.max(0, Math.min(hp.x(), mp.x()));
+        int uy = Math.max(0, Math.min(hp.y(), mp.y()));
+        int ux1 = Math.max(hp.x() + hp.width(), mp.x() + mp.width());
+        int uy1 = Math.max(hp.y() + hp.height(), mp.y() + mp.height());
+        // Null when the bars lie outside the screen: each preview then shows "no reading", as before.
+        CapturedFrame frame = captureSource.captureRegion(ux, uy, ux1 - ux, uy1 - uy);
         List<BarPreview> out = new ArrayList<>(2);
-        for (BarSpec spec : List.of(p.hpBar(), p.mpBar())) {
+        for (BarSpec spec : List.of(hp, mp)) {
             BarSpec def = "hp".equals(spec.name()) ? d.hpBar() : d.mpBar();
-            CapturedFrame c = crop(frame, new Rect(spec.x(), spec.y(), spec.width(), spec.height()));
-            double ratio = c == null ? 0.0 : barReader.read(frame, spec);
+            BarSpec local = new BarSpec(spec.name(), spec.x() - ux, spec.y() - uy, spec.width(), spec.height(),
+                    spec.hueMin(), spec.hueMax(), spec.satMin(), spec.valMin());
+            CapturedFrame c = frame == null ? null
+                    : crop(frame, new Rect(local.x(), local.y(), local.width(), local.height()));
+            double ratio = c == null ? 0.0 : barReader.read(frame, local);
             out.add(new BarPreview(spec.name(), ratio, c, !sameRegion(spec, def)));
         }
         return out;

@@ -277,6 +277,8 @@ public class MainWindow {
         int view = selectedView;
         if (root.getScene() == null || root.getScene().getWindow() == null
                 || !root.getScene().getWindow().isShowing()) return;
+        // Nobody sees the preview while the window is minimised: skip the screen grab.
+        if (root.getScene().getWindow() instanceof javafx.stage.Stage st && st.isIconified()) return;
         if (view == SAFETY_VIEW) {
             if (!previewBusy.compareAndSet(false, true)) return;
             Thread.ofVirtual().name("SafetyPreview").start(() -> {

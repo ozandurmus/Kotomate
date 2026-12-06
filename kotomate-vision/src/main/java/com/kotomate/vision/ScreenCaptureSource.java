@@ -32,9 +32,24 @@ public final class ScreenCaptureSource implements CaptureSource {
 
     @Override
     public CapturedFrame capture() {
+        return grab(x, y, width, height);
+    }
+
+    /** Grabs just the rectangle (frame coordinates, clipped to this source) instead of the whole screen. */
+    @Override
+    public CapturedFrame captureRegion(int rx, int ry, int rw, int rh) {
+        int x0 = Math.max(0, rx);
+        int y0 = Math.max(0, ry);
+        int w = Math.min(rx + rw, width) - x0;
+        int h = Math.min(ry + rh, height) - y0;
+        if (w <= 0 || h <= 0) return null;
+        return grab(x + x0, y + y0, w, h);
+    }
+
+    private CapturedFrame grab(int sx, int sy, int sw, int sh) {
         try {
             BufferedImage img = robot.createScreenCapture(
-                    new Rectangle(x, y, width, height));
+                    new Rectangle(sx, sy, sw, sh));
             int w = img.getWidth();
             int h = img.getHeight();
             int[] argb = img.getType() == BufferedImage.TYPE_INT_RGB
