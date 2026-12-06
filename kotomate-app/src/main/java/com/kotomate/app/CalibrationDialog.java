@@ -44,6 +44,8 @@ public final class CalibrationDialog {
     private static final int CANVAS_WIDTH = 700;
     private static final int CANVAS_HEIGHT = 500;
     private static final int MIN_SIZE = 8;
+    /** Smallest height for a picked region: the thin HP/MP bars over the character are only ~6-7 px tall. */
+    private static final int MIN_PICK_HEIGHT = 3;
     /** Canvas pixels the mouse must move before a press becomes a drag (otherwise it is a click). */
     private static final double DRAG_THRESHOLD_PX = 5;
 
@@ -566,7 +568,7 @@ public final class CalibrationDialog {
             int fy = Math.min(sel[1], sel[3]);
             int fw = Math.abs(sel[2] - sel[0]);
             int fh = Math.abs(sel[3] - sel[1]);
-            if (fw < MIN_SIZE || fh < MIN_SIZE) {
+            if (fw < MIN_SIZE || fh < MIN_PICK_HEIGHT) {
                 readout.setText("Bölge çok küçük: " + fw + "×" + fh);
                 return;
             }
