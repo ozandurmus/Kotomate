@@ -755,6 +755,54 @@ public class AppContext {
         return cached;
     }
 
+    /** A name found in the party list: its image, where it is on screen, and a guess of the nick. */
+    public record DetectedName(CapturedFrame crop, int screenX, int screenY, int width, int height, String guess) {
+    }
+
+    /**
+     * Finds every name in the party list region, so members can be added without drawing boxes. The nick is only a
+     * guess (OCR, snapped to an already saved nick when close); the user confirms it. Never call on the FX thread.
+     */
+    public List<DetectedName> detectPartyNames() {
+        Rect r = profile.tp().partyRegion();
+        if (r == null) return List.of();
+        CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+        if (area == null) return List.of();
+        List<DetectedName> out = new ArrayList<>();
+        for (NameGlyphs.Line l : NameGlyphs.findLines(area)) {
+            CapturedFrame c = crop(area, new Rect(l.x(), l.y(), l.width(), l.height()));
+            if (c == null || NameGlyphs.fromSelection(c) == null) continue;
+            out.add(new DetectedName(c, r.x() + l.x(), r.y() + l.y(), l.width(), l.height(), guessNick(c)));
+        }
+        return out;
+    }
+
+    private String guessNick(CapturedFrame c) {
+        String raw = String.join("", chatReader.readLinesScaled(c)).replaceAll("[^\\p{L}\\p{N}]", "");
+        String best = null;
+        double bestScore = 0.6;
+        for (ProfileConfig.PartyMember m : profile.tp().members()) {
+            double s = com.kotomate.modules.PartyNameMatcher.find(
+                    List.of(new OcrWord(raw, 0, 0, 1, 1, "1")), m.nick()).map(PartyNameMatcher.Hit::score).orElse(0.0);
+            if (s > bestScore) {
+                bestScore = s;
+                best = m.nick();
+            }
+        }
+        return best != null ? best : raw;
+    }
+
+    /** Adds members from detected names with the nicks the user confirmed (blank nicks are skipped). */
+    public void addDetectedNames(List<DetectedName> names, List<String> nicks) {
+        for (int i = 0; i < names.size() && i < nicks.size(); i++) {
+            String nick = nicks.get(i) == null ? "" : nicks.get(i).strip();
+            if (nick.isEmpty()) continue;
+            DetectedName d = names.get(i);
+            onPartyNamePicked(nick, new CalibrationDialog.CapturedSelection(nick, d.screenX(), d.screenY(), d.width(),
+                    d.height(), d.crop()));
+        }
+    }
+
     /** True when the member has a usable (name-only) sample. */
     public boolean hasPartyNameSample(String nick) {
         return partyNameSample(nick) != null;

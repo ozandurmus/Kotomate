@@ -88,15 +88,27 @@ public final class MageTpView extends ProfileView {
                 javafx.application.Platform.runLater(() -> partyCheck.setText(describe(pp)));
             });
         });
+        Button findNames = tonal("Listeden İsimleri Bul (Tek Tıkla Ekle)", () -> {
+            partyCheck.setText("İsimler aranıyor…");
+            Thread.ofVirtual().start(() -> {
+                List<AppContext.DetectedName> found = ctx.detectPartyNames();
+                javafx.application.Platform.runLater(() -> {
+                    partyCheck.setText(found.isEmpty()
+                            ? "Listede isim bulunamadı (önce parti listesi bölgesini seçin, liste açık olsun)."
+                            : found.size() + " isim bulundu.");
+                    if (!found.isEmpty()) showDetected(found);
+                });
+            });
+        });
         partyCheck.setWrapText(true);
         Button pull = new Button("Tüm Partiyi Çek (PT Çek)");
         pull.getStyleClass().add("km-pill");
         pull.setOnAction(e -> ctx.pullParty());
         VBox members = card(title("Parti Üyeleri"),
-                muted("1) Parti listesi bölgesini bir kez seçin (tüm isimleri kapsayacak şekilde). 2) Nick yazıp"
-                        + " \"İsmi Ekrandan Seç\" ile listedeki ismin yazısını çevreleyin. TP anında isim listede"
-                        + " aranır ve hangi sıradaysa o satıra tıklanır; bulunamazsa TP atlanır."),
-                row(10, pickParty, partyCoords, readParty), partyCheck,
+                muted("1) Parti listesi bölgesini bir kez seçin. 2) \"Listeden İsimleri Bul\" ile bütün isimleri"
+                        + " tek seferde ekleyin (nick'leri kontrol edin). TP anında isim listede aranır ve hangi"
+                        + " sıradaysa o satıra tıklanır; emin olunamazsa TP atlanır."),
+                row(10, pickParty, partyCoords, findNames, readParty), partyCheck,
                 row(10, new Label("Nick"), memberNick, addMember, addByName),
                 memberList, pull);
         node = scroll(new VBox(12, general, members));
@@ -124,6 +136,59 @@ public final class MageTpView extends ProfileView {
         partyCoords.setText(pr == null ? "(seçilmedi)"
                 : "(" + pr.x() + "," + pr.y() + " " + pr.width() + "×" + pr.height() + ")");
         rebuildMemberList(t.members());
+    }
+
+    /** Lists the names found in the party list; the user checks the nicks and adds them all with one click. */
+    private void showDetected(List<AppContext.DetectedName> found) {
+        javafx.stage.Stage dlg = new javafx.stage.Stage();
+        dlg.setTitle("Parti listesinde bulunan isimler");
+        VBox rows = new VBox(8);
+        List<TextField> fields = new ArrayList<>();
+        List<CheckBox> picks = new ArrayList<>();
+        for (AppContext.DetectedName d : found) {
+            javafx.scene.image.ImageView img = new javafx.scene.image.ImageView(toImage(d.crop()));
+            img.setFitHeight(d.height() * 2.0);
+            img.setPreserveRatio(true);
+            img.setSmooth(false);
+            TextField nick = new TextField(d.guess());
+            nick.setPromptText("Nick (boşsa eklenmez)");
+            nick.setPrefColumnCount(16);
+            CheckBox add = new CheckBox("Ekle");
+            add.setSelected(!d.guess().isBlank());
+            nick.textProperty().addListener((o, a, b) -> add.setSelected(!b.isBlank()));
+            fields.add(nick);
+            picks.add(add);
+            rows.getChildren().add(row(10, img, nick, add));
+        }
+        Label help = new Label("Nick'ler OCR tahminidir; sohbette yazılan nick ile aynı olmalı. Gerekirse düzeltin.");
+        help.setWrapText(true);
+        Button ok = new Button("Seçilenleri Ekle");
+        ok.setDefaultButton(true);
+        ok.setOnAction(e -> {
+            List<String> nicks = new ArrayList<>();
+            for (int i = 0; i < fields.size(); i++) nicks.add(picks.get(i).isSelected() ? fields.get(i).getText() : "");
+            Thread.ofVirtual().start(() -> ctx.addDetectedNames(found, nicks));
+            dlg.close();
+        });
+        Button cancel = new Button("İptal");
+        cancel.setCancelButton(true);
+        cancel.setOnAction(e -> dlg.close());
+        VBox box = new VBox(12, help, rows, row(10, ok, cancel));
+        box.setPadding(new javafx.geometry.Insets(14));
+        dlg.setScene(new javafx.scene.Scene(new javafx.scene.control.ScrollPane(box), 520, Math.min(640, 140 + 44 * found.size())));
+        if (node.getScene() != null) dlg.initOwner(node.getScene().getWindow());
+        dlg.show();
+    }
+
+    private static javafx.scene.image.Image toImage(com.kotomate.vision.CapturedFrame f) {
+        javafx.scene.image.WritableImage img = new javafx.scene.image.WritableImage(f.width(), f.height());
+        var w = img.getPixelWriter();
+        for (int y = 0; y < f.height(); y++) {
+            for (int x = 0; x < f.width(); x++) {
+                w.setArgb(x, y, 0xFF000000 | (f.red(x, y) << 16) | (f.green(x, y) << 8) | f.blue(x, y));
+            }
+        }
+        return img;
     }
 
     private static String describe(AppContext.PartyPreview pp) {

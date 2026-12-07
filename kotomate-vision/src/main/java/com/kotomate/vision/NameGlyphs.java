@@ -22,6 +22,8 @@ public final class NameGlyphs {
     static final int MIN_H = 5, MAX_H = 18;
     /** Text columns further apart than this belong to different words / the icon. */
     static final int GAP = 3;
+    /** A text row has at least this many separate runs of letter pixels; a bar edge is one long run. */
+    static final int MIN_RUNS = 3;
 
     private final int width;
     private final int height;
@@ -84,19 +86,19 @@ public final class NameGlyphs {
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 ink[y][x] = letter(sel, x, y);
-                if (ink[y][x]) rowCount[y]++;
+                if (ink[y][x] && (x == 0 || !ink[y][x - 1])) rowCount[y]++; // runs of ink: text has many, bar edges few
             }
         }
         // Bands of consecutive rows with text; the name is the lowest band of a plausible height.
         int top = -1, bottom = -1;
         int y = h - 1;
         while (y >= 0) {
-            if (rowCount[y] < 2) {
+            if (rowCount[y] < MIN_RUNS) {
                 y--;
                 continue;
             }
             int end = y;
-            while (y >= 0 && rowCount[y] >= 2) y--;
+            while (y >= 0 && rowCount[y] >= MIN_RUNS) y--;
             int start = y + 1, bandH = end - start + 1;
             if (bandH >= MIN_H && bandH <= MAX_H) {
                 top = start;
@@ -137,6 +139,56 @@ public final class NameGlyphs {
         if (g.size() < 15) return null;
         return new NameGlyphs(bw, bh, g.stream().mapToInt(Integer::intValue).toArray(),
                 o.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /** A name-like text line found in an area: its box in area coordinates. */
+    public record Line(int x, int y, int width, int height) {
+    }
+
+    /**
+     * Every name-like line of text in {@code area} (e.g. the whole party list), top to bottom: bands of outlined text
+     * rows 5–18 px high whose widest run of text is at least 30 px wide. Lets all members be added in one go.
+     */
+    public static List<Line> findLines(CapturedFrame area) {
+        List<Line> out = new ArrayList<>();
+        if (area == null) return out;
+        int w = area.width(), h = area.height();
+        boolean[][] ink = new boolean[h][w];
+        int[] rowCount = new int[h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                ink[y][x] = letter(area, x, y);
+                if (ink[y][x] && (x == 0 || !ink[y][x - 1])) rowCount[y]++; // runs of ink: text has many, bar edges few
+            }
+        }
+        int y = 0;
+        while (y < h) {
+            if (rowCount[y] < MIN_RUNS) {
+                y++;
+                continue;
+            }
+            int start = y;
+            while (y < h && rowCount[y] >= MIN_RUNS) y++;
+            int end = y - 1, bandH = end - start + 1;
+            if (bandH < MIN_H || bandH > MAX_H) continue;
+            int bestStart = -1, bestEnd = -1, runStart = -1, last = -1;
+            for (int x = 0; x < w; x++) {
+                boolean any = false;
+                for (int yy = start; yy <= end && !any; yy++) any = ink[yy][x];
+                if (!any) continue;
+                if (runStart < 0 || x - last > GAP + 1) runStart = x;
+                last = x;
+                if (bestStart < 0 || last - runStart > bestEnd - bestStart) {
+                    bestStart = runStart;
+                    bestEnd = last;
+                }
+            }
+            if (bestStart < 0 || bestEnd - bestStart + 1 < 30) continue;
+            int x0 = Math.max(0, bestStart - 2), y0 = Math.max(0, start - 2);
+            int x1 = Math.min(w - 1, bestEnd + 2), y1 = Math.min(h - 1, end + 2);
+            out.add(new Line(x0, y0, x1 - x0 + 1, y1 - y0 + 1));
+        }
+        return out;
     }
 
     private static boolean touchesInk(boolean[][] ink, int x, int y) {
