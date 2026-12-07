@@ -755,6 +755,60 @@ public class AppContext {
         return cached;
     }
 
+    // ---- TP and the inventory: the open inventory can cover the party list -----------------------
+
+    private final List<AutomationModule> heldForTp = new ArrayList<>();
+    private volatile boolean reopenInventoryAfterTp;
+
+    /**
+     * Before a TP (on the action worker): hold repair / item swap so they do not open the inventory during the TP,
+     * and close the inventory if it is open, so the party list underneath can be read and clicked.
+     */
+    private void beforeTp() {
+        synchronized (heldForTp) {
+            for (AutomationModule m : new AutomationModule[]{repairModule, weaponSwapModule}) {
+                if (m != null && !disabledModules.contains(m)) {
+                    disabledModules.add(m);
+                    heldForTp.add(m);
+                }
+            }
+        }
+        reopenInventoryAfterTp = false;
+        if (!inventoryAnchorReady()) return;
+        CapturedFrame f = captureSource.capture();
+        if (f != null && inventoryOpen(f)) {
+            inputProvider.tap(KeyCode.I);
+            nap(InventoryGate.OPEN_WAIT_MS);
+            reopenInventoryAfterTp = true;
+            Log.info("AppContext", "TP için envanter kapatıldı, Rpr/Değiştir bekletiliyor");
+        }
+    }
+
+    private static void nap(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** After a TP (also a skipped one): reopen the inventory if we closed it, and resume repair / item swap. */
+    private void afterTp() {
+        try {
+            if (reopenInventoryAfterTp) {
+                reopenInventoryAfterTp = false;
+                inputProvider.tap(KeyCode.I);
+                nap(InventoryGate.OPEN_WAIT_MS);
+                Log.info("AppContext", "TP bitti, envanter yeniden açıldı");
+            }
+        } finally {
+            synchronized (heldForTp) {
+                for (AutomationModule m : heldForTp) disabledModules.remove(m);
+                heldForTp.clear();
+            }
+        }
+    }
+
     /** A name found in the party list: its image, where it is on screen, and a guess of the nick. */
     public record DetectedName(CapturedFrame crop, int screenX, int screenY, int width, int height, String guess) {
     }
@@ -1450,6 +1504,7 @@ public class AppContext {
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);
             tpModule.setSelectionCheck(this::partySelectionAt);
+            tpModule.setAroundTp(this::beforeTp, this::afterTp);
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,

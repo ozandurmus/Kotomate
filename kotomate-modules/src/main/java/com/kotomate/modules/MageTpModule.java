@@ -73,6 +73,16 @@ public final class MageTpModule implements AutomationModule {
         this.nameLocator = locator != null ? locator : nick -> Optional.empty();
     }
 
+    /** Runs before a TP touches the party list (e.g. close the inventory, hold item swaps). */
+    private volatile Runnable beforeTp = () -> { };
+    /** Runs after the TP, also when it was skipped (e.g. reopen the inventory, resume item swaps). */
+    private volatile Runnable afterTp = () -> { };
+
+    public void setAroundTp(Runnable before, Runnable after) {
+        this.beforeTp = before != null ? before : () -> { };
+        this.afterTp = after != null ? after : () -> { };
+    }
+
     public void setSelectionCheck(Predicate<Point2D> check) {
         this.selectionCheck = check != null ? check : p -> true;
     }
@@ -226,6 +236,18 @@ public final class MageTpModule implements AutomationModule {
         KeyCode tpSlot = key(cfg.tpSlotKey(), KeyCode.DIGIT_8);
         KeyCode mainBar = mainBarSupplier.get();
         return new Action(id, priority, () -> {
+            beforeTp.run();
+            try {
+                teleport(m, cfg, queue, tpBar, tpSlot, mainBar);
+            } finally {
+                afterTp.run();
+            }
+        });
+    }
+
+    private void teleport(PartyMember m, TpConfig cfg, ActionQueue queue, KeyCode tpBar, KeyCode tpSlot,
+                          KeyCode mainBar) {
+        {
             Optional<Point2D> target = targetOf(m, cfg);
             if (target.isEmpty()) {
                 Log.warn(MageTpModule.class, m.nick() + " parti listesinde bulunamadı, TP atlandı");
@@ -248,7 +270,7 @@ public final class MageTpModule implements AutomationModule {
                     + target.get().y() + "), büyü için " + cfg.castMs() + " ms bekleniyor");
             // Wait for the cast; potions (higher priority) may still run, farm and the rest wait.
             new ActionSteps(pause, queue, CAST_WAIT_YIELD_ABOVE).pause(cfg.castMs());
-        });
+        }
     }
 
     /**
