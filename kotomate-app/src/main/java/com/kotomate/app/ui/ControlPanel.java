@@ -9,12 +9,15 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
@@ -23,28 +26,40 @@ import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
- * Small always-on-top panel shown over the game while Kotomate runs: state, HP / MP, one switch per feature, the last
- * action, and pause / start-stop / main-window buttons. On Windows it is made a "no activate" window, so clicking it
- * never takes the keyboard focus from the game. Its position is remembered.
+ * Always-on-top panel shown over the game while Kotomate runs: state, HP / MP, one switch per feature with its
+ * hotkey, the last action, and pause / start-stop / main-window buttons. On Windows it is a "no activate" window, so
+ * clicking it never takes the keyboard focus from the game. Its position is remembered.
  */
 public final class ControlPanel {
     /** Window title; also how the native window is found to make it non-activating. */
     static final String TITLE = "Kotomate Panel";
-    private static final String ON = "-fx-background-color: #16a34a; -fx-text-fill: white;";
-    private static final String OFF = "-fx-background-color: #3f3f46; -fx-text-fill: #a1a1aa;";
-    private static final String BTN = "-fx-background-radius: 6; -fx-padding: 2 8 2 8; -fx-font-size: 11px;"
-            + " -fx-cursor: hand;";
+    private static final String FEATURE_BASE = "-fx-background-radius: 7; -fx-padding: 5 10 5 10;"
+            + " -fx-font-size: 13px; -fx-font-weight: bold; -fx-cursor: hand; -fx-min-width: 104px;"
+            + " -fx-alignment: center-left;";
+    private static final String ON = "-fx-background-color: #15803d; -fx-text-fill: white;";
+    private static final String OFF = "-fx-background-color: #3f3f46; -fx-text-fill: #d4d4d8;";
+    private static final String ACTION = "-fx-background-radius: 7; -fx-padding: 5 12 5 12; -fx-font-size: 12px;"
+            + " -fx-cursor: hand; -fx-background-color: #27272a; -fx-text-fill: white;"
+            + " -fx-border-color: #52525b; -fx-border-radius: 7;";
+    private static final String STOP = "-fx-background-radius: 7; -fx-padding: 5 12 5 12; -fx-font-size: 12px;"
+            + " -fx-font-weight: bold; -fx-cursor: hand; -fx-background-color: #b91c1c; -fx-text-fill: white;";
+    private static final String GO = "-fx-background-radius: 7; -fx-padding: 5 12 5 12; -fx-font-size: 12px;"
+            + " -fx-font-weight: bold; -fx-cursor: hand; -fx-background-color: #2563eb; -fx-text-fill: white;";
 
     private final AppContext ctx;
     private final Runnable onPauseResume;
     private final Runnable onStartStop;
     private final Runnable onMainWindow;
     private final Map<Feature, Button> switches = new EnumMap<>(Feature.class);
+    private final Circle dot = new Circle(6, Color.web("#71717a"));
     private final Label state = new Label("HAZIR");
-    private final Label vitals = new Label("HP --  MP --");
-    private final Label last = new Label("");
-    private final Button pause = new Button("⏸");
-    private final Button startStop = new Button("■");
+    private final ProgressBar hpBar = new ProgressBar(0);
+    private final ProgressBar mpBar = new ProgressBar(0);
+    private final Label hpText = new Label("--%");
+    private final Label mpText = new Label("--%");
+    private final Label last = new Label("Son işlem: —");
+    private final Button pause = new Button("Duraklat (F12)");
+    private final Button startStop = new Button("Başlat (F10)");
     private final Preferences prefs = Preferences.userNodeForPackage(ControlPanel.class);
     private Stage stage;
     private double dragX;
@@ -74,60 +89,87 @@ public final class ControlPanel {
         if (stage != null) stage.hide();
     }
 
-    /** Status line from the main window's snapshot rendering (FX thread). */
+    /** Status from the main window's snapshot rendering (FX thread); hp / mp as "85%" or "--%". */
     public void update(String stateText, boolean paused, boolean running, String hp, String mp, String dryRun) {
         state.setText(dryRun + stateText);
-        vitals.setText("HP " + hp + "  MP " + mp);
-        pause.setText(paused ? "▶" : "⏸");
+        dot.setFill(Color.web(!running ? "#71717a" : paused ? "#f59e0b" : "#22c55e"));
+        hpText.setText(hp);
+        mpText.setText(mp);
+        hpBar.setProgress(percent(hp));
+        mpBar.setProgress(percent(mp));
+        pause.setText(paused ? "Devam (F11)" : "Duraklat (F12)");
         pause.setDisable(!running);
-        startStop.setText(running ? "■" : "▶");
-        startStop.setTooltip(new Tooltip(running ? "Durdur (F10)" : "Başlat (F10)"));
+        startStop.setText(running ? "Durdur (F10)" : "Başlat (F10)");
+        startStop.setStyle(running ? STOP : GO);
         String l = ctx.lastAction();
-        last.setText(l == null || l.isEmpty() ? "" : "Son: " + l);
+        last.setText("Son işlem: " + (l == null || l.isEmpty() ? "—" : l));
+    }
+
+    private static double percent(String s) {
+        try {
+            return Math.max(0, Math.min(1, Integer.parseInt(s.replace("%", "").strip()) / 100.0));
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     private void refreshSwitches() {
+        Map<Feature, AppContext.Hotkey> keys = ctx.featureHotkeys();
         for (var e : switches.entrySet()) {
             boolean on = ctx.featureOn(e.getKey());
-            e.getValue().setStyle(BTN + (on ? ON : OFF));
+            AppContext.Hotkey hk = keys.get(e.getKey());
+            e.getValue().setText((on ? "✓ " : "✗ ") + e.getKey().label() + (hk == null ? "" : "   " + hk));
+            e.getValue().setStyle(FEATURE_BASE + (on ? ON : OFF));
         }
     }
 
     private void create() {
-        state.setStyle("-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;");
-        vitals.setStyle("-fx-text-fill: #e4e4e7; -fx-font-size: 12px;");
-        last.setStyle("-fx-text-fill: #a1a1aa; -fx-font-size: 10px;");
-        last.setMaxWidth(380);
-
-        for (Button b : new Button[]{pause, startStop}) b.setStyle(BTN + OFF);
-        pause.setTooltip(new Tooltip("Duraklat / Devam (F12 / F11)"));
-        pause.setOnAction(e -> run(onPauseResume));
-        startStop.setOnAction(e -> run(onStartStop));
-        Button main = new Button("⤢");
-        main.setStyle(BTN + OFF);
-        main.setTooltip(new Tooltip("Ana pencereyi aç"));
-        main.setOnAction(e -> run(onMainWindow));
+        state.setStyle("-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;");
+        for (Label l : new Label[]{hpText, mpText}) {
+            l.setStyle("-fx-text-fill: #e4e4e7; -fx-font-size: 13px; -fx-font-weight: bold;");
+            l.setMinWidth(40);
+        }
+        hpBar.setPrefSize(80, 12);
+        mpBar.setPrefSize(80, 12);
+        hpBar.setStyle("-fx-accent: #dc2626; -fx-control-inner-background: #27272a;");
+        mpBar.setStyle("-fx-accent: #2563eb; -fx-control-inner-background: #27272a;");
+        Label hpName = small("HP");
+        Label mpName = small("MP");
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox top = new HBox(8, state, vitals, spacer, pause, startStop, main);
+        HBox top = new HBox(8, dot, state, spacer, hpName, hpBar, hpText, mpName, mpBar, mpText);
         top.setAlignment(Pos.CENTER_LEFT);
 
-        HBox row = new HBox(4);
-        Map<Feature, AppContext.Hotkey> keys = ctx.featureHotkeys();
+        FlowPane features = new FlowPane(6, 6);
+        features.setPrefWrapLength(470);
         for (Feature f : Feature.values()) {
             Button b = new Button(f.label());
-            AppContext.Hotkey hk = keys.get(f);
-            b.setTooltip(new Tooltip(f.label() + " aç / kapat" + (hk == null ? "" : " (" + hk + ")")));
+            b.setTooltip(new Tooltip(f.label() + " özelliğini aç / kapat"));
             b.setOnAction(e -> Thread.ofVirtual().start(() -> ctx.toggleFeature(f)));
             switches.put(f, b);
-            row.getChildren().add(b);
+            features.getChildren().add(b);
         }
 
-        VBox box = new VBox(4, top, row, last);
-        box.setPadding(new Insets(6, 8, 6, 8));
-        box.setStyle("-fx-background-color: rgba(24,24,27,0.82); -fx-background-radius: 8;"
-                + " -fx-border-color: rgba(255,255,255,0.12); -fx-border-radius: 8;");
+        pause.setStyle(ACTION);
+        pause.setOnAction(e -> run(onPauseResume));
+        startStop.setStyle(GO);
+        startStop.setOnAction(e -> run(onStartStop));
+        Button main = new Button("Ana Pencere");
+        main.setStyle(ACTION);
+        main.setOnAction(e -> run(onMainWindow));
+        HBox actions = new HBox(6, startStop, pause, main);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        last.setStyle("-fx-text-fill: #a1a1aa; -fx-font-size: 11px;");
+        last.setMaxWidth(470);
+        Label hint = small("Sürükleyerek taşıyın · panele tıklamak oyundaki odağı bozmaz");
+
+        VBox box = new VBox(8, top, features, actions, last, hint);
+        box.setPadding(new Insets(10, 12, 10, 12));
+        box.setPrefWidth(500);
+        box.setStyle("-fx-background-color: rgba(18,18,20,0.92); -fx-background-radius: 10;"
+                + " -fx-border-color: rgba(255,255,255,0.18); -fx-border-radius: 10;");
         box.setOnMousePressed(e -> {
             dragX = e.getScreenX() - stage.getX();
             dragY = e.getScreenY() - stage.getY();
@@ -149,6 +191,12 @@ public final class ControlPanel {
         stage.setScene(scene);
         stage.setX(prefs.getDouble("x", 20));
         stage.setY(prefs.getDouble("y", 120));
+    }
+
+    private static Label small(String text) {
+        Label l = new Label(text);
+        l.setStyle("-fx-text-fill: #a1a1aa; -fx-font-size: 11px;");
+        return l;
     }
 
     private static void run(Runnable r) {

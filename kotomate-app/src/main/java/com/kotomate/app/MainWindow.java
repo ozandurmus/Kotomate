@@ -3,7 +3,6 @@ package com.kotomate.app;
 import com.kotomate.app.ui.AutopotView;
 import com.kotomate.app.ui.FarmView;
 import com.kotomate.app.ui.MageTpView;
-import com.kotomate.app.ui.MiniHud;
 import com.kotomate.app.ui.ProfileView;
 import com.kotomate.app.ui.RepairView;
 import com.kotomate.app.ui.SafetyView;
@@ -87,7 +86,6 @@ public class MainWindow {
     private final RepairView repairView;
     private final VipView vipView;
     private final SafetyView safetyView;
-    private final MiniHud hud = new MiniHud();
     private com.kotomate.app.ui.ControlPanel panel;
     private boolean iconListener;
     private int selectedView;
@@ -233,11 +231,17 @@ public class MainWindow {
         VBox.setVgrow(grow, Priority.ALWAYS);
         Label viewTitle = new Label("GÖRÜNÜM");
         viewTitle.getStyleClass().add("km-section-label");
-        CheckBox hudBox = new CheckBox("Mini HUD");
-        hudBox.selectedProperty().addListener((o, a, on) -> hud.setVisible(on, stylesheets()));
+        // The old one-line "Mini HUD" is replaced by the control panel (also opened by BAŞLAT).
+        Button hudBox = new Button("Kontrol Paneli");
+        hudBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        hudBox.setOnAction(e -> {
+            panel().show();
+            panel.update(running ? "İZLİYOR" : "HAZIR", paused, running, "--%", "--%",
+                    ctx.profile().safety().dryRun() ? "KURU | " : "");
+        });
         CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
-        Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur");
+        Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
         hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
         VBox viewBox = new VBox(8, viewTitle, hudBox, regionsBox, hint);
@@ -486,7 +490,6 @@ public class MainWindow {
         if (reason != null) statusLabel.getStyleClass().add("km-status-alert");
         setStateChip(s.state());
         String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
-        hud.setText(dry + stateText(s.state()) + " | HP " + hpText + " | MP " + mpText + " | F12");
         if (panel != null && panel.isShowing()) {
             String why = reason == null ? "" : " · " + reason;
             panel.update(stateText(s.state()) + why, paused, true, hpText, mpText, dry);
