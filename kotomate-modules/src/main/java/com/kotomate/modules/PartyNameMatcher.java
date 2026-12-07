@@ -17,7 +17,7 @@ import java.util.Optional;
 public final class PartyNameMatcher {
 
     /** Lowest similarity (0..1) accepted as the same name. */
-    public static final double MIN_SIMILARITY = 0.72;
+    public static final double MIN_SIMILARITY = 0.85;
 
     private PartyNameMatcher() {
     }

@@ -46,6 +46,8 @@ public final class CalibrationDialog {
     private static final int MIN_SIZE = 8;
     /** Smallest height for a picked region: the thin HP/MP bars over the character are only ~6-7 px tall. */
     private static final int MIN_PICK_HEIGHT = 3;
+    /** A party name sample must be the name only: a taller box includes bars that change every hit. */
+    public static final int MAX_NAME_HEIGHT = 22;
     /** Canvas pixels the mouse must move before a press becomes a drag (otherwise it is a click). */
     private static final double DRAG_THRESHOLD_PX = 5;
 
@@ -572,6 +574,10 @@ public final class CalibrationDialog {
             int fy = Math.min(sel[1], sel[3]);
             int fw = Math.abs(sel[2] - sel[0]);
             int fh = Math.abs(sel[3] - sel[1]);
+            if ("isim".equals(fixedName) && fh > MAX_NAME_HEIGHT) {
+                readout.setText("Sadece ismin yazısını seçin (barları ve ikonu dışarıda bırakın): " + fw + "×" + fh);
+                return;
+            }
             if (fw < MIN_SIZE || fh < MIN_PICK_HEIGHT) {
                 readout.setText("Bölge çok küçük: " + fw + "×" + fh);
                 return;

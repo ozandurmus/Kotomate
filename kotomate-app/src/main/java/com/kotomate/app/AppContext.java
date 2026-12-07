@@ -27,6 +27,7 @@ import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PartyNameMatcher;
 import com.kotomate.vision.InkMatcher;
+import com.kotomate.vision.NameGlyphs;
 import com.kotomate.vision.PartySelection;
 import com.kotomate.vision.OcrWord;
 import com.kotomate.modules.PotionModule;
@@ -723,6 +724,11 @@ public class AppContext {
         }
     }
 
+    /** Lowest letter/outline agreement accepted as the member's name. */
+    static final double NAME_MATCH = 0.85;
+    /** The member must beat every other member's name at the same spot by this much. */
+    static final double NAME_MARGIN = 0.05;
+
     /** Template name of a member's name sample: party_&lt;nick&gt;. */
     static String partyNameTemplate(String nick) {
         return "party_" + FrameSaver.safeName(nick);
@@ -730,14 +736,28 @@ public class AppContext {
 
     private final Map<String, CapturedFrame> partyNameSamples = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** The saved image of a member's name (picked from the party list), or null. Loaded lazily from disk. */
+    /**
+     * The saved image of a member's name (picked from the party list), or null. Loaded lazily from disk. A sample
+     * taller than a name (the whole party entry with its bars, as early versions allowed) is not trusted: it can match
+     * the wrong member, so the member must be picked again.
+     */
     CapturedFrame partyNameSample(String nick) {
         String key = partyNameTemplate(nick);
         CapturedFrame cached = partyNameSamples.get(key);
-        if (cached != null) return cached;
-        CapturedFrame loaded = loadSample(key);
-        if (loaded != null) partyNameSamples.put(key, loaded);
-        return loaded;
+        if (cached == null) {
+            cached = loadSample(key);
+            if (cached != null) partyNameSamples.put(key, cached);
+        }
+        if (cached != null && cached.height() > CalibrationDialog.MAX_NAME_HEIGHT) {
+            Log.warn("AppContext", nick + " için kayıtlı örnek bütün kutuyu içeriyor; ismi yeniden seçin");
+            return null;
+        }
+        return cached;
+    }
+
+    /** True when the member has a usable (name-only) sample. */
+    public boolean hasPartyNameSample(String nick) {
+        return partyNameSample(nick) != null;
     }
 
     /**
@@ -769,9 +789,31 @@ public class AppContext {
         if (sample != null) {
             CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
             if (area == null) return Optional.empty();
-            var m = InkMatcher.find(area, sample, InkMatcher.DEFAULT_THRESHOLD);
-            if (m == null) return Optional.empty();
-            return Optional.of(new ProfileConfig.Point2D(r.x() + m.x() + m.width() / 2, r.y() + m.y() + m.height() / 2));
+            NameGlyphs glyphs = NameGlyphs.fromSelection(sample);
+            if (glyphs == null) {
+                var m = InkMatcher.find(area, sample, InkMatcher.DEFAULT_THRESHOLD);
+                if (m == null) return Optional.empty();
+                return Optional.of(new ProfileConfig.Point2D(r.x() + m.x() + m.width() / 2,
+                        r.y() + m.y() + m.height() / 2));
+            }
+            NameGlyphs.Hit hit = glyphs.find(area, NAME_MATCH);
+            if (hit == null) {
+                Log.info("AppContext", nick + " parti listesinde bulunamadı (isim eşleşmesi zayıf)");
+                return Optional.empty();
+            }
+            // Members share prefixes (CRMx…): the spot must look more like this member than like any other.
+            for (ProfileConfig.PartyMember other : profile.tp().members()) {
+                if (other.nick().equalsIgnoreCase(nick)) continue;
+                CapturedFrame os = partyNameSample(other.nick());
+                NameGlyphs og = os == null ? null : NameGlyphs.fromSelection(os);
+                if (og == null) continue;
+                double s = og.bestNear(area, hit.centerX(), hit.centerY());
+                if (s >= hit.score() - NAME_MARGIN) {
+                    Log.info("AppContext", nick + " bulunduğu yer " + other.nick() + " ile de eşleşiyor, TP atlandı");
+                    return Optional.empty();
+                }
+            }
+            return Optional.of(new ProfileConfig.Point2D(r.x() + hit.centerX(), r.y() + hit.centerY()));
         }
         Optional<PartyNameMatcher.Hit> hit = PartyNameMatcher.find(partyWords(r, false), nick);
         if (hit.isEmpty()) hit = PartyNameMatcher.find(partyWords(r, true), nick); // the cached read may be stale

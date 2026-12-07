@@ -171,7 +171,8 @@ public final class MageTpView extends ProfileView {
                 list.set(idx, new PartyMember(cur.nick(), cur.slotX(), cur.slotY(), on.isSelected()));
                 push(p.withTp(p.tp().withMembers(list)));
             });
-            String where = m.slotX() > 0 && m.slotY() > 0 ? "(" + m.slotX() + ", " + m.slotY() + ")" : "(isimle)";
+            String where = ctx.hasPartyNameSample(m.nick()) ? "✓ isim örneği var"
+                    : "⚠ ismi yeniden seçin (sadece yazı)";
             memberList.getChildren().add(row(10, nick, new Label(where), on,
                     danger("Sil", () -> ctx.removePartyMember(idx))));
         }
