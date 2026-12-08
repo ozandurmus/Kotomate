@@ -154,6 +154,7 @@ public class AppContext {
         // Real input goes out only while the game window is in front (Windows, via JNA).
         this(new HumanizedInputProvider(new com.kotomate.input.ForegroundGuardInputProvider(new RobotInputProvider(),
                 com.kotomate.input.WindowControl::gameInFront, msg -> Log.warn("Girdi", msg))));
+        gameInFront = com.kotomate.input.WindowControl::gameInFront;
     }
 
     public AppContext(InputProvider inputProvider) {
@@ -441,6 +442,11 @@ public class AppContext {
         updateProfile(profile.withRepair(profile.repair().withWeaponSlot(pt)));
     }
 
+    /** The game's inventory button (bottom-left bar): clicked instead of pressing I. Null clears it. */
+    public synchronized void onInventoryButtonPicked(ProfileConfig.Point2D pt) {
+        updateProfile(profile.withRepair(profile.repair().withInventoryButton(pt)));
+    }
+
     public synchronized void onSwapItemPicked(ProfileConfig.Point2D pt) {
         if (pt == null) return;
         List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().swapItems());
@@ -595,8 +601,21 @@ public class AppContext {
     }
 
     private InventoryGate inventoryGate() {
-        return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady,
-                this::onInventoryFailed);
+        // Only while the game is in front: a toggle the foreground guard holds back must not count as a failure.
+        return new InventoryGate(captureSource::capture, this::inventoryOpen,
+                () -> inventoryAnchorReady() && !Boolean.FALSE.equals(gameInFront()),
+                this::onInventoryFailed, () -> profile.repair().inventoryButton());
+    }
+
+    private volatile java.util.function.Supplier<Boolean> gameInFront = () -> null;
+
+    /** TRUE / FALSE when the game window can be found, else null. */
+    private Boolean gameInFront() {
+        try {
+            return gameInFront.get();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Live inventory check for the UI: anchor crop, similarity, and whether an anchor exists. */
@@ -777,7 +796,7 @@ public class AppContext {
         if (!inventoryAnchorReady()) return;
         CapturedFrame f = captureSource.capture();
         if (f != null && inventoryOpen(f)) {
-            inputProvider.tap(KeyCode.I);
+            inventoryGate().toggle(inputProvider);
             nap(InventoryGate.OPEN_WAIT_MS);
             reopenInventoryAfterTp = true;
             Log.info("AppContext", "TP için envanter kapatıldı, Rpr/Değiştir bekletiliyor");
@@ -819,7 +838,7 @@ public class AppContext {
         try {
             if (reopenInventoryAfterTp) {
                 reopenInventoryAfterTp = false;
-                inputProvider.tap(KeyCode.I);
+                inventoryGate().toggle(inputProvider);
                 nap(InventoryGate.OPEN_WAIT_MS);
                 Log.info("AppContext", "TP bitti, envanter yeniden açıldı");
             }
@@ -1350,10 +1369,13 @@ public class AppContext {
     }
 
     private void onInventoryFailed() {
-        Log.warn("AppContext", "Envanter açılamadı (I basıldı, referans görünmedi)");
+        Log.warn("AppContext", "Envanter açılamadı (" + (profile.repair().inventoryButton() != null
+                ? "envanter butonuna tıklandı" : "I basıldı") + ", referans görünmedi)");
         if (profile.safety().dryRun()) return; // I was never really pressed
         blackBox.dump("envanter acilamadi");
-        alert("INVENTORY", "Envanter açılamadı; tamir / VIP işlemi atlandı.");
+        alert("INVENTORY", "Envanter açılamadı / algılanmadı; işlem atlandı. Rpr, envanter açık görülene kadar "
+                + "tekrar açmayı denemez (envanteri elle açın ya da Alt+4 ile kapatıp açın). Sürerse envanter "
+                + "referansını yeniden seçin.");
     }
 
     /**

@@ -208,7 +208,15 @@ public final class ProfileConfig {
     public record RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
                                boolean useHammer, String hammerBarKey, String hammerSlotKey,
                                boolean returnToMainBar, boolean swapEnabled, List<Point2D> swapItems,
-                               boolean toggleInventory, long cooldownMs) {
+                               boolean toggleInventory, long cooldownMs, Point2D inventoryButton) {
+        /** Without an inventory button (older profiles): the inventory is toggled with I. */
+        public RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
+                            boolean useHammer, String hammerBarKey, String hammerSlotKey, boolean returnToMainBar,
+                            boolean swapEnabled, List<Point2D> swapItems, boolean toggleInventory, long cooldownMs) {
+            this(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey, hammerSlotKey,
+                    returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, null);
+        }
+
         public RepairConfig {
             swapItems = swapItems == null ? List.of() : List.copyOf(swapItems);
             probeSize = Math.max(4, probeSize);
@@ -216,57 +224,62 @@ public final class ProfileConfig {
 
         public RepairConfig withEnabled(boolean v) {
             return new RepairConfig(v, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withWeaponSlot(Point2D v) {
             return new RepairConfig(enabled, v, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withProbeSize(int v) {
             return new RepairConfig(enabled, weaponSlot, v, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withBrokenThreshold(double v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, v, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withUseHammer(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, v, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withHammerSlot(String bar, String slot) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, bar,
-                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withReturnToMainBar(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withSwapEnabled(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withSwapItems(List<Point2D> v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withToggleInventory(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withCooldownMs(long v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v, inventoryButton);
+        }
+
+        public RepairConfig withInventoryButton(Point2D v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, v);
         }
     }
 
@@ -1031,6 +1044,7 @@ public final class ProfileConfig {
         writePoints(p, "repair.swap", r.swapItems());
         p.setProperty("repair.toggleInventory", Boolean.toString(r.toggleInventory()));
         p.setProperty("repair.cooldownMs", Long.toString(r.cooldownMs()));
+        writePoint(p, "repair.inventoryButton", r.inventoryButton());
     }
 
     private static RepairConfig readRepair(Properties p, RepairConfig d) {
@@ -1043,7 +1057,7 @@ public final class ProfileConfig {
                 getBool(p, "repair.returnToMainBar", d.returnToMainBar()),
                 getBool(p, "repair.swapEnabled", d.swapEnabled()), readPoints(p, "repair.swap"),
                 getBool(p, "repair.toggleInventory", d.toggleInventory()),
-                getLong(p, "repair.cooldownMs", d.cooldownMs()));
+                getLong(p, "repair.cooldownMs", d.cooldownMs()), readPoint(p, "repair.inventoryButton"));
     }
 
     private static void writeVip(Properties p, VipConfig v) {

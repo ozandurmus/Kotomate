@@ -21,8 +21,11 @@ import java.util.function.Supplier;
  * inventory is open). When it reaches the broken threshold it presses the repair hammer once; if the weapon is
  * still broken after the cooldown it equips the next backup item that is not broken itself (right-click in the
  * inventory). With an inventory anchor and "open inventory if needed" on (the default), the inventory is kept
- * open while the module is on: when it is found closed it is opened again (retried every {@link #OPEN_RETRY_MS},
- * {@link #OPEN_FAIL_BACKOFF_MS} after a failed attempt), the weapon slot is checked and the inventory is left open.
+ * open while the module is on: when it is found closed it is opened again (retried every {@link #OPEN_RETRY_MS}),
+ * the weapon slot is checked and the inventory is left open. Opening toggles the window (I or the inventory
+ * button), so after a failed open the module never toggles blindly again: it waits until the inventory is seen open
+ * (opened by hand, or the anchor re-learned) or Rpr is switched off and on. Swaps and repairs are at least
+ * {@link #MIN_ACTION_GAP_MS} apart, so a slow icon update cannot make two backups swap back and forth.
  * After a right-click on an item the mouse leaves the inventory slots, so the cursor does not cover the icons the
  * probes read. Each cycle is one queued action with abortable, potion-yielding steps.
  */
@@ -34,8 +37,8 @@ public final class RepairSwapModule implements AutomationModule {
     static final int PRIORITY = 18;
     /** How often a closed inventory is opened again while the module is on. */
     static final long OPEN_RETRY_MS = 2_000;
-    /** Wait after a failed open (I pressed, inventory still closed) before the next try. */
-    static final long OPEN_FAIL_BACKOFF_MS = 15_000;
+    /** Shortest gap between two repairs / swaps, whatever the configured cooldown. */
+    static final long MIN_ACTION_GAP_MS = 1_500;
     /** Distance (px) from a probed slot within which the mouse is considered to cover it. */
     static final int COVER_PX = 24;
     static final long EQUIP_STEP_MS = 350;
@@ -51,7 +54,8 @@ public final class RepairSwapModule implements AutomationModule {
     private volatile Long lastActionMs;
     private volatile Long lastClosedCheckMs;
     private volatile boolean hammerTried;
-    private volatile boolean lastOpenFailed;
+    /** Set after a failed open: no more automatic opening until the inventory is seen open again. */
+    private volatile boolean openSuspended;
     private volatile Supplier<Point2D> pointer = () -> null;
     private volatile Supplier<Point2D> park = () -> null;
 
@@ -91,22 +95,25 @@ public final class RepairSwapModule implements AutomationModule {
         if (snapshot == null) throw new IllegalArgumentException("snapshot must not be null");
         if (queue == null) throw new IllegalArgumentException("queue must not be null");
         RepairConfig cfg = config.get();
-        if (cfg == null || !cfg.enabled() || cfg.weaponSlot() == null) return;
+        if (cfg == null || !cfg.enabled() || cfg.weaponSlot() == null) {
+            openSuspended = false; // switching Rpr off and on again allows a new open attempt
+            return;
+        }
         long now = snapshot.timestampMs();
         var red = snapshot.bar(PROBE);
+        if (red.isPresent() || snapshot.bar(INVENTORY_PROBE).orElse(0) >= 1.0) openSuspended = false;
         if (red.isPresent()) {
             if (red.getAsDouble() < cfg.brokenThreshold()) {
                 hammerTried = false;
                 return;
             }
-            if (lastActionMs != null && now - lastActionMs < cfg.cooldownMs()) return;
+            if (lastActionMs != null && now - lastActionMs < gap(cfg)) return;
             if (queue.offer(cycle(cfg, queue, red.getAsDouble(), now))) lastActionMs = now;
             return;
         }
         // No reading: the inventory is closed. Keep it open while the module is on: open it, check, leave it open.
-        if (!gate.known() || !cfg.toggleInventory()) return;
-        long retry = lastOpenFailed ? OPEN_FAIL_BACKOFF_MS : OPEN_RETRY_MS;
-        if (lastClosedCheckMs != null && now - lastClosedCheckMs < retry) return;
+        if (!gate.known() || !cfg.toggleInventory() || openSuspended) return;
+        if (lastClosedCheckMs != null && now - lastClosedCheckMs < OPEN_RETRY_MS) return;
         if (queue.offer(cycle(cfg, queue, null, now))) lastClosedCheckMs = now;
     }
 
@@ -119,8 +126,10 @@ public final class RepairSwapModule implements AutomationModule {
         return new Action("repair-cycle", PRIORITY, () -> {
             ActionSteps steps = new ActionSteps(pause, queue, PRIORITY);
             InventoryGate.Opened opened = openIfAllowed(cfg, steps);
-            lastOpenFailed = opened == InventoryGate.Opened.FAILED;
-            if (lastOpenFailed) return;
+            if (opened == InventoryGate.Opened.FAILED) {
+                openSuspended = true;
+                return;
+            }
             CapturedFrame frame = gate.grab().get();
             Double measured = frame != null
                     ? SlotProbe.redRatio(frame, cfg.weaponSlot().x(), cfg.weaponSlot().y(), cfg.probeSize())
@@ -131,7 +140,7 @@ public final class RepairSwapModule implements AutomationModule {
             }
             if (observed == null) {
                 Long last = lastActionMs;
-                if (last != null && now - last < cfg.cooldownMs()) return;
+                if (last != null && now - last < gap(cfg)) return;
                 lastActionMs = now;
             }
             boolean canSwap = cfg.swapEnabled() && !cfg.swapItems().isEmpty();
@@ -148,6 +157,15 @@ public final class RepairSwapModule implements AutomationModule {
                 hammerTried = true;
             }
         });
+    }
+
+    static long gap(RepairConfig cfg) {
+        return Math.max(cfg.cooldownMs(), MIN_ACTION_GAP_MS);
+    }
+
+    /** True after a failed open, until the inventory is seen open again or Rpr is switched off and on. */
+    public boolean openSuspended() {
+        return openSuspended;
     }
 
     /**
@@ -218,7 +236,7 @@ public final class RepairSwapModule implements AutomationModule {
     }
 
     private void closeInventory(ActionSteps steps) {
-        input.tap(KeyCode.I);
+        gate.toggle(input);
         steps.pause(150);
     }
 

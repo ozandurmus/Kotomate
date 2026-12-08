@@ -24,6 +24,7 @@ final class InventoryAnchorCard {
     private final Label coords = new Label("(seçilmedi)");
     private final ImageView thumb = new ImageView();
     private final Label live = new Label("Envanter: --");
+    private final Label buttonCoords = new Label("(seçilmedi: I tuşu kullanılır)");
     private final VBox node;
 
     InventoryAnchorCard(AppContext ctx, BiConsumer<String, Consumer<PointPick>> pickPoint) {
@@ -38,10 +39,17 @@ final class InventoryAnchorCard {
                     boolean ok = ctx.onInventoryAnchorPicked(p.screen(), p.local(), p.frame());
                     if (!ok) Platform.runLater(() -> live.setText("Seçim ekran dışında, tekrar deneyin."));
                 })));
+        Button pickButton = tonal("Envanter Butonunu Seç", () -> pickPoint.accept(
+                "Oyunun alt barındaki envanter butonu (çanta)",
+                p -> Thread.ofVirtual().start(() -> ctx.onInventoryButtonPicked(p.screen()))));
+        Button clearButton = tonal("I Tuşunu Kullan", () -> Thread.ofVirtual().start(
+                () -> ctx.onInventoryButtonPicked(null)));
         node = card(title("Envanter Kontrolü"),
                 muted("Silah ve slotlar yalnızca envanter açıkken görünür."),
                 muted("Envanteri açın, penceresinde değişmeyen bir yeri seçin. Kapalıyken okuma yapılmaz."),
-                row(10, pick, coords, thumb), live);
+                row(10, pick, coords, thumb), live,
+                muted("Envanter kapalıysa açmak için: seçilen envanter butonuna tıklanır, seçilmediyse I basılır."),
+                row(10, pickButton, buttonCoords, clearButton));
     }
 
     Node node() {
@@ -52,6 +60,8 @@ final class InventoryAnchorCard {
         Point2D a = ctx.profile().inventoryAnchor();
         coords.setText(a == null ? "(seçilmedi)" : "(" + a.x() + ", " + a.y() + ")");
         thumb.setImage(ctx.inventoryAnchorSample() == null ? null : toImage(ctx.inventoryAnchorSample()));
+        Point2D b = ctx.profile().repair().inventoryButton();
+        buttonCoords.setText(b == null ? "(seçilmedi: I tuşu kullanılır)" : "(" + b.x() + ", " + b.y() + ")");
     }
 
     void showLive(AppContext.ProbePreview p) {

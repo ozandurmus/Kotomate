@@ -1,6 +1,7 @@
 package com.kotomate.modules;
 
 import com.kotomate.core.action.ActionSteps;
+import com.kotomate.core.config.ProfileConfig.Point2D;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
 import com.kotomate.vision.CapturedFrame;
@@ -11,13 +12,21 @@ import java.util.function.Supplier;
 
 /**
  * Knows whether the inventory window is open (by comparing a learned anchor sample against a fresh capture) and
- * can open it with {@code I} when it is closed. While no anchor is calibrated ({@code available} false) the state
- * is unknown and the gate trusts the caller (legacy behaviour: assume open).
+ * can open it when it is closed: with a left-click on the calibrated inventory button ({@code button}), or with
+ * {@code I} while no button is set. Both toggle the window, so the gate only toggles after the inventory was seen
+ * closed twice in a row, and waits up to {@link #OPEN_TIMEOUT_MS} for it to appear. While no anchor is calibrated
+ * ({@code available} false) the state is unknown and the gate trusts the caller (legacy behaviour: assume open).
  */
 public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFrame> isOpen, BooleanSupplier available,
-                            Runnable onFailed) {
-    /** Wait after pressing I before the window is checked again. */
+                            Runnable onFailed, Supplier<Point2D> button) {
+    /** Wait after a toggle (I or button) before the window is expected, e.g. around a TP. */
     public static final long OPEN_WAIT_MS = 450;
+    /** Longest wait for the window to appear after a toggle. */
+    public static final long OPEN_TIMEOUT_MS = 1500;
+    /** Poll step while waiting, and the gap between the two "closed" readings before a toggle. */
+    public static final long POLL_MS = 150;
+    /** After a button click the mouse moves this far up, off the button and its tooltip. */
+    static final int BUTTON_PARK_UP_PX = 150;
 
     public static final InventoryGate UNKNOWN = new InventoryGate(() -> null, null, () -> false);
 
@@ -25,10 +34,16 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
         if (grab == null) grab = () -> null;
         if (available == null) available = () -> true;
         if (onFailed == null) onFailed = () -> { };
+        if (button == null) button = () -> null;
+    }
+
+    public InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFrame> isOpen, BooleanSupplier available,
+                         Runnable onFailed) {
+        this(grab, isOpen, available, onFailed, null);
     }
 
     public InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFrame> isOpen, BooleanSupplier available) {
-        this(grab, isOpen, available, null);
+        this(grab, isOpen, available, null, null);
     }
 
     public boolean known() {
@@ -42,18 +57,35 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
         return f == null ? null : isOpen.test(f);
     }
 
+    /** Opens or closes the inventory: a click on the inventory button when one is set, else {@code I}. */
+    public void toggle(InputProvider input) {
+        Point2D b = button.get();
+        if (b == null) {
+            input.tap(KeyCode.I);
+            return;
+        }
+        input.leftClick(b.x(), b.y());
+        input.moveMouse(b.x(), Math.max(0, b.y() - BUTTON_PARK_UP_PX));
+    }
+
     /**
      * Makes sure the inventory is open. Returns {@code Opened.ALREADY} when it was open (or the state is unknown),
      * {@code Opened.BY_US} when this call opened it, and {@code Opened.FAILED} (after calling {@code onFailed}) when it
-     * is still closed after I.
+     * is still closed {@link #OPEN_TIMEOUT_MS} after the toggle. A single "closed" reading (a tooltip over the anchor,
+     * a fading window) is not enough: the inventory must look closed twice before it is toggled.
      */
     public Opened ensureOpen(InputProvider input, ActionSteps steps) {
         Boolean open = openNow();
         if (open == null || open) return Opened.ALREADY;
-        input.tap(KeyCode.I);
-        steps.pause(OPEN_WAIT_MS);
-        Boolean now = openNow();
-        if (now == null || now) return Opened.BY_US;
+        steps.pause(POLL_MS);
+        open = openNow();
+        if (open == null || open) return Opened.ALREADY;
+        toggle(input);
+        for (long waited = 0; waited < OPEN_TIMEOUT_MS; waited += POLL_MS) {
+            steps.pause(POLL_MS);
+            Boolean now = openNow();
+            if (now == null || now) return Opened.BY_US;
+        }
         onFailed.run();
         return Opened.FAILED;
     }
