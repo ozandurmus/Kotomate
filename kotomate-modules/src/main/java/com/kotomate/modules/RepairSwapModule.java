@@ -42,6 +42,13 @@ public final class RepairSwapModule implements AutomationModule {
     /** Retry gap after {@link #SLOW_AFTER_FAILS} failed opens in a row. */
     static final long OPEN_SLOW_RETRY_MS = 5_000;
     static final int SLOW_AFTER_FAILS = 5;
+    /**
+     * The inventory must read closed this long without a break before it is opened: a tooltip over the anchor (the
+     * mouse resting on an item) must not make the bot toggle an inventory that is in fact open.
+     */
+    static final long CLOSED_CONFIRM_MS = 3_000;
+    /** Margin (px) around the inventory points (anchor, weapon, backups) where the mouse counts as "on the inventory". */
+    static final int INVENTORY_AREA_MARGIN_PX = 120;
     /** Wait after equipping a backup before the weapon slot is read again. */
     static final long VERIFY_WAIT_MS = 900;
     /** Shortest gap between two repairs / swaps, whatever the configured cooldown. */
@@ -60,6 +67,8 @@ public final class RepairSwapModule implements AutomationModule {
     private final AtomicInteger swaps = new AtomicInteger();
     private volatile Long lastActionMs;
     private volatile Long lastClosedCheckMs;
+    /** Since when the inventory has read closed without a break (null: it read open, or the mouse is over it). */
+    private volatile Long closedSinceMs;
     private volatile boolean hammerTried;
     /** Failed opens in a row; reset once the inventory is seen open. */
     private final AtomicInteger failedOpens = new AtomicInteger();
@@ -108,7 +117,10 @@ public final class RepairSwapModule implements AutomationModule {
         }
         long now = snapshot.timestampMs();
         var red = snapshot.bar(PROBE);
-        if (red.isPresent() || snapshot.bar(INVENTORY_PROBE).orElse(0) >= 1.0) failedOpens.set(0);
+        if (red.isPresent() || snapshot.bar(INVENTORY_PROBE).orElse(0) >= 1.0) {
+            failedOpens.set(0);
+            closedSinceMs = null;
+        }
         if (red.isPresent()) {
             if (red.getAsDouble() < cfg.brokenThreshold()) {
                 hammerTried = false;
@@ -120,6 +132,18 @@ public final class RepairSwapModule implements AutomationModule {
         }
         // No reading: the inventory is closed. Keep it open while the module is on: open it, check, leave it open.
         if (!gate.known() || !cfg.toggleInventory()) return;
+        // A tooltip under the mouse can hide the anchor: while the mouse is on the inventory, "closed" means nothing.
+        Point2D mouse = pointer.get();
+        if (mouse != null && onInventory(cfg, mouse)) {
+            closedSinceMs = null;
+            return;
+        }
+        Long since = closedSinceMs;
+        if (since == null) {
+            closedSinceMs = now;
+            return;
+        }
+        if (now - since < CLOSED_CONFIRM_MS) return;
         long retry = failedOpens.get() >= SLOW_AFTER_FAILS ? OPEN_SLOW_RETRY_MS : OPEN_RETRY_MS;
         if (lastClosedCheckMs != null && now - lastClosedCheckMs < retry) return;
         if (queue.offer(cycle(cfg, queue, null, now))) lastClosedCheckMs = now;
@@ -133,7 +157,8 @@ public final class RepairSwapModule implements AutomationModule {
     private Action cycle(RepairConfig cfg, ActionQueue queue, Double observed, long now) {
         return new Action("repair-cycle", PRIORITY, () -> {
             ActionSteps steps = new ActionSteps(pause, queue, PRIORITY);
-            InventoryGate.Opened opened = openIfAllowed(cfg, steps);
+            // The frame that queued this cycle already showed the inventory open: never toggle on top of it.
+            InventoryGate.Opened opened = observed != null ? InventoryGate.Opened.ALREADY : openIfAllowed(cfg, steps);
             if (opened == InventoryGate.Opened.FAILED) {
                 int n = failedOpens.incrementAndGet();
                 Log.warn("RepairSwapModule", "Envanter açılamadı (" + n + ". deneme), "
@@ -159,6 +184,11 @@ public final class RepairSwapModule implements AutomationModule {
             }
             boolean canSwap = cfg.swapEnabled() && !cfg.swapItems().isEmpty();
             Point2D backup = canSwap && (hammerTried || !cfg.useHammer()) ? healthyBackup(cfg, frame) : null;
+            if (backup != null && Boolean.FALSE.equals(gate.openNow())) {
+                // Never click into the game world: the inventory must still be open right before the click.
+                Log.info("RepairSwapModule", "Envanter tıklamadan hemen önce kapalı göründü; tıklama atlandı");
+                return;
+            }
             if (backup != null) {
                 Point2D before = pointer.get();
                 Log.info("RepairSwapModule", String.format(java.util.Locale.ROOT,
@@ -182,6 +212,32 @@ public final class RepairSwapModule implements AutomationModule {
                 hammerTried = true;
             }
         });
+    }
+
+    /** True when {@code p} lies in the box around the anchor, weapon slot and backups (plus a margin). */
+    boolean onInventory(RepairConfig cfg, Point2D p) {
+        Point2D anchor = inventoryAnchor.get();
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        List<Point2D> pts = new java.util.ArrayList<>(cfg.swapItems());
+        pts.add(cfg.weaponSlot());
+        if (anchor != null) pts.add(anchor);
+        for (Point2D q : pts) {
+            if (q == null) continue;
+            minX = Math.min(minX, q.x());
+            minY = Math.min(minY, q.y());
+            maxX = Math.max(maxX, q.x());
+            maxY = Math.max(maxY, q.y());
+        }
+        if (minX == Integer.MAX_VALUE) return false;
+        int m = INVENTORY_AREA_MARGIN_PX;
+        return p.x() >= minX - m && p.x() <= maxX + m && p.y() >= minY - m && p.y() <= maxY + m;
+    }
+
+    private volatile Supplier<Point2D> inventoryAnchor = () -> null;
+
+    /** The inventory anchor point (screen), used to tell when the mouse is on the inventory window. */
+    public void setInventoryAnchor(Supplier<Point2D> anchor) {
+        this.inventoryAnchor = anchor != null ? anchor : () -> null;
     }
 
     static long gap(RepairConfig cfg) {
@@ -241,6 +297,10 @@ public final class RepairSwapModule implements AutomationModule {
             if (opened == InventoryGate.Opened.FAILED) return;
             try {
                 Point2D before = pointer.get();
+                if (Boolean.FALSE.equals(gate.openNow())) {
+                    Log.info("RepairSwapModule", "Envanter kapalı göründü; item değiştirme atlandı");
+                    return;
+                }
                 for (Point2D p : items) {
                     GameClick.right(input, p.x(), p.y(), pause);
                     steps.pause(EQUIP_STEP_MS);
@@ -255,7 +315,7 @@ public final class RepairSwapModule implements AutomationModule {
     }
 
     private InventoryGate.Opened openIfAllowed(RepairConfig cfg, ActionSteps steps) {
-        if (cfg.toggleInventory()) return gate.ensureOpen(input, steps, pause);
+        if (cfg.toggleInventory()) return gate.ensureOpen(input, steps, pause, pointer.get());
         Boolean open = gate.openNow();
         return open == null || open ? InventoryGate.Opened.ALREADY : InventoryGate.Opened.FAILED;
     }

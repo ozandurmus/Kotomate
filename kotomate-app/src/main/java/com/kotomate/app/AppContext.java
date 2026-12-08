@@ -1557,6 +1557,7 @@ public class AppContext {
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             repairModule.setMouseReturn(AppContext::mousePosition, AppContext::screenCentre);
+            repairModule.setInventoryAnchor(() -> profile.inventoryAnchor());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),

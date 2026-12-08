@@ -23,7 +23,7 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
     /** Wait after a toggle (I or button) before the window is expected, e.g. around a TP. */
     public static final long OPEN_WAIT_MS = 450;
     /** Longest wait for the window to appear after a toggle. */
-    public static final long OPEN_TIMEOUT_MS = 1500;
+    public static final long OPEN_TIMEOUT_MS = 3000;
     /** Poll step while waiting, and the gap between the two "closed" readings before a toggle. */
     public static final long POLL_MS = 150;
     /** After a button click the mouse moves this far up, off the button and its tooltip. */
@@ -69,13 +69,22 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
      * moves off it.
      */
     public void toggle(InputProvider input, LongConsumer clickSleep) {
+        toggle(input, clickSleep, null);
+    }
+
+    /**
+     * Toggles; after a button click the mouse jumps straight back to {@code returnTo} (where it was before), or just
+     * above the button when that is unknown. Every move is one direct jump, never a glide.
+     */
+    public void toggle(InputProvider input, LongConsumer clickSleep, Point2D returnTo) {
         Point2D b = button.get();
         if (b == null) {
             input.tap(KeyCode.I);
             return;
         }
         GameClick.left(input, b.x(), b.y(), clickSleep);
-        input.moveMouse(b.x(), Math.max(0, b.y() - BUTTON_PARK_UP_PX));
+        if (returnTo != null) input.moveMouse(returnTo.x(), returnTo.y());
+        else input.moveMouse(b.x(), Math.max(0, b.y() - BUTTON_PARK_UP_PX));
     }
 
     /**
@@ -90,12 +99,17 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
 
     /** {@link #ensureOpen(InputProvider, ActionSteps)} with {@code clickSleep} timing the button click. */
     public Opened ensureOpen(InputProvider input, ActionSteps steps, LongConsumer clickSleep) {
+        return ensureOpen(input, steps, clickSleep, null);
+    }
+
+    /** As above; {@code returnTo} is where the mouse goes after a button click (see {@link #toggle}). */
+    public Opened ensureOpen(InputProvider input, ActionSteps steps, LongConsumer clickSleep, Point2D returnTo) {
         Boolean open = openNow();
         if (open == null || open) return Opened.ALREADY;
         steps.pause(POLL_MS);
         open = openNow();
         if (open == null || open) return Opened.ALREADY;
-        toggle(input, clickSleep);
+        toggle(input, clickSleep, returnTo);
         for (long waited = 0; waited < OPEN_TIMEOUT_MS; waited += POLL_MS) {
             steps.pause(POLL_MS);
             Boolean now = openNow();

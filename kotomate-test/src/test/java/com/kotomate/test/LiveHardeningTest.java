@@ -190,18 +190,35 @@ class LiveHardeningTest {
         RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
                 gate(rec, healthy));
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        Map<String, Double> closed = Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0);
+        m.evaluate(snap(0, closed), q);
+        m.evaluate(snap(2900, closed), q);
+        assertTrue(q.isEmpty(), "closed for less than 3 s: nothing yet");
+        m.evaluate(snap(3000, closed), q);
         runAll(q);
         assertEquals(List.of("key:I"), rec.events, "opened, weapon healthy, left open");
         assertTrue(rec.inventoryOpen.get());
 
+        m.evaluate(snap(3500, Map.of(RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
         rec.inventoryOpen.set(false); // closed by hand
-        m.evaluate(snap(1000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
-        assertTrue(q.isEmpty(), "reopen attempts are rate limited");
-        m.evaluate(snap(2500, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.evaluate(snap(4000, closed), q);
+        m.evaluate(snap(6000, closed), q);
+        assertTrue(q.isEmpty(), "it has to stay closed 3 s again");
+        m.evaluate(snap(7000, closed), q);
         runAll(q);
-        assertEquals(List.of("key:I", "key:I"), rec.events, "a closed inventory is opened again within seconds");
+        assertEquals(List.of("key:I", "key:I"), rec.events, "a closed inventory is opened again");
         assertTrue(rec.inventoryOpen.get());
+    }
+
+    @Test
+    void closedReadingDoesNotCountWhileTheMouseIsOnTheInventory() {
+        Rec rec = new Rec();
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frameWithRedAt()));
+        m.setMouseReturn(() -> new Point2D(30, 40), null); // resting on an item: its tooltip hides the anchor
+        ActionQueue q = new ActionQueue(10);
+        for (long t = 0; t <= 10_000; t += 500) m.evaluate(snap(t, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        assertTrue(q.isEmpty(), "no open/close while the user's mouse is on the inventory");
     }
 
     @Test
@@ -213,6 +230,10 @@ class LiveHardeningTest {
         m.setMouseReturn(() -> new Point2D(51, 12), () -> new Point2D(400, 300));
         ActionQueue q = new ActionQueue(10);
         m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.setMouseReturn(() -> new Point2D(500, 500), () -> new Point2D(400, 300));
+        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.evaluate(snap(3000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.setMouseReturn(() -> new Point2D(51, 12), () -> new Point2D(400, 300));
         runAll(q);
         assertEquals(List.of("key:I", "right:50,10"), rec.events, "open, see the broken weapon, equip the backup");
         assertTrue(rec.inventoryOpen.get(), "inventory stays open after the swap");
@@ -220,7 +241,7 @@ class LiveHardeningTest {
         assertEquals(300, rec.my);
 
         m.setMouseReturn(() -> new Point2D(200, 200), null);
-        m.evaluate(snap(1500, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        m.evaluate(snap(4500, Map.of(RepairSwapModule.PROBE, 1.0)), q);
         runAll(q);
         assertEquals(List.of("key:I", "right:50,10", "right:50,10"), rec.events);
         assertEquals(200, rec.mx, "the mouse goes back where it was");
@@ -249,12 +270,13 @@ class LiveHardeningTest {
                 stuck);
         ActionQueue q = new ActionQueue(10);
         m.evaluate(snap(0, Map.of()), q);
+        m.evaluate(snap(3000, Map.of()), q);
         runAll(q);
         assertEquals(List.of("key:I"), rec.events, "tried to open, no click on items while closed");
         assertEquals(1, m.failedOpens());
-        m.evaluate(snap(1000, Map.of()), q);
+        m.evaluate(snap(4000, Map.of()), q);
         assertTrue(q.isEmpty(), "not again within 2 s");
-        long t = 2000;
+        long t = 5000;
         for (int i = 0; i < 4; i++, t += 2000) {
             m.evaluate(snap(t, Map.of()), q);
             runAll(q);
