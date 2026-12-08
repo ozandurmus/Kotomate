@@ -127,6 +127,7 @@ public final class WeaponSwapModule implements AutomationModule {
             } else {
                 input.rightClick(from.x(), from.y());
             }
+            gate.parkCursor(input); // the tooltip of the slot under the cursor would hide the worn weapon
             steps.pause(EQUIP_WAIT_MS);
             Worn after = identify(cfg, gate.grab().get());
             if (after == null || after == target) {

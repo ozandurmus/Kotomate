@@ -580,8 +580,24 @@ public class AppContext {
     }
 
     private InventoryGate inventoryGate() {
+        ProfileConfig.Point2D park = cursorParkPoint(captureSource);
         return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady,
-                this::onInventoryFailed);
+                this::onInventoryFailed, () -> park);
+    }
+
+    /**
+     * Where the cursor rests after an item click: the centre of the captured screen (the character in the game
+     * world), far from the inventory, the bars and the chat, so no item tooltip covers what is read next. Null for
+     * a source of unknown size (the cursor then stays put).
+     */
+    static ProfileConfig.Point2D cursorParkPoint(CaptureSource source) {
+        if (source instanceof ScreenCaptureSource s) {
+            return new ProfileConfig.Point2D(s.x() + s.width() / 2, s.y() + s.height() / 2);
+        }
+        if (source instanceof com.kotomate.vision.RegionCaptureSource r) {
+            return new ProfileConfig.Point2D(r.x() + r.width() / 2, r.y() + r.height() / 2);
+        }
+        return null;
     }
 
     /** Live inventory check for the UI: anchor crop, similarity, and whether an anchor exists. */

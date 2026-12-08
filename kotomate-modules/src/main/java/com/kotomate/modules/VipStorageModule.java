@@ -142,6 +142,7 @@ public final class VipStorageModule implements AutomationModule {
         Point2D b = cfg.vipButton();
         input.leftClick(b.x(), b.y());
         if (cfg.doubleClickButton()) input.leftClick(b.x(), b.y());
+        gate.parkCursor(input); // the button's tooltip would cover slots read just below
         steps.pause(Math.max(600, cfg.stepDelayMs() * 2));
         List<Integer> slots = slotsToDeposit(cfg, grab.get(), emptySample.get());
         int done = 0;
@@ -156,6 +157,7 @@ public final class VipStorageModule implements AutomationModule {
                     steps.pause(cfg.stepDelayMs());
                 }
             }
+            gate.parkCursor(input);
         } finally {
             deposited.addAndGet(done);
             // After F12 / stop nothing more is sent; the user takes over.
