@@ -111,6 +111,7 @@ public final class RepairSwapModule implements AutomationModule {
                 Point2D backup = canSwap && (hammerTried || !cfg.useHammer()) ? healthyBackup(cfg, frame) : null;
                 if (backup != null) {
                     input.rightClick(backup.x(), backup.y());
+                    gate.parkCursor(input);
                     steps.pause(EQUIP_STEP_MS);
                     swaps.incrementAndGet();
                 } else if (cfg.useHammer()) {
@@ -153,6 +154,7 @@ public final class RepairSwapModule implements AutomationModule {
                     input.rightClick(p.x(), p.y());
                     steps.pause(EQUIP_STEP_MS);
                 }
+                gate.parkCursor(input);
                 swaps.addAndGet(items.size());
             } finally {
                 if (opened == InventoryGate.Opened.BY_US) closeInventory(steps);
