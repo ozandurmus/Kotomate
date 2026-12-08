@@ -1368,14 +1368,19 @@ public class AppContext {
         alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
     }
 
+    private volatile long lastInventoryAlertMs = Long.MIN_VALUE;
+
     private void onInventoryFailed() {
         Log.warn("AppContext", "Envanter açılamadı (" + (profile.repair().inventoryButton() != null
                 ? "envanter butonuna tıklandı" : "I basıldı") + ", referans görünmedi)");
         if (profile.safety().dryRun()) return; // I was never really pressed
+        // Rpr retries every few seconds: one black box and one alert a minute are enough.
+        long now = System.currentTimeMillis();
+        if (lastInventoryAlertMs != Long.MIN_VALUE && now - lastInventoryAlertMs < 60_000) return;
+        lastInventoryAlertMs = now;
         blackBox.dump("envanter acilamadi");
-        alert("INVENTORY", "Envanter açılamadı / algılanmadı; işlem atlandı. Rpr, envanter açık görülene kadar "
-                + "tekrar açmayı denemez (envanteri elle açın ya da Alt+4 ile kapatıp açın). Sürerse envanter "
-                + "referansını yeniden seçin.");
+        alert("INVENTORY", "Envanter açılamadı / algılanmadı; Rpr birkaç saniyede bir tekrar dener. Sürerse "
+                + "envanter butonunu ve envanter referansını yeniden seçin.");
     }
 
     /**

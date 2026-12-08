@@ -7,6 +7,7 @@ import com.kotomate.input.KeyCode;
 import com.kotomate.vision.CapturedFrame;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -59,12 +60,21 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
 
     /** Opens or closes the inventory: a click on the inventory button when one is set, else {@code I}. */
     public void toggle(InputProvider input) {
+        toggle(input, null);
+    }
+
+    /**
+     * Like {@link #toggle(InputProvider)}; {@code clickSleep} times the slow click on the button (null: real time).
+     * The button is clicked the way the game registers it (hover, hold, rest: {@link GameClick}), then the mouse
+     * moves off it.
+     */
+    public void toggle(InputProvider input, LongConsumer clickSleep) {
         Point2D b = button.get();
         if (b == null) {
             input.tap(KeyCode.I);
             return;
         }
-        input.leftClick(b.x(), b.y());
+        GameClick.left(input, b.x(), b.y(), clickSleep);
         input.moveMouse(b.x(), Math.max(0, b.y() - BUTTON_PARK_UP_PX));
     }
 
@@ -75,12 +85,17 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
      * a fading window) is not enough: the inventory must look closed twice before it is toggled.
      */
     public Opened ensureOpen(InputProvider input, ActionSteps steps) {
+        return ensureOpen(input, steps, null);
+    }
+
+    /** {@link #ensureOpen(InputProvider, ActionSteps)} with {@code clickSleep} timing the button click. */
+    public Opened ensureOpen(InputProvider input, ActionSteps steps, LongConsumer clickSleep) {
         Boolean open = openNow();
         if (open == null || open) return Opened.ALREADY;
         steps.pause(POLL_MS);
         open = openNow();
         if (open == null || open) return Opened.ALREADY;
-        toggle(input);
+        toggle(input, clickSleep);
         for (long waited = 0; waited < OPEN_TIMEOUT_MS; waited += POLL_MS) {
             steps.pause(POLL_MS);
             Boolean now = openNow();

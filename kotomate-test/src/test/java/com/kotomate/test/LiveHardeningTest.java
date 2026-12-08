@@ -242,7 +242,7 @@ class LiveHardeningTest {
     }
 
     @Test
-    void repairDoesNothingWhenInventoryCannotBeOpened() {
+    void failedOpenIsRetriedEveryFewSecondsThenSlower() {
         Rec rec = new Rec();
         InventoryGate stuck = new InventoryGate(() -> frameWithRedAt(WEAPON), f -> false, () -> true);
         RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
@@ -250,33 +250,52 @@ class LiveHardeningTest {
         ActionQueue q = new ActionQueue(10);
         m.evaluate(snap(0, Map.of()), q);
         runAll(q);
-        assertEquals(List.of("key:I"), rec.events, "tried to open once, then gave up without clicking");
-        assertTrue(m.openSuspended());
-        m.evaluate(snap(5000, Map.of()), q);
-        m.evaluate(snap(60_000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
-        assertTrue(q.isEmpty(), "after a failed open it never toggles blindly again");
+        assertEquals(List.of("key:I"), rec.events, "tried to open, no click on items while closed");
+        assertEquals(1, m.failedOpens());
+        m.evaluate(snap(1000, Map.of()), q);
+        assertTrue(q.isEmpty(), "not again within 2 s");
+        long t = 2000;
+        for (int i = 0; i < 4; i++, t += 2000) {
+            m.evaluate(snap(t, Map.of()), q);
+            runAll(q);
+        }
+        assertEquals(5, m.failedOpens());
+        m.evaluate(snap(t, Map.of()), q);
+        assertTrue(q.isEmpty(), "after 5 failed tries the pace slows down");
+        m.evaluate(snap(t + 3000, Map.of()), q);
+        runAll(q);
+        assertEquals(6, rec.events.size());
 
-        m.evaluate(snap(61_000, Map.of(RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
-        assertFalse(m.openSuspended(), "seeing the inventory open allows new attempts");
+        m.evaluate(snap(t + 4000, Map.of(RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
+        assertEquals(0, m.failedOpens(), "seeing the inventory open resets the count");
     }
 
     @Test
-    void switchingRprOffAndOnAllowsANewOpenAttempt() {
+    void neverTogglesWhileTheInventoryReadsOpen() {
         Rec rec = new Rec();
-        java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean(true);
-        InventoryGate stuck = new InventoryGate(() -> frameWithRedAt(WEAPON), f -> false, () -> true);
-        RepairSwapModule m = new RepairSwapModule(rec, () -> repair().withEnabled(on.get()), () -> KeyCode.F1,
-                ms -> { }, stuck);
+        rec.inventoryOpen.set(true);
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frameWithRedAt()));
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(0, Map.of()), q);
-        runAll(q);
-        assertTrue(m.openSuspended());
-        on.set(false);
-        m.evaluate(snap(1000, Map.of()), q);
-        on.set(true);
-        m.evaluate(snap(5000, Map.of()), q);
-        runAll(q);
-        assertEquals(List.of("key:I", "key:I"), rec.events);
+        for (long t = 0; t < 20_000; t += 500) {
+            m.evaluate(snap(t, Map.of(RepairSwapModule.PROBE, 0.0, RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
+            runAll(q);
+        }
+        assertTrue(rec.events.isEmpty());
+        assertTrue(rec.inventoryOpen.get());
+    }
+
+    @Test
+    void gameClickHoversHoldsAndRestsOnTheTarget() {
+        List<String> seen = new ArrayList<>();
+        Rec rec = new Rec() {
+            @Override public void releaseRightMouse() { seen.add("release"); }
+        };
+        com.kotomate.modules.GameClick.right(rec, 7, 9, ms -> seen.add("wait:" + ms));
+        assertEquals(List.of("right:7,9"), rec.events);
+        assertEquals(List.of("wait:" + com.kotomate.modules.GameClick.HOVER_MS,
+                "wait:" + com.kotomate.modules.GameClick.HOLD_MS, "release",
+                "wait:" + com.kotomate.modules.GameClick.AFTER_MS), seen);
     }
 
     @Test
