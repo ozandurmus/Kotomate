@@ -784,6 +784,28 @@ public class AppContext {
         }
     }
 
+    /** Current mouse position on screen, or null when it cannot be read (headless, no pointer). */
+    private static ProfileConfig.Point2D mousePosition() {
+        try {
+            java.awt.PointerInfo info = java.awt.MouseInfo.getPointerInfo();
+            if (info == null) return null;
+            java.awt.Point pt = info.getLocation();
+            return new ProfileConfig.Point2D(pt.x, pt.y);
+        } catch (RuntimeException | Error e) {
+            return null;
+        }
+    }
+
+    /** Centre of the primary screen (the character in a full-screen game): a neutral spot for the mouse. */
+    private static ProfileConfig.Point2D screenCentre() {
+        try {
+            java.awt.Dimension d = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
+            return new ProfileConfig.Point2D(d.width / 2, d.height / 2);
+        } catch (RuntimeException | Error e) {
+            return null;
+        }
+    }
+
     private static void nap(long ms) {
         try {
             Thread.sleep(ms);
@@ -1507,6 +1529,7 @@ public class AppContext {
             tpModule.setAroundTp(this::beforeTp, this::afterTp);
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
+            repairModule.setMouseReturn(AppContext::mousePosition, AppContext::screenCentre);
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),

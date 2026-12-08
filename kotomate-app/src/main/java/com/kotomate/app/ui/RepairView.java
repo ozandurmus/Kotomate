@@ -38,7 +38,7 @@ public final class RepairView extends ProfileView {
     private final ComboBox<String> hammerSlot = combo(SLOTS);
     private final CheckBox returnMain = new CheckBox("Ana bara dön");
     private final CheckBox swapEnabled = new CheckBox("Hâlâ kırıksa sıradaki yedek iteme geç");
-    private final CheckBox toggleInv = new CheckBox("Envanter kapalıysa I ile aç, işten sonra kapat");
+    private final CheckBox toggleInv = new CheckBox("Rpr açıkken envanteri hep açık tut (kapalıysa I ile aç)");
     private final VBox swapList = new VBox(8);
     private final Label manualHint = muted("");
     private final InventoryAnchorCard inventory;

@@ -184,7 +184,7 @@ class LiveHardeningTest {
     }
 
     @Test
-    void closedInventoryIsOpenedForACheckAndClosedAgain() {
+    void closedInventoryIsOpenedAndKeptOpen() {
         Rec rec = new Rec();
         CapturedFrame healthy = frameWithRedAt();
         RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
@@ -192,11 +192,39 @@ class LiveHardeningTest {
         ActionQueue q = new ActionQueue(10);
         m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
         runAll(q);
-        assertEquals(List.of("key:I", "key:I"), rec.events, "opened, weapon healthy, closed again");
-        assertFalse(rec.inventoryOpen.get());
+        assertEquals(List.of("key:I"), rec.events, "opened, weapon healthy, left open");
+        assertTrue(rec.inventoryOpen.get());
 
-        m.evaluate(snap(5000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
-        assertTrue(q.isEmpty(), "closed-inventory checks are rate limited");
+        rec.inventoryOpen.set(false); // closed by hand
+        m.evaluate(snap(1000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        assertTrue(q.isEmpty(), "reopen attempts are rate limited");
+        m.evaluate(snap(2500, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "key:I"), rec.events, "a closed inventory is opened again within seconds");
+        assertTrue(rec.inventoryOpen.get());
+    }
+
+    @Test
+    void closedInventoryIsOpenedThenBrokenWeaponIsSwappedAndMouseLeavesTheSlots() {
+        Rec rec = new Rec();
+        CapturedFrame frame = frameWithRedAt(WEAPON, BACKUP_BROKEN);
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frame));
+        m.setMouseReturn(() -> new Point2D(51, 12), () -> new Point2D(400, 300));
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "right:50,10"), rec.events, "open, see the broken weapon, equip the backup");
+        assertTrue(rec.inventoryOpen.get(), "inventory stays open after the swap");
+        assertEquals(400, rec.mx, "the old position covered a slot, so the mouse is parked");
+        assertEquals(300, rec.my);
+
+        m.setMouseReturn(() -> new Point2D(200, 200), null);
+        m.evaluate(snap(1500, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "right:50,10", "right:50,10"), rec.events);
+        assertEquals(200, rec.mx, "the mouse goes back where it was");
+        assertEquals(200, rec.my);
     }
 
     @Test
@@ -223,6 +251,11 @@ class LiveHardeningTest {
         m.evaluate(snap(0, Map.of()), q);
         runAll(q);
         assertEquals(List.of("key:I"), rec.events, "tried to open once, then gave up without clicking");
+        m.evaluate(snap(5000, Map.of()), q);
+        assertTrue(q.isEmpty(), "after a failed open the next try waits longer");
+        m.evaluate(snap(16_000, Map.of()), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "key:I"), rec.events);
     }
 
     // ---- VIP ----------------------------------------------------------------------------------
