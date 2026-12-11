@@ -106,6 +106,7 @@ public class MainWindow {
     private Consumer<String> onPickPartySlot;
     private Runnable onPickPartyRegion;
     private BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker;
+    private com.kotomate.app.map.MapWindow mapWindow;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
@@ -239,12 +240,18 @@ public class MainWindow {
             panel.update(running ? "İZLİYOR" : "HAZIR", paused, running, "--%", "--%",
                     ctx.profile().safety().dryRun() ? "KURU | " : "");
         });
+        Button mapBox = new Button("Harita");
+        mapBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        mapBox.setOnAction(e -> {
+            if (mapWindow == null) mapWindow = new com.kotomate.app.map.MapWindow(ctx);
+            mapWindow.show();
+        });
         CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
         Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
         hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
-        VBox viewBox = new VBox(8, viewTitle, hudBox, regionsBox, hint);
+        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, regionsBox, hint);
         viewBox.setPadding(new Insets(0, 6, 0, 10));
         sidebar.getChildren().addAll(grow, viewBox);
         return sidebar;

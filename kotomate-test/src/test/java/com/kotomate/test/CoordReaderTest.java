@@ -134,6 +134,31 @@ class CoordReaderTest {
     }
 
     @Test
+    void ignoresBrightSceneryBelowTheText() {
+        Canvas c = new Canvas(110, 22, 30);
+        c.text("637, 105", 3, 3);
+        for (int y = 14; y < 22; y++) { // a band of bright sky under the outline row
+            for (int x = 0; x < c.w; x++) {
+                int o = (y * c.w + x) * 3;
+                c.px[o] = (byte) 120;
+                c.px[o + 1] = (byte) 230;
+                c.px[o + 2] = (byte) 240;
+            }
+        }
+        assertEquals(Optional.of(new Coord(637, 105)), new DigitTemplateCoordReader(templates()).read(c.frame()));
+    }
+
+    @Test
+    void aTemplateCutTooWideKeepsOnlyItsOwnDigit() {
+        Map<Integer, CapturedFrame> t = templates();
+        Canvas wide = new Canvas(13, 11, 20);
+        wide.draw(new String[]{"#", "#", "#", "#", "#", "#", "#"}, 0, 2); // sliver of the neighbour
+        wide.draw(FONT[3], 2, 2);
+        t.put(3, wide.frame());
+        assertEquals(Optional.of(new Coord(33, 3)), new DigitTemplateCoordReader(t).read(line("33, 3")));
+    }
+
+    @Test
     void needsAllTenTemplates() {
         Map<Integer, CapturedFrame> t = templates();
         t.remove(7);

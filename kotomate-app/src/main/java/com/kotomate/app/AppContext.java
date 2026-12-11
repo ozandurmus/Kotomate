@@ -1729,6 +1729,48 @@ public class AppContext {
         return captureSource;
     }
 
+    /** Digit templates (0.png .. 9.png) for the player coordinate text; property kotomate.coordDigits.dir overrides. */
+    public static Path coordDigitsDir() {
+        String o = System.getProperty("kotomate.coordDigits.dir");
+        return o != null && !o.isBlank() ? Path.of(o)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "coord-digits");
+    }
+
+    private volatile com.kotomate.vision.CoordReader coordReader;
+    private volatile long coordReaderTriedMs = -1;
+
+    /** The coordinate reader, loaded from {@link #coordDigitsDir()} (retried at most every 5 s while missing). */
+    private com.kotomate.vision.CoordReader coordReader() {
+        com.kotomate.vision.CoordReader r = coordReader;
+        if (r != null) return r;
+        long now = System.currentTimeMillis();
+        if (coordReaderTriedMs >= 0 && now - coordReaderTriedMs < 5_000) return null;
+        coordReaderTriedMs = now;
+        try {
+            r = com.kotomate.vision.DigitTemplateCoordReader.fromFolder(coordDigitsDir());
+            coordReader = r;
+            return r;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The player's position read from the coordinate text (route section's coordinate region), or empty when the
+     * region or the digit templates are not set up, or the text cannot be read.
+     */
+    public Optional<com.kotomate.core.nav.Coord> readPlayerCoord() {
+        ProfileConfig.Rect r = profile().route().coordRegion();
+        if (r == null || r.width() <= 0 || r.height() <= 0) return Optional.empty();
+        com.kotomate.vision.CoordReader reader = coordReader();
+        if (reader == null) return Optional.empty();
+        try {
+            return reader.read(captureSource.captureRegion(r.x(), r.y(), r.width(), r.height()));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
     public VisionEngine visionEngine() {
         return visionEngine;
     }

@@ -26,8 +26,8 @@ public final class DigitTemplateCoordReader implements CoordReader {
     public static final int DEFAULT_INK_LEVEL = 170;
     /** Default lowest overlap (intersection over union) for a glyph to count as a digit. */
     public static final double DEFAULT_MIN_SCORE = 0.70;
-    /** Default empty columns that split two numbers even without a comma. */
-    public static final int DEFAULT_GAP_PX = 3;
+    /** Default empty columns that split two numbers even without a comma ("1" alone leaves 3 between digits). */
+    public static final int DEFAULT_GAP_PX = 5;
 
     private final Map<Integer, boolean[][]> templates;
     private final int inkLevel;
@@ -47,7 +47,9 @@ public final class DigitTemplateCoordReader implements CoordReader {
         for (int d = 0; d <= 9; d++) {
             CapturedFrame f = templates.get(d);
             if (f == null) throw new IllegalArgumentException("missing template for digit " + d);
-            boolean[][] mask = trim(ink(f, inkLevel));
+            boolean[][] raw = ink(f, inkLevel);
+            keepTextBand(raw, 1);
+            boolean[][] mask = trim(widestGlyph(raw));
             if (mask.length == 0) throw new IllegalArgumentException("template " + d + " has no ink");
             t.put(d, mask);
         }
@@ -102,19 +104,12 @@ public final class DigitTemplateCoordReader implements CoordReader {
         if (crop == null) return out;
         boolean[][] ink = ink(crop, inkLevel);
         int h = crop.height(), w = crop.width();
-        // Text line: rows that hold ink.
-        int lineTop = -1, lineBottom = -1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (ink[y][x]) {
-                    if (lineTop < 0) lineTop = y;
-                    lineBottom = y;
-                    break;
-                }
-            }
-        }
-        if (lineTop < 0) return out;
-        int lineMid = (lineTop + lineBottom) / 2;
+        int[] line = keepTextBand(ink, 0);
+        if (line == null) return out;
+        int lineTop = line[0], lineBottom = line[1];
+        // Digits are the tall glyphs; the middle is taken from the tallest column run so a comma hanging below the
+        // line does not move it.
+        int lineMid = (lineTop + digitBottom(ink, lineTop, lineBottom, w)) / 2;
 
         StringBuilder digits = new StringBuilder();
         int x = 0, lastEnd = -1;
@@ -140,6 +135,86 @@ public final class DigitTemplateCoordReader implements CoordReader {
         }
         flush(digits, out);
         return out;
+    }
+
+    /**
+     * Keeps only the text line: the run of inked rows around the row with the most ink. Bright game scenery above or
+     * below the text (separated from it by the text's dark outline, or rows that are mostly bright) is cleared. Up to {@code maxGap} empty rows
+     * inside the line are bridged: one digit alone can have an empty row where the font's pixels are only grey.
+     * Returns {top, bottom} or null.
+     */
+    static int[] keepTextBand(boolean[][] ink, int maxGap) {
+        int h = ink.length;
+        int[] count = new int[h];
+        int best = -1;
+        for (int y = 0; y < h; y++) {
+            for (boolean b : ink[y]) if (b) count[y]++;
+            // A row that is mostly bright is game scenery (sky, water), never text.
+            if (count[y] > ink[y].length * 0.6) count[y] = 0;
+            if (count[y] > 0 && (best < 0 || count[y] > count[best])) best = y;
+        }
+        if (best < 0) return null;
+        int top = best, bottom = best;
+        for (int y = best - 1, gap = 0; y >= 0 && gap <= maxGap; y--) {
+            if (count[y] > 0) {
+                top = y;
+                gap = 0;
+            } else {
+                gap++;
+            }
+        }
+        for (int y = best + 1, gap = 0; y < h && gap <= maxGap; y++) {
+            if (count[y] > 0) {
+                bottom = y;
+                gap = 0;
+            } else {
+                gap++;
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            if (y < top || y > bottom) java.util.Arrays.fill(ink[y], false);
+        }
+        return new int[]{top, bottom};
+    }
+
+    /**
+     * Only the widest run of inked columns: a template cut a little too wide may hold a sliver of the neighbouring
+     * digit, which must not become part of the template.
+     */
+    static boolean[][] widestGlyph(boolean[][] ink) {
+        if (ink.length == 0) return ink;
+        int h = ink.length, w = ink[0].length;
+        int bestStart = -1, bestLen = 0;
+        int x = 0;
+        while (x < w) {
+            if (!columnHasInk(ink, x, h)) {
+                x++;
+                continue;
+            }
+            int start = x;
+            while (x < w && columnHasInk(ink, x, h)) x++;
+            if (x - start > bestLen) {
+                bestLen = x - start;
+                bestStart = start;
+            }
+        }
+        if (bestStart < 0) return ink;
+        return cut(ink, bestStart, bestStart + bestLen - 1, h);
+    }
+
+    /** Lowest row reached by a glyph that starts at the top of the line (a digit, not a comma). */
+    private static int digitBottom(boolean[][] ink, int top, int bottom, int w) {
+        int result = top;
+        for (int x = 0; x < w; x++) {
+            if (!ink[top][x] && (top + 1 > bottom || !ink[top + 1][x])) continue;
+            for (int y = bottom; y > result; y--) {
+                if (ink[y][x]) {
+                    result = y;
+                    break;
+                }
+            }
+        }
+        return result;
     }
 
     private static void flush(StringBuilder digits, List<Integer> out) {
