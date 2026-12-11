@@ -29,6 +29,9 @@ public final class DigitTemplateCoordReader implements CoordReader {
     /** Default empty columns that split two numbers even without a comma ("1" alone leaves 3 between digits). */
     public static final int DEFAULT_GAP_PX = 5;
 
+    /** Narrowest crop (px) in which a mostly bright row counts as scenery. */
+    static final int SCENERY_MIN_WIDTH = 20;
+
     private final Map<Integer, boolean[][]> templates;
     private final int inkLevel;
     private final double minScore;
@@ -149,8 +152,9 @@ public final class DigitTemplateCoordReader implements CoordReader {
         int best = -1;
         for (int y = 0; y < h; y++) {
             for (boolean b : ink[y]) if (b) count[y]++;
-            // A row that is mostly bright is game scenery (sky, water), never text.
-            if (count[y] > ink[y].length * 0.6) count[y] = 0;
+            // A wide row that is mostly bright is game scenery (sky, water), never text. A single digit's template
+            // is narrow, and its top bar ("7", "5") fills most of its row, so the rule only applies to wide crops.
+            if (ink[y].length >= SCENERY_MIN_WIDTH && count[y] > ink[y].length * 0.6) count[y] = 0;
             if (count[y] > 0 && (best < 0 || count[y] > count[best])) best = y;
         }
         if (best < 0) return null;

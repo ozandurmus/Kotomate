@@ -159,6 +159,18 @@ class CoordReaderTest {
     }
 
     @Test
+    void tightTemplatesKeepAFullTopBar() {
+        // Templates cut with one pixel of margin: the top bar of "7" and "5" fills most of the row.
+        Map<Integer, CapturedFrame> t = new HashMap<>();
+        for (int d = 0; d <= 9; d++) {
+            Canvas c = new Canvas(7, 11, 20);
+            c.draw(FONT[d], 1, 2);
+            t.put(d, c.frame());
+        }
+        assertEquals(Optional.of(new Coord(757, 72)), new DigitTemplateCoordReader(t).read(line("757, 72")));
+    }
+
+    @Test
     void needsAllTenTemplates() {
         Map<Integer, CapturedFrame> t = templates();
         t.remove(7);
