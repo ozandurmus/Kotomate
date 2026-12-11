@@ -29,6 +29,16 @@ class MapDataTest {
     }
 
     @Test
+    void karusEslantMapIsOnePixelPerUnitWithYUp() {
+        // The 1024x1024 zone image: image x = game x, image y = 1024 - game y.
+        MapCalibration c = new MapCalibration(new Ref(0, 1024, new Coord(0, 0)), new Ref(1024, 0, new Coord(1024, 1024)));
+        assertArrayEquals(new double[]{497, 457}, c.toPixel(new Coord(497, 567)), 1e-9); // Ardin
+        assertArrayEquals(new double[]{507, 446}, c.toPixel(new Coord(507, 578)), 1e-9); // Inn Hostess
+        assertEquals(new Coord(637, 105), c.toGame(637, 919));
+        assertEquals(c, MapCalibration.plain(1024, 1024));
+    }
+
+    @Test
     void calibrationNeedsTwoDistinctPoints() {
         assertThrows(IllegalArgumentException.class,
                 () -> new MapCalibration(new Ref(0, 0, new Coord(1, 1)), new Ref(10, 10, new Coord(1, 5))));
