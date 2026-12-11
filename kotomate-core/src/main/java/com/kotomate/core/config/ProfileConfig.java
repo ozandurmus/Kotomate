@@ -636,7 +636,7 @@ public final class ProfileConfig {
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
-                          SessionConfig session) {
+                          SessionConfig session, RouteConfig route) {
         public Profile {
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
@@ -645,6 +645,17 @@ public final class ProfileConfig {
             if (supply == null) supply = defaultSupplyConfig();
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
             if (session == null) session = defaultSessionConfig();
+            if (route == null) route = defaultRouteConfig();
+        }
+
+        /** Without a route section (older callers): the repair route stays off. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -699,81 +710,140 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route);
         }
 
         public Profile withSession(SessionConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route);
+        }
+
+        public Profile withRoute(RouteConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v);
+        }
+    }
+
+    /**
+     * Repair route (town, walk a recorded route to the repair NPC, repair, chat line). Off by default; every screen
+     * point is calibrated by the user and null until then.
+     *
+     * @param routeName       recorded route to walk from the town arrival point (see {@code RouteStore})
+     * @param coordRegion     where the player's "Zone X, Y" text is drawn
+     * @param npcClick        the repair NPC on screen once the route's last waypoint is reached
+     * @param repairMenu      the "repair" option in the NPC dialog (null: the click opens the repair window)
+     * @param repairAll       the "repair all" button (null: repair is not automated yet)
+     * @param closeButton     closes the repair window (null: Escape)
+     * @param chatLine        chat line sent at the end ("" sends nothing)
+     * @param townWaitMs      wait after the town key for the zone to load
+     * @param stepTimeoutMs   longest time any single step may take before the route aborts
+     * @param arriveRadius    distance (game units) at which a waypoint counts as reached
+     */
+    public record RouteConfig(boolean enabled, String routeName, Rect coordRegion, Point2D npcClick,
+                              Point2D repairMenu, Point2D repairAll, Point2D closeButton, String chatLine,
+                              long townWaitMs, long stepTimeoutMs, int arriveRadius) {
+        public static final String DEFAULT_ROUTE = "sundries";
+
+        public RouteConfig {
+            if (routeName == null || routeName.isBlank()) routeName = DEFAULT_ROUTE;
+            if (chatLine == null) chatLine = "";
+            townWaitMs = Math.max(0, townWaitMs);
+            stepTimeoutMs = Math.max(1_000, stepTimeoutMs);
+            arriveRadius = Math.max(1, arriveRadius);
+        }
+
+        public RouteConfig withEnabled(boolean v) {
+            return new RouteConfig(v, routeName, coordRegion, npcClick, repairMenu, repairAll, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withRouteName(String v) {
+            return new RouteConfig(enabled, v, coordRegion, npcClick, repairMenu, repairAll, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withCoordRegion(Rect v) {
+            return new RouteConfig(enabled, routeName, v, npcClick, repairMenu, repairAll, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withClicks(Point2D npc, Point2D menu, Point2D all, Point2D close) {
+            return new RouteConfig(enabled, routeName, coordRegion, npc, menu, all, close, chatLine, townWaitMs,
+                    stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withChatLine(String v) {
+            return new RouteConfig(enabled, routeName, coordRegion, npcClick, repairMenu, repairAll, closeButton, v,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
         }
     }
 
@@ -792,6 +862,11 @@ public final class ProfileConfig {
     public static VipConfig defaultVipConfig() {
         return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
                 true, false, true, 450);
+    }
+
+    public static RouteConfig defaultRouteConfig() {
+        return new RouteConfig(false, RouteConfig.DEFAULT_ROUTE, null, null, null, null, null, "tptp", 6_000, 60_000,
+                2);
     }
 
     public static SessionConfig defaultSessionConfig() {
@@ -917,7 +992,7 @@ public final class ProfileConfig {
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
-                readSession(p, d.session()));
+                readSession(p, d.session()), readRoute(p, d.route()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -939,6 +1014,7 @@ public final class ProfileConfig {
         writeSupply(p, profile.supply());
         writeWeaponSwap(p, profile.weaponSwap());
         writeSession(p, profile.session());
+        writeRoute(p, profile.route());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -1104,6 +1180,43 @@ public final class ProfileConfig {
         p.setProperty("session.telegramCommands", Boolean.toString(s.telegramCommands()));
         p.setProperty("session.noTargetSeconds", Integer.toString(s.noTargetSeconds()));
         p.setProperty("session.novaJitterPx", Integer.toString(s.novaJitterPx()));
+    }
+
+    private static void writeRoute(Properties p, RouteConfig r) {
+        p.setProperty("route.enabled", Boolean.toString(r.enabled()));
+        p.setProperty("route.name", r.routeName());
+        writeRect(p, "route.coord", r.coordRegion());
+        writePoint(p, "route.npc", r.npcClick());
+        writePoint(p, "route.repairMenu", r.repairMenu());
+        writePoint(p, "route.repairAll", r.repairAll());
+        writePoint(p, "route.close", r.closeButton());
+        p.setProperty("route.chatLine", r.chatLine());
+        p.setProperty("route.townWaitMs", Long.toString(r.townWaitMs()));
+        p.setProperty("route.stepTimeoutMs", Long.toString(r.stepTimeoutMs()));
+        p.setProperty("route.arriveRadius", Integer.toString(r.arriveRadius()));
+    }
+
+    private static RouteConfig readRoute(Properties p, RouteConfig d) {
+        return new RouteConfig(getBool(p, "route.enabled", d.enabled()), p.getProperty("route.name", d.routeName()),
+                readRect(p, "route.coord"), readPoint(p, "route.npc"), readPoint(p, "route.repairMenu"),
+                readPoint(p, "route.repairAll"), readPoint(p, "route.close"),
+                p.getProperty("route.chatLine", d.chatLine()), getLong(p, "route.townWaitMs", d.townWaitMs()),
+                getLong(p, "route.stepTimeoutMs", d.stepTimeoutMs()),
+                getInt(p, "route.arriveRadius", d.arriveRadius()));
+    }
+
+    private static void writeRect(Properties p, String k, Rect r) {
+        if (r == null) return;
+        p.setProperty(k + ".x", Integer.toString(r.x()));
+        p.setProperty(k + ".y", Integer.toString(r.y()));
+        p.setProperty(k + ".width", Integer.toString(r.width()));
+        p.setProperty(k + ".height", Integer.toString(r.height()));
+    }
+
+    private static Rect readRect(Properties p, String k) {
+        if (!p.containsKey(k + ".width")) return null;
+        return new Rect(getInt(p, k + ".x", 0), getInt(p, k + ".y", 0), getInt(p, k + ".width", 1),
+                getInt(p, k + ".height", 1));
     }
 
     private static SessionConfig readSession(Properties p, SessionConfig d) {

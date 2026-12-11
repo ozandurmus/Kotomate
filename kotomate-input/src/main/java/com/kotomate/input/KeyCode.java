@@ -80,6 +80,18 @@ public enum KeyCode {
         this.nativeKey = nativeKey;
     }
 
+    /**
+     * The key that types {@code c}: ASCII letters (either case; the caller adds Shift for capitals), digits and
+     * space. Empty for anything else.
+     */
+    public static java.util.Optional<KeyCode> forChar(char c) {
+        if (c == ' ') return java.util.Optional.of(SPACE);
+        if (c >= '0' && c <= '9') return java.util.Optional.of(valueOf("DIGIT_" + c));
+        char u = Character.toUpperCase(c);
+        if (u >= 'A' && u <= 'Z') return java.util.Optional.of(valueOf(String.valueOf(u)));
+        return java.util.Optional.empty();
+    }
+
     public int awtKey() {
         return awtKey;
     }
