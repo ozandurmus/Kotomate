@@ -1,0 +1,149 @@
+package com.kotomate.test;
+
+import com.kotomate.core.action.Action;
+import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.config.ProfileConfig;
+import com.kotomate.core.config.ProfileConfig.AsasConfig;
+import com.kotomate.core.config.ProfileConfig.FarmConfig;
+import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.SkillSlot;
+import com.kotomate.core.fsm.FSMState;
+import com.kotomate.core.snapshot.Snapshot;
+import com.kotomate.input.InputProvider;
+import com.kotomate.input.KeyCode;
+import com.kotomate.modules.AsasComboModule;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AsasComboTest {
+    private static final class RecordingInput implements InputProvider {
+        final List<KeyCode> taps = new ArrayList<>();
+
+        @Override
+        public void pressKey(KeyCode key) {
+            taps.add(key);
+        }
+
+        @Override
+        public void releaseKey(KeyCode key) {
+        }
+    }
+
+    private static Snapshot snap(long ts, String template) {
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, Map.of("hp", 1.0), null, template, 0);
+    }
+
+    private static FarmConfig farm(boolean require, List<MobTarget> mobs) {
+        return new FarmConfig(true, true, 300, 950, require, null, List.of(), mobs);
+    }
+
+    private static final List<SkillSlot> SKILLS = List.of(
+            new SkillSlot("Big", "F1", "DIGIT_1", 2_000, true),
+            new SkillSlot("off", "F1", "DIGIT_9", 0, false),
+            new SkillSlot("Small", "F2", "DIGIT_3", 1_000, true));
+
+    private static AsasConfig asas(boolean active) {
+        return new AsasConfig(active, SKILLS, true, true, 300, 500);
+    }
+
+    private static void runAll(ActionQueue q) {
+        Action a;
+        while ((a = q.poll()) != null) a.action().run();
+    }
+
+    @Test
+    void eachTurnIsZRSkillRWithTheFirstReadySkill() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> asas(true), 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0, null), q);
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z, KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), in.taps);
+        assertEquals(List.of(300L, 300L, 300L, 500L), waits);
+    }
+
+    @Test
+    void usedSkillsWaitForTheirOwnCooldownWhileTheNextReadyOneIsPressed() {
+        RecordingInput in = new RecordingInput();
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        List<KeyCode> slots = new ArrayList<>();
+        // A turn every 500 ms.
+        for (long t = 0; t <= 3000; t += 500) {
+            in.taps.clear();
+            m.evaluate(snap(t, null), q);
+            runAll(q);
+            slots.add(in.taps.contains(KeyCode.DIGIT_1) ? KeyCode.DIGIT_1
+                    : in.taps.contains(KeyCode.DIGIT_3) ? KeyCode.DIGIT_3 : KeyCode.R);
+        }
+        // Cooldowns count from the key press (turn start + 600 ms): Big at 0, Small at 500, nothing ready until
+        // Small again at 2500 (1100 + 1000) and Big at 3000 (600 + 2000).
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.DIGIT_3, KeyCode.R, KeyCode.R, KeyCode.R, KeyCode.DIGIT_3,
+                KeyCode.DIGIT_1), slots);
+    }
+
+    @Test
+    void oneTurnAtATime() {
+        RecordingInput in = new RecordingInput();
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0, null), q);
+        m.evaluate(snap(100, null), q);
+        assertEquals(1, q.size());
+    }
+
+    @Test
+    void withoutAWantedMobOnlyZIsPressed() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Worm", "mob-worm", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0, null), q);
+        runAll(q);
+        m.evaluate(snap(100, null), q);
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z), in.taps);
+        m.evaluate(snap(200, "mob-worm"), q);
+        runAll(q);
+        assertTrue(in.taps.contains(KeyCode.DIGIT_1));
+    }
+
+    @Test
+    void inactiveClassOrFarmOffDoesNothing() {
+        RecordingInput in = new RecordingInput();
+        ActionQueue q = new ActionQueue(8);
+        new AsasComboModule(in, () -> farm(false, List.of()), () -> asas(false), 10, ms -> { })
+                .evaluate(snap(0, null), q);
+        FarmConfig off = farm(false, List.of()).withEnabled(false);
+        new AsasComboModule(in, () -> off, () -> asas(true), 10, ms -> { }).evaluate(snap(0, null), q);
+        assertTrue(q.isEmpty());
+    }
+
+    @Test
+    void asasSurvivesSaveAndLoad(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        ProfileConfig.Profile p = ProfileConfig.defaultProfile()
+                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650));
+        ProfileConfig.save(p, file);
+        ProfileConfig.Profile back = ProfileConfig.load(file);
+        assertEquals(p.asas(), back.asas());
+        assertEquals(p.farm(), back.farm());
+    }
+
+    @Test
+    void defaultIsOffWithSkillsInPriorityOrder() {
+        AsasConfig d = ProfileConfig.defaultProfile().asas();
+        assertFalse(d.active());
+        assertTrue(d.zBeforeSkill());
+        assertTrue(d.rAfterSkill());
+        assertTrue(d.skills().size() >= 8);
+    }
+}

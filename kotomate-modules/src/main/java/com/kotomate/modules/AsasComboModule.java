@@ -1,0 +1,160 @@
+package com.kotomate.modules;
+
+import com.kotomate.core.action.Action;
+import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.action.ActionSteps;
+import com.kotomate.core.config.ProfileConfig.AsasConfig;
+import com.kotomate.core.config.ProfileConfig.FarmConfig;
+import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.SkillSlot;
+import com.kotomate.core.snapshot.Snapshot;
+import com.kotomate.input.InputProvider;
+import com.kotomate.input.KeyCode;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongConsumer;
+import java.util.function.Supplier;
+
+/**
+ * Assassin farm. Every turn is one action: Z (optional), R, the first skill in priority order whose own cooldown is
+ * over, R again (optional), then the skill wait. Skills used up wait for their cooldown while the next ready one is
+ * pressed, so over time the turn always picks a skill that is ready. With no skill ready the turn is Z/R only. The
+ * waits run inside the action, so the rhythm does not depend on the poll; a potion queued meanwhile still runs
+ * during a wait. With "only selected mobs" on and no wanted nameplate seen, only Z is pressed.
+ */
+public final class AsasComboModule implements AutomationModule {
+    /** A turn that never reported back (queue cleared, worker stopped) frees the module after this long. */
+    static final long STUCK_MS = 8_000;
+    /** Shortest gap between Z presses while looking for a target. */
+    static final long SEARCH_Z_MS = 300;
+
+    private final InputProvider input;
+    private final Supplier<FarmConfig> farmSupplier;
+    private final Supplier<AsasConfig> asasSupplier;
+    private final int priority;
+    private final LongConsumer pause;
+    private final Map<String, Long> skillLastAt = new HashMap<>();
+    private volatile boolean busy;
+    private long busySince;
+    private Long lastSearchZ;
+
+    public AsasComboModule(InputProvider input, Supplier<FarmConfig> farmSupplier, Supplier<AsasConfig> asasSupplier,
+                           int priority, LongConsumer pause) {
+        if (input == null) throw new IllegalArgumentException("input must not be null");
+        if (farmSupplier == null) throw new IllegalArgumentException("farmSupplier must not be null");
+        if (asasSupplier == null) throw new IllegalArgumentException("asasSupplier must not be null");
+        this.input = input;
+        this.farmSupplier = farmSupplier;
+        this.asasSupplier = asasSupplier;
+        this.priority = priority;
+        this.pause = pause != null ? pause : RepairSwapModule::sleep;
+    }
+
+    public AsasComboModule(InputProvider input, Supplier<FarmConfig> farmSupplier, Supplier<AsasConfig> asasSupplier) {
+        this(input, farmSupplier, asasSupplier, 10, RepairSwapModule::sleep);
+    }
+
+    @Override
+    public String name() {
+        return "AsasComboModule";
+    }
+
+    @Override
+    public void evaluate(Snapshot snapshot, ActionQueue queue) {
+        if (snapshot == null) throw new IllegalArgumentException("snapshot must not be null");
+        if (queue == null) throw new IllegalArgumentException("queue must not be null");
+        FarmConfig farm = farmSupplier.get();
+        AsasConfig asas = asasSupplier.get();
+        if (farm == null || asas == null || !farm.enabled() || !asas.active()) return;
+        long now = snapshot.timestampMs();
+        if (busy) {
+            if (now - busySince < STUCK_MS) return;
+            busy = false;
+        }
+
+        List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
+        if (farm.requireTargetMatch() && !mobs.isEmpty()) {
+            String seen = snapshot.lastTemplate();
+            boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
+            if (!matched) {
+                if (lastSearchZ != null && now - lastSearchZ < SEARCH_Z_MS) return;
+                if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
+                return;
+            }
+        }
+
+        SkillSlot skill = nextReady(asas.skills(), now);
+        boolean z = asas.zBeforeSkill();
+        long gap = asas.keyGapMs();
+        if (skill == null) {
+            offer("asas-r", queue, steps -> {
+                if (z) {
+                    input.tap(KeyCode.Z);
+                    steps.pause(gap);
+                }
+                input.tap(KeyCode.R);
+                steps.pause(gap);
+            }, now);
+            return;
+        }
+        boolean rAfter = asas.rAfterSkill();
+        long wait = asas.skillWaitMs();
+        KeyCode bar = KeyCode.valueOf(skill.barKey());
+        KeyCode slot = KeyCode.valueOf(skill.slotKey());
+        boolean queued = offer("asas-" + skill.name(), queue, steps -> {
+            if (z) {
+                input.tap(KeyCode.Z);
+                steps.pause(gap);
+            }
+            input.tap(KeyCode.R);
+            steps.pause(gap);
+            // Always select the skill's bar: a pot may have left another bar active.
+            input.tap(bar);
+            ActionSteps.abortIfInterrupted();
+            input.tap(slot);
+            if (rAfter) {
+                steps.pause(gap);
+                input.tap(KeyCode.R);
+            }
+            steps.pause(wait);
+        }, now);
+        // The cooldown starts only when the turn was really queued, so a full queue does not eat the skill; it is
+        // counted from when the skill key goes out (after Z and R), so the skill is never pressed a little early.
+        if (queued) skillLastAt.put(id(skill), now + (z ? gap : 0) + gap);
+    }
+
+    /** First enabled skill in list order whose cooldown is over, or null. */
+    SkillSlot nextReady(List<SkillSlot> skills, long now) {
+        for (SkillSlot s : skills) {
+            if (!s.enabled()) continue;
+            Long last = skillLastAt.get(id(s));
+            if (last == null || now - last >= s.cooldownMs()) return s;
+        }
+        return null;
+    }
+
+    private interface Turn {
+        void run(ActionSteps steps);
+    }
+
+    private boolean offer(String id, ActionQueue queue, Turn turn, long now) {
+        busy = true;
+        busySince = now;
+        ActionSteps steps = new ActionSteps(pause, queue, priority);
+        boolean queued = queue.offer(new Action(id, priority, () -> {
+            try {
+                turn.run(steps);
+            } finally {
+                busy = false;
+            }
+        }));
+        if (!queued) busy = false;
+        return queued;
+    }
+
+    private static String id(SkillSlot s) {
+        return s.name() + "|" + s.barKey() + "|" + s.slotKey();
+    }
+}

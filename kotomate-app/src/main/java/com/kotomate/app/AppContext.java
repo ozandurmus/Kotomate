@@ -23,6 +23,7 @@ import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.InventoryGate;
+import com.kotomate.modules.AsasComboModule;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PartyNameMatcher;
@@ -123,6 +124,7 @@ public class AppContext {
     /** Set by the out-of-potions "stop attack" action: farm stays off until the next start / resume. */
     private volatile boolean attackHeld;
     private volatile MageFarmComboModule farmModule;
+    private volatile AsasComboModule asasModule;
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
@@ -1549,6 +1551,7 @@ public class AppContext {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
+            asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);
@@ -1563,7 +1566,7 @@ public class AppContext {
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
             repairRouteModule = newRepairRouteModule();
-            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, tpModule, repairModule,
+            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, tpModule, repairModule,
                     vipModule, weaponSwapModule, repairRouteModule));
         } else {
             modules.set(0, hpPotModule);
@@ -1687,7 +1690,7 @@ public class AppContext {
 
     private boolean profileEnabled(AutomationModule m) {
         // While the repair trip runs only the potions and the trip itself act.
-        if (repairRouteActive() && (m == farmModule || m == tpModule || m == repairModule || m == vipModule
+        if (repairRouteActive() && (m == farmModule || m == asasModule || m == tpModule || m == repairModule || m == vipModule
                 || m == weaponSwapModule)) {
             return false;
         }
@@ -1695,8 +1698,10 @@ public class AppContext {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == minorPotModule) return profile.supply().minor().enabled();
-        if (m == farmModule && attackHeld) return false;
-        if (m == farmModule) return profile.farm().enabled();
+        if ((m == farmModule || m == asasModule) && attackHeld) return false;
+        // Farm is either mage or assassin: the Farm page's class choice picks which engine presses keys.
+        if (m == farmModule) return profile.farm().enabled() && !profile.asas().active();
+        if (m == asasModule) return profile.farm().enabled() && profile.asas().active();
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();

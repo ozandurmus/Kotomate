@@ -636,8 +636,9 @@ public final class ProfileConfig {
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
-                          SessionConfig session, RouteConfig route) {
+                          SessionConfig session, RouteConfig route, AsasConfig asas) {
         public Profile {
+            if (asas == null) asas = defaultAsasConfig();
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
             if (vip == null) vip = defaultVipConfig();
@@ -646,6 +647,16 @@ public final class ProfileConfig {
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
             if (session == null) session = defaultSessionConfig();
             if (route == null) route = defaultRouteConfig();
+        }
+
+        /** Without an assassin section (older callers): the mage farm stays the active class. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session, RouteConfig route) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, null);
         }
 
         /** Without a route section (older callers): the repair route stays off. */
@@ -710,86 +721,91 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas);
         }
 
         public Profile withSession(SessionConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route, asas);
+        }
+
+        public Profile withAsas(AsasConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v);
         }
 
         public Profile withRoute(RouteConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas);
         }
     }
 
@@ -866,6 +882,49 @@ public final class ProfileConfig {
             return new RouteConfig(enabled, routeName, coordRegion, npcClick, repairMenu, repairItems, closeButton, v,
                     townWaitMs, stepTimeoutMs, arriveRadius);
         }
+    }
+
+    /**
+     * Assassin farm: every turn presses Z (optional), R, the first skill in list order whose own cooldown is over,
+     * then R again (optional; R cancels the skill animation). With no skill ready the turn is Z/R only. Shares
+     * "Farm Aktif" and the target nameplates with the mage farm; {@code active} picks assassin over mage.
+     *
+     * @param skills       priority order; each skill's {@code cooldownMs} is its in-game cooldown
+     * @param keyGapMs     wait between the keys of one turn (Z, R, skill, R)
+     * @param skillWaitMs  wait after a skill turn before the next turn (too short: "skill failed")
+     */
+    public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                             long keyGapMs, long skillWaitMs) {
+        public AsasConfig {
+            skills = skills == null ? List.of() : List.copyOf(skills);
+            keyGapMs = Math.max(0, keyGapMs);
+            skillWaitMs = Math.max(0, skillWaitMs);
+        }
+
+        public AsasConfig withActive(boolean v) {
+            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs);
+        }
+
+        public AsasConfig withSkills(List<SkillSlot> v) {
+            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs);
+        }
+    }
+
+    /**
+     * Starting point, off: common dagger skills on F1 1..8, Z+R+skill+R, 0.3 s between keys and 0.5 s after a
+     * skill (community guides). The cooldowns are placeholders: Ozan fills in the real ones from the game.
+     */
+    public static AsasConfig defaultAsasConfig() {
+        return new AsasConfig(false, List.of(
+                new SkillSlot("Bloody Beast", "F1", "DIGIT_1", 15_000, true),
+                new SkillSlot("Spike", "F1", "DIGIT_2", 12_000, true),
+                new SkillSlot("Thrust", "F1", "DIGIT_3", 10_000, true),
+                new SkillSlot("Pierce", "F1", "DIGIT_4", 10_000, true),
+                new SkillSlot("Shock", "F1", "DIGIT_5", 10_000, true),
+                new SkillSlot("Jab", "F1", "DIGIT_6", 6_000, true),
+                new SkillSlot("Stab2", "F1", "DIGIT_7", 5_000, true),
+                new SkillSlot("Stab", "F1", "DIGIT_8", 5_000, true)),
+                true, true, 300, 500);
     }
 
     private ProfileConfig() {
@@ -1013,7 +1072,7 @@ public final class ProfileConfig {
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
-                readSession(p, d.session()), readRoute(p, d.route()));
+                readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -1036,6 +1095,7 @@ public final class ProfileConfig {
         writeWeaponSwap(p, profile.weaponSwap());
         writeSession(p, profile.session());
         writeRoute(p, profile.route());
+        writeAsas(p, profile.asas());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -1201,6 +1261,42 @@ public final class ProfileConfig {
         p.setProperty("session.telegramCommands", Boolean.toString(s.telegramCommands()));
         p.setProperty("session.noTargetSeconds", Integer.toString(s.noTargetSeconds()));
         p.setProperty("session.novaJitterPx", Integer.toString(s.novaJitterPx()));
+    }
+
+    private static void writeAsas(Properties p, AsasConfig a) {
+        p.setProperty("asas.active", Boolean.toString(a.active()));
+        p.setProperty("asas.zBeforeSkill", Boolean.toString(a.zBeforeSkill()));
+        p.setProperty("asas.rAfterSkill", Boolean.toString(a.rAfterSkill()));
+        p.setProperty("asas.keyGapMs", Long.toString(a.keyGapMs()));
+        p.setProperty("asas.skillWaitMs", Long.toString(a.skillWaitMs()));
+        p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
+        for (int i = 0; i < a.skills().size(); i++) {
+            SkillSlot s = a.skills().get(i);
+            String k = "asas.skill." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "cooldownMs", Long.toString(s.cooldownMs()));
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+        }
+    }
+
+    private static AsasConfig readAsas(Properties p, AsasConfig d) {
+        int count = getInt(p, "asas.skills.count", -1);
+        List<SkillSlot> skills = new ArrayList<>();
+        if (count < 0) {
+            skills.addAll(d.skills());
+        } else {
+            for (int i = 0; i < count; i++) {
+                String k = "asas.skill." + i + ".";
+                skills.add(new SkillSlot(p.getProperty(k + "name", "skill" + i), p.getProperty(k + "bar", "F1"),
+                        p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "cooldownMs", 5000),
+                        getBool(p, k + "enabled", true)));
+            }
+        }
+        return new AsasConfig(getBool(p, "asas.active", d.active()), skills,
+                getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
+                getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {
