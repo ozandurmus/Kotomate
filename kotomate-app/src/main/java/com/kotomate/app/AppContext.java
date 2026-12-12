@@ -1755,20 +1755,89 @@ public class AppContext {
         }
     }
 
+    /** Screen rectangle {x, y, w, h} of the game's client area, or null when the game window is not found. */
+    public int[] gameClient() {
+        return com.kotomate.input.WindowControl.gameClientRect();
+    }
+
     /**
-     * The player's position read from the coordinate text (route section's coordinate region), or empty when the
-     * region or the digit templates are not set up, or the text cannot be read.
+     * The player's position read from the coordinate text, or empty when the game window, the digit templates or
+     * a readable text is missing. The region is relative to the game's client area, so moving the game window does
+     * not break it.
      */
     public Optional<com.kotomate.core.nav.Coord> readPlayerCoord() {
-        ProfileConfig.Rect r = profile().route().coordRegion();
-        if (r == null || r.width() <= 0 || r.height() <= 0) return Optional.empty();
+        int[] client = gameClient();
+        if (client == null) return Optional.empty();
+        ProfileConfig.Rect r = profile().route().coordRegionOrDefault();
+        if (r.width() <= 0 || r.height() <= 0) return Optional.empty();
         com.kotomate.vision.CoordReader reader = coordReader();
         if (reader == null) return Optional.empty();
         try {
-            return reader.read(captureSource.captureRegion(r.x(), r.y(), r.width(), r.height()));
+            return reader.read(captureSource.captureRegion(client[0] + r.x(), client[1] + r.y(), r.width(),
+                    r.height()));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
+    }
+
+    /** Route templates (NPC label, dialog option, repair window); property kotomate.routeTemplates.dir overrides. */
+    public static Path routeTemplatesDir() {
+        String o = System.getProperty("kotomate.routeTemplates.dir");
+        return o != null && !o.isBlank() ? Path.of(o)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "templates", "route");
+    }
+
+    /** Screen rectangle {x, y, w, h} of the whole game window, or null when it is not found. */
+    public int[] gameWindow() {
+        return com.kotomate.input.WindowControl.gameWindowRect();
+    }
+
+    /** Finds the repair route's templates inside the game window. */
+    public com.kotomate.modules.ScreenProbe routeProbe() {
+        return new RouteTemplateProbe(routeTemplatesDir(), captureSource, this::gameWindow);
+    }
+
+    /** Screen pixels per game unit for click-to-move (a click 20 px away is about one unit of walking). */
+    static final double WALK_PIXELS_PER_UNIT = 20;
+
+    /**
+     * Click-to-move walker for the game window: the character stands at the client area's centre, a little below
+     * the middle; clicks stay off the HP/MP bars (top left), the skill bar and chat (bottom) and the window edges.
+     * Clicks are queued actions, so Dry Run only logs them.
+     */
+    public com.kotomate.modules.ClickWalker newClickWalker() {
+        return new com.kotomate.modules.ClickWalker(inputProvider,
+                () -> {
+                    int[] c = gameClient();
+                    return c == null ? null : new ProfileConfig.Point2D(c[0] + c[2] / 2, c[1] + (int) (c[3] * 0.55));
+                },
+                p -> {
+                    int[] c = gameClient();
+                    return c != null && p.x() >= c[0] + 260 && p.x() <= c[0] + c[2] - 40
+                            && p.y() >= c[1] + 140 && p.y() <= c[1] + c[3] - 260;
+                },
+                click -> actionQueue.offer(new com.kotomate.core.action.Action("walk-click", 16, click)),
+                System::currentTimeMillis, WALK_PIXELS_PER_UNIT);
+    }
+
+    /** The repair trip, wired to this context (not started; {@link com.kotomate.modules.RepairRouteModule#start}). */
+    public com.kotomate.modules.RepairRouteModule newRepairRouteModule() {
+        com.kotomate.core.nav.RouteStore store = com.kotomate.core.nav.RouteStore.openDefault();
+        return new com.kotomate.modules.RepairRouteModule(inputProvider, () -> profile().route(),
+                () -> profile().supply(), () -> profile().repair(), this::readPlayerCoord,
+                name -> {
+                    try {
+                        return store.loadVariants(name);
+                    } catch (IOException | RuntimeException e) {
+                        return List.of();
+                    }
+                },
+                newClickWalker(), null,
+                () -> {
+                    int[] w = gameWindow();
+                    return w == null ? null : new int[]{w[0], w[1]};
+                },
+                routeProbe());
     }
 
     public VisionEngine visionEngine() {

@@ -63,14 +63,19 @@ public record MapCalibration(Ref a, Ref b) {
     }
 
     public static MapCalibration load(Path file) throws IOException {
-        Properties p = new Properties();
         try (InputStream in = Files.newInputStream(file)) {
-            p.load(in);
+            return load(in, file.toString());
         }
+    }
+
+    /** Reads a calibration from a stream (a bundled resource); {@code name} is for the error message. */
+    public static MapCalibration load(InputStream in, String name) throws IOException {
+        Properties p = new Properties();
+        p.load(in);
         try {
             return new MapCalibration(get(p, "a"), get(p, "b"));
         } catch (RuntimeException e) {
-            throw new IOException("bad calibration " + file + ": " + e.getMessage(), e);
+            throw new IOException("bad calibration " + name + ": " + e.getMessage(), e);
         }
     }
 

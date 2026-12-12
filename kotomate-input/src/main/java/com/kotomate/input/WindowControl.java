@@ -70,6 +70,41 @@ public final class WindowControl {
         return found.get();
     }
 
+    /**
+     * Screen rectangle {x, y, width, height} of the game window's client area (the picture without title bar and
+     * borders), or null when unknown. The client origin is derived from the window and client sizes, assuming equal
+     * side borders and the title bar on top, which holds for a normal windowed game.
+     */
+    public static int[] gameClientRect() {
+        if (!available()) return null;
+        HWND game = find(GAME_TITLE);
+        if (game == null) return null;
+        com.sun.jna.platform.win32.WinDef.RECT win = new com.sun.jna.platform.win32.WinDef.RECT();
+        com.sun.jna.platform.win32.WinDef.RECT client = new com.sun.jna.platform.win32.WinDef.RECT();
+        if (!User32.INSTANCE.GetWindowRect(game, win) || !User32.INSTANCE.GetClientRect(game, client)) return null;
+        return clientOnScreen(win.left, win.top, win.right, win.bottom, client.right - client.left,
+                client.bottom - client.top);
+    }
+
+    /** Screen rectangle {x, y, width, height} of the whole game window (title bar included), or null. */
+    public static int[] gameWindowRect() {
+        if (!available()) return null;
+        HWND game = find(GAME_TITLE);
+        if (game == null) return null;
+        com.sun.jna.platform.win32.WinDef.RECT win = new com.sun.jna.platform.win32.WinDef.RECT();
+        if (!User32.INSTANCE.GetWindowRect(game, win)) return null;
+        return new int[]{win.left, win.top, win.right - win.left, win.bottom - win.top};
+    }
+
+    /** Client area on screen from the window rectangle and the client size. */
+    public static int[] clientOnScreen(int left, int top, int right, int bottom, int clientW, int clientH) {
+        if (clientW <= 0 || clientH <= 0) return null;
+        int side = Math.max(0, (right - left - clientW) / 2);
+        int x = left + side;
+        int y = bottom - side - clientH;
+        return new int[]{x, Math.max(top, y), clientW, clientH};
+    }
+
     /** Whether the game window exists at all. */
     public static boolean gameWindowExists() {
         return find(GAME_TITLE) != null;

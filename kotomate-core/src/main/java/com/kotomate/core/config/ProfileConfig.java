@@ -794,55 +794,76 @@ public final class ProfileConfig {
     }
 
     /**
-     * Repair route (town, walk a recorded route to the repair NPC, repair, chat line). Off by default; every screen
-     * point is calibrated by the user and null until then.
+     * Repair route (town, walk a recorded route to the repair NPC, repair, chat line). Off by default. Screen points
+     * are relative to the game window's top-left corner (so moving the window does not break them); the defaults
+     * were measured on a 1600x900 game window at the screen's top-left corner.
      *
      * @param routeName       recorded route to walk from the town arrival point (see {@code RouteStore})
-     * @param coordRegion     where the player's "Zone X, Y" text is drawn
-     * @param npcClick        the repair NPC on screen once the route's last waypoint is reached
-     * @param repairMenu      the "repair" option in the NPC dialog (null: the click opens the repair window)
-     * @param repairAll       the "repair all" button (null: repair is not automated yet)
-     * @param closeButton     closes the repair window (null: Escape)
+     * @param coordRegion     where the player's "Zone X, Y" text is drawn, relative to the game window's client
+     *                        area (null: {@link #DEFAULT_COORD_REGION})
+     * @param npcClick        the repair NPC once the route's last waypoint is reached; only used when its name
+     *                        label is not found on screen (null: the label must be found)
+     * @param repairMenu      the "I want to make repairs." option in the NPC dialog
+     * @param repairItems     equipped item slots clicked one by one in the repair window (there is no "repair
+     *                        all"); empty: the repair section's weapon slot
+     * @param closeButton     the repair (inventory) window's close X (null: Escape)
      * @param chatLine        chat line sent at the end ("" sends nothing)
      * @param townWaitMs      wait after the town key for the zone to load
      * @param stepTimeoutMs   longest time any single step may take before the route aborts
      * @param arriveRadius    distance (game units) at which a waypoint counts as reached
      */
     public record RouteConfig(boolean enabled, String routeName, Rect coordRegion, Point2D npcClick,
-                              Point2D repairMenu, Point2D repairAll, Point2D closeButton, String chatLine,
+                              Point2D repairMenu, List<Point2D> repairItems, Point2D closeButton, String chatLine,
                               long townWaitMs, long stepTimeoutMs, int arriveRadius) {
         public static final String DEFAULT_ROUTE = "sundries";
+        /**
+         * Coordinate text under the HP/MP bars, relative to the game's client area, zone name included (the reader
+         * takes the last two numbers, so a longer zone name does not matter). Measured at 1600x900 client size.
+         */
+        public static final Rect DEFAULT_COORD_REGION = new Rect(50, 68, 140, 26);
+        /** "I want to make repairs." in the Sundries dialog (window-relative). */
+        public static final Point2D DEFAULT_REPAIR_MENU = new Point2D(1255, 322);
+        /** Equipped weapon slot in the repair-mode inventory (window-relative). */
+        public static final Point2D DEFAULT_WEAPON_ITEM = new Point2D(1443, 310);
+        /** Inventory window close X (window-relative). */
+        public static final Point2D DEFAULT_CLOSE = new Point2D(1565, 137);
+
+        /** The configured coordinate region, or the default. */
+        public Rect coordRegionOrDefault() {
+            return coordRegion != null ? coordRegion : DEFAULT_COORD_REGION;
+        }
 
         public RouteConfig {
             if (routeName == null || routeName.isBlank()) routeName = DEFAULT_ROUTE;
             if (chatLine == null) chatLine = "";
+            repairItems = repairItems == null ? List.of() : List.copyOf(repairItems);
             townWaitMs = Math.max(0, townWaitMs);
             stepTimeoutMs = Math.max(1_000, stepTimeoutMs);
             arriveRadius = Math.max(1, arriveRadius);
         }
 
         public RouteConfig withEnabled(boolean v) {
-            return new RouteConfig(v, routeName, coordRegion, npcClick, repairMenu, repairAll, closeButton, chatLine,
+            return new RouteConfig(v, routeName, coordRegion, npcClick, repairMenu, repairItems, closeButton, chatLine,
                     townWaitMs, stepTimeoutMs, arriveRadius);
         }
 
         public RouteConfig withRouteName(String v) {
-            return new RouteConfig(enabled, v, coordRegion, npcClick, repairMenu, repairAll, closeButton, chatLine,
+            return new RouteConfig(enabled, v, coordRegion, npcClick, repairMenu, repairItems, closeButton, chatLine,
                     townWaitMs, stepTimeoutMs, arriveRadius);
         }
 
         public RouteConfig withCoordRegion(Rect v) {
-            return new RouteConfig(enabled, routeName, v, npcClick, repairMenu, repairAll, closeButton, chatLine,
+            return new RouteConfig(enabled, routeName, v, npcClick, repairMenu, repairItems, closeButton, chatLine,
                     townWaitMs, stepTimeoutMs, arriveRadius);
         }
 
-        public RouteConfig withClicks(Point2D npc, Point2D menu, Point2D all, Point2D close) {
-            return new RouteConfig(enabled, routeName, coordRegion, npc, menu, all, close, chatLine, townWaitMs,
+        public RouteConfig withClicks(Point2D npc, Point2D menu, List<Point2D> items, Point2D close) {
+            return new RouteConfig(enabled, routeName, coordRegion, npc, menu, items, close, chatLine, townWaitMs,
                     stepTimeoutMs, arriveRadius);
         }
 
         public RouteConfig withChatLine(String v) {
-            return new RouteConfig(enabled, routeName, coordRegion, npcClick, repairMenu, repairAll, closeButton, v,
+            return new RouteConfig(enabled, routeName, coordRegion, npcClick, repairMenu, repairItems, closeButton, v,
                     townWaitMs, stepTimeoutMs, arriveRadius);
         }
     }
@@ -865,8 +886,8 @@ public final class ProfileConfig {
     }
 
     public static RouteConfig defaultRouteConfig() {
-        return new RouteConfig(false, RouteConfig.DEFAULT_ROUTE, null, null, null, null, null, "tptp", 6_000, 60_000,
-                2);
+        return new RouteConfig(false, RouteConfig.DEFAULT_ROUTE, null, null, RouteConfig.DEFAULT_REPAIR_MENU,
+                List.of(RouteConfig.DEFAULT_WEAPON_ITEM), RouteConfig.DEFAULT_CLOSE, "tptp", 6_000, 60_000, 2);
     }
 
     public static SessionConfig defaultSessionConfig() {
@@ -1187,9 +1208,9 @@ public final class ProfileConfig {
         p.setProperty("route.name", r.routeName());
         writeRect(p, "route.coord", r.coordRegion());
         writePoint(p, "route.npc", r.npcClick());
-        writePoint(p, "route.repairMenu", r.repairMenu());
-        writePoint(p, "route.repairAll", r.repairAll());
-        writePoint(p, "route.close", r.closeButton());
+        writePointOrNone(p, "route.repairMenu", r.repairMenu());
+        writePoints(p, "route.repairItems", r.repairItems());
+        writePointOrNone(p, "route.close", r.closeButton());
         p.setProperty("route.chatLine", r.chatLine());
         p.setProperty("route.townWaitMs", Long.toString(r.townWaitMs()));
         p.setProperty("route.stepTimeoutMs", Long.toString(r.stepTimeoutMs()));
@@ -1198,8 +1219,10 @@ public final class ProfileConfig {
 
     private static RouteConfig readRoute(Properties p, RouteConfig d) {
         return new RouteConfig(getBool(p, "route.enabled", d.enabled()), p.getProperty("route.name", d.routeName()),
-                readRect(p, "route.coord"), readPoint(p, "route.npc"), readPoint(p, "route.repairMenu"),
-                readPoint(p, "route.repairAll"), readPoint(p, "route.close"),
+                readRect(p, "route.coord"), readPoint(p, "route.npc"),
+                readPointOr(p, "route.repairMenu", d.repairMenu()),
+                p.containsKey("route.repairItems.count") ? readPoints(p, "route.repairItems") : d.repairItems(),
+                readPointOr(p, "route.close", d.closeButton()),
                 p.getProperty("route.chatLine", d.chatLine()), getLong(p, "route.townWaitMs", d.townWaitMs()),
                 getLong(p, "route.stepTimeoutMs", d.stepTimeoutMs()),
                 getInt(p, "route.arriveRadius", d.arriveRadius()));
@@ -1303,6 +1326,18 @@ public final class ProfileConfig {
     private static Point2D readPoint(Properties p, String k) {
         if (!p.containsKey(k + ".x") || !p.containsKey(k + ".y")) return null;
         return new Point2D(getInt(p, k + ".x", 0), getInt(p, k + ".y", 0));
+    }
+
+    /** A point whose default is not null: a cleared point is saved as {@code <k>.none=true}. */
+    private static void writePointOrNone(Properties p, String k, Point2D pt) {
+        if (pt == null) p.setProperty(k + ".none", "true");
+        else writePoint(p, k, pt);
+    }
+
+    private static Point2D readPointOr(Properties p, String k, Point2D d) {
+        if (getBool(p, k + ".none", false)) return null;
+        Point2D v = readPoint(p, k);
+        return v != null ? v : d;
     }
 
     private static void writePoints(Properties p, String k, List<Point2D> pts) {

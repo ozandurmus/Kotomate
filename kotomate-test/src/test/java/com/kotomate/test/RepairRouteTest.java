@@ -18,6 +18,7 @@ import com.kotomate.input.KeyTiming;
 import com.kotomate.modules.RepairRouteModule;
 import com.kotomate.modules.RepairRouteModule.Step;
 import com.kotomate.modules.RepairSwapModule;
+import com.kotomate.modules.ScreenProbe;
 import com.kotomate.modules.Walker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,6 +29,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
+import java.util.HashMap;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -126,7 +130,8 @@ class RepairRouteTest {
         assertEquals("tptp", d.route().chatLine());
         RouteConfig r = d.route().withEnabled(true).withRouteName("sundries")
                 .withCoordRegion(new ProfileConfig.Rect(268, 107, 50, 12))
-                .withClicks(new Point2D(900, 400), new Point2D(950, 500), new Point2D(1000, 600), null)
+                .withClicks(new Point2D(900, 400), new Point2D(950, 500),
+                        List.of(new Point2D(1000, 600), new Point2D(1050, 600)), null)
                 .withChatLine("tptp");
         Path f = dir.resolve("p.properties");
         ProfileConfig.save(d.withRoute(r), f);
@@ -165,7 +170,7 @@ class RepairRouteTest {
 
     static RouteConfig ready() {
         return ProfileConfig.defaultRouteConfig().withEnabled(true)
-                .withClicks(new Point2D(900, 400), null, new Point2D(1000, 600), null);
+                .withClicks(new Point2D(900, 400), new Point2D(950, 500), List.of(new Point2D(1000, 600)), null);
     }
 
     static SupplyConfig town() {
@@ -215,7 +220,7 @@ class RepairRouteTest {
         assertTrue(w.pos.get().distance(new Coord(497, 567)) <= ready().arriveRadius(), "at the NPC");
         assertTrue(w.stops >= 1);
         assertEquals(List.of("F1", "DIGIT_9",
-                "move 900,400", "click", "move 1000,600", "click", "ESCAPE",
+                "move 900,400", "click", "move 950,500", "click", "move 1000,600", "click", "ESCAPE",
                 "ENTER", "T", "P", "T", "P", "ENTER"), in.log);
     }
 
@@ -247,7 +252,7 @@ class RepairRouteTest {
     void abortsWhenTheNpcIsNotCalibrated() {
         Recorder in = new Recorder();
         FakeWalker w = new FakeWalker(new Coord(500, 560));
-        RouteConfig cfg = ready().withClicks(null, null, new Point2D(1, 1), null);
+        RouteConfig cfg = ready().withClicks(null, null, List.of(new Point2D(1, 1)), null);
         RepairRouteModule m = module(in, cfg, w, List.of(ROUTE));
         assertTrue(m.start(0));
         drive(m, new ActionQueue(8), 0, 400, Map.of());
@@ -277,6 +282,168 @@ class RepairRouteTest {
         m.stop();
         assertEquals(Step.IDLE, m.step());
         assertTrue(w.stops >= 1);
+    }
+
+    // ---- Sundries repair flow ----
+
+    /** Templates that exist, and where each is on screen (absent key: not visible now). */
+    static final class FakeProbe implements ScreenProbe {
+        final Set<String> templates;
+        final Map<String, Point2D> visible = new HashMap<>();
+
+        FakeProbe(String... templates) {
+            this.templates = Set.of(templates);
+        }
+
+        @Override
+        public boolean has(String name) {
+            return templates.contains(name);
+        }
+
+        @Override
+        public Optional<Point2D> find(String name) {
+            return has(name) ? Optional.ofNullable(visible.get(name)) : Optional.empty();
+        }
+    }
+
+    RepairRouteModule module(Recorder in, RouteConfig cfg, FakeWalker w, Supplier<int[]> origin, ScreenProbe probe) {
+        return new RepairRouteModule(in, () -> cfg, RepairRouteTest::town, ProfileConfig::defaultRepairConfig,
+                () -> Optional.ofNullable(w.pos.get()), name -> List.of(ROUTE), w, ms -> { }, origin, probe);
+    }
+
+    static int clickIndex(List<String> log, String move) {
+        int i = log.indexOf(move);
+        assertTrue(i >= 0 && i + 1 < log.size() && log.get(i + 1).equals("click"), move + " in " + log);
+        return i;
+    }
+
+    @Test
+    void defaultsAreTheSundriesScreenshotPoints() {
+        RouteConfig d = ProfileConfig.defaultRouteConfig();
+        assertEquals(new Point2D(1255, 322), d.repairMenu());
+        assertEquals(List.of(new Point2D(1443, 310)), d.repairItems());
+        assertEquals(new Point2D(1565, 137), d.closeButton());
+        assertEquals(null, d.npcClick(), "the NPC moves with the standing spot: label or calibration");
+    }
+
+    @Test
+    void clearedItemListAndDefaultsRoundTrip(@TempDir Path dir) throws Exception {
+        ProfileConfig.Profile d = ProfileConfig.defaultProfile();
+        Path f = dir.resolve("p.properties");
+        ProfileConfig.save(d, f);
+        assertEquals(d.route(), ProfileConfig.load(f).route());
+        RouteConfig cleared = d.route().withClicks(null, d.route().repairMenu(), List.of(), d.route().closeButton());
+        ProfileConfig.save(d.withRoute(cleared), f);
+        assertEquals(List.of(), ProfileConfig.load(f).route().repairItems());
+    }
+
+    @Test
+    void pointsAreRelativeToTheGameWindow() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        RepairRouteModule m = module(in, ready().withClicks(new Point2D(900, 400), new Point2D(950, 500),
+                List.of(new Point2D(1000, 600)), new Point2D(1100, 100)), w, () -> new int[]{-8, 40}, ScreenProbe.NONE);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 400, Map.of());
+        assertEquals(Step.DONE, m.step(), m.abortReason());
+        int npc = clickIndex(in.log, "move 892,440");
+        int menu = clickIndex(in.log, "move 942,540");
+        int item = clickIndex(in.log, "move 992,640");
+        int close = clickIndex(in.log, "move 1092,140");
+        assertTrue(npc < menu && menu < item && item < close);
+        assertFalse(in.log.contains("ESCAPE"), "closed with the X");
+    }
+
+    @Test
+    void npcLabelOnScreenIsClickedBelowAndTemplatesDriveTheDialog() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        FakeProbe probe = new FakeProbe(ScreenProbe.NPC_LABEL, ScreenProbe.REPAIR_OPTION, ScreenProbe.REPAIR_WINDOW);
+        probe.visible.put(ScreenProbe.NPC_LABEL, new Point2D(978, 391));
+        probe.visible.put(ScreenProbe.REPAIR_OPTION, new Point2D(1257, 323));
+        probe.visible.put(ScreenProbe.REPAIR_WINDOW, new Point2D(1300, 140));
+        RouteConfig cfg = ready().withClicks(null, new Point2D(1, 1), List.of(new Point2D(1443, 310)), null);
+        RepairRouteModule m = module(in, cfg, w, () -> new int[]{0, 0}, probe);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 400, Map.of());
+        assertEquals(Step.DONE, m.step(), m.abortReason());
+        int npc = clickIndex(in.log, "move 978,441");
+        int option = clickIndex(in.log, "move 1257,323");
+        int item = clickIndex(in.log, "move 1443,310");
+        assertTrue(npc < option && option < item);
+        assertFalse(in.log.contains("move 1,1"), "the template wins over the calibrated option");
+    }
+
+    @Test
+    void abortsWhenTheDialogNeverOpensAndRepairsNothing() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        FakeProbe probe = new FakeProbe(ScreenProbe.REPAIR_OPTION); // template exists, never visible
+        RepairRouteModule m = module(in, ready(), w, () -> new int[]{0, 0}, probe);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 600, Map.of());
+        assertEquals(Step.ABORT, m.step());
+        assertTrue(m.abortReason().contains("diyalo"), m.abortReason());
+        assertFalse(in.log.contains("move 1000,600"), "no item clicked");
+        assertFalse(in.log.contains("ENTER"), "no chat line");
+    }
+
+    @Test
+    void abortsWhenTheRepairWindowNeverOpens() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        FakeProbe probe = new FakeProbe(ScreenProbe.REPAIR_WINDOW);
+        RepairRouteModule m = module(in, ready(), w, () -> new int[]{0, 0}, probe);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 600, Map.of());
+        assertEquals(Step.ABORT, m.step());
+        assertTrue(m.abortReason().contains("tamir penceresi"), m.abortReason());
+        assertFalse(in.log.contains("move 1000,600"));
+    }
+
+    @Test
+    void abortsWhenTheGameWindowIsGone() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        RepairRouteModule m = module(in, ready(), w, () -> null, ScreenProbe.NONE);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 400, Map.of());
+        assertEquals(Step.ABORT, m.step());
+        assertTrue(m.abortReason().contains("pencere"), m.abortReason());
+        assertFalse(in.log.contains("click"), "nothing clicked");
+    }
+
+    @Test
+    void emptyItemListFallsBackToTheRepairWeaponSlot() {
+        Recorder in = new Recorder();
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        RouteConfig cfg = ready().withClicks(new Point2D(900, 400), new Point2D(950, 500), List.of(), null);
+        var repair = ProfileConfig.defaultRepairConfig().withWeaponSlot(new Point2D(1442, 309));
+        RepairRouteModule m = new RepairRouteModule(in, () -> cfg, RepairRouteTest::town, () -> repair,
+                () -> Optional.ofNullable(w.pos.get()), name -> List.of(ROUTE), w, ms -> { },
+                () -> new int[]{100, 100}, ScreenProbe.NONE);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 400, Map.of());
+        assertEquals(Step.DONE, m.step(), m.abortReason());
+        clickIndex(in.log, "move 1442,309"); // a screen point already, not shifted
+    }
+
+    @Test
+    void dryRunTripSendsNoRealInput() {
+        Recorder real = new Recorder();
+        List<String> sink = new ArrayList<>();
+        DryRunInputProvider dry = new DryRunInputProvider(real, sink::add);
+        dry.setDryRun(true);
+        FakeWalker w = new FakeWalker(new Coord(501, 559));
+        RouteConfig cfg = ready();
+        RepairRouteModule m = new RepairRouteModule(dry, () -> cfg, RepairRouteTest::town,
+                ProfileConfig::defaultRepairConfig, () -> Optional.ofNullable(w.pos.get()), name -> List.of(ROUTE),
+                w, ms -> { }, () -> new int[]{0, 0}, ScreenProbe.NONE);
+        assertTrue(m.start(0));
+        drive(m, new ActionQueue(8), 0, 400, Map.of());
+        assertEquals(Step.DONE, m.step(), m.abortReason());
+        assertEquals(List.of(), real.log);
+        assertFalse(sink.isEmpty());
     }
 
     @Test

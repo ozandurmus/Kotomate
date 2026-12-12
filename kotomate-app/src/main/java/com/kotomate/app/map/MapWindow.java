@@ -4,6 +4,7 @@ import com.kotomate.app.AppContext;
 import com.kotomate.core.logging.Log;
 import com.kotomate.core.nav.Coord;
 import com.kotomate.core.nav.Route;
+import com.kotomate.core.nav.RouteRecorder;
 import com.kotomate.core.nav.RouteStore;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -13,10 +14,12 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.image.Image;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -24,7 +27,6 @@ import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +41,9 @@ public final class MapWindow {
     static final long POLL_MS = 300;
     static final double PLAIN_CANVAS = 900;
     static final int PLAIN_SIZE = 1024;
+    /** Recording: a new waypoint every 3 units; readings faster than 10 units/s are misreads (walk is ~4.3). */
+    static final double RECORD_MIN_STEP = 3;
+    static final double RECORD_MAX_SPEED = 10;
 
     private final AppContext ctx;
     private final ZoneMaps maps = ZoneMaps.openDefault();
@@ -57,6 +62,10 @@ public final class MapWindow {
     private Coord player;
     private MapCalibration.Ref pendingRef;
     private volatile boolean polling;
+    private final ToggleButton record = new ToggleButton("Rota kaydet");
+    /** Non-null while recording; fed from the poll thread (RouteRecorder is synchronized). */
+    private volatile RouteRecorder recorder;
+    private String recordBase;
 
     public MapWindow(AppContext ctx) {
         this.ctx = ctx;
@@ -77,6 +86,12 @@ public final class MapWindow {
             calibrating = true;
             status.setText("Kalibrasyon: haritada koordinatını bildiğin 1. noktaya tıkla");
         });
+        record.setOnAction(e -> {
+            if (record.isSelected()) startRecording();
+            else stopRecording();
+        });
+        Button savePoint = new Button("Noktayı kaydet");
+        savePoint.setOnAction(e -> savePoint());
         canvas.setOnMouseClicked(e -> onClick(e.getX(), e.getY()));
         canvas.setOnMouseMoved(e -> {
             if (calib != null && !calibrating) {
@@ -84,7 +99,8 @@ public final class MapWindow {
                         + (calibrated ? "" : " (kalibre değil, tahmini)"));
             }
         });
-        HBox top = new HBox(8, new Label("Bölge"), zone, reload, calibrate, showMobs, showLabels);
+        HBox top = new HBox(8, new Label("Bölge"), zone, reload, calibrate, record, savePoint, showMobs,
+                showLabels);
         top.setAlignment(Pos.CENTER_LEFT);
         top.setPadding(new Insets(8));
         BorderPane root = new BorderPane(new ScrollPane(canvas));
@@ -92,7 +108,13 @@ public final class MapWindow {
         status.setPadding(new Insets(6, 8, 6, 8));
         root.setBottom(status);
         stage.setScene(new Scene(root, 960, 1000));
-        stage.setOnHidden(e -> polling = false);
+        stage.setOnHidden(e -> {
+            polling = false;
+            if (record.isSelected()) {
+                record.setSelected(false);
+                stopRecording();
+            }
+        });
         refreshZones();
     }
 
@@ -110,6 +132,8 @@ public final class MapWindow {
     private void poll() {
         while (polling) {
             Optional<Coord> c = ctx.readPlayerCoord();
+            RouteRecorder rec = recorder;
+            if (rec != null) rec.offer(c.orElse(null), System.currentTimeMillis());
             Platform.runLater(() -> {
                 Coord now = c.orElse(null);
                 if (now != null && (trail.isEmpty() || !trail.getLast().equals(now))) {
@@ -150,21 +174,16 @@ public final class MapWindow {
         points = List.of();
         StringBuilder msg = new StringBuilder();
         try {
-            if (Files.exists(maps.background(z))) {
-                try (InputStream in = Files.newInputStream(maps.background(z))) {
-                    background = new Image(in);
-                }
-            } else {
-                msg.append("arka plan yok (").append(maps.background(z).getFileName()).append(") · ");
+            try (InputStream in = maps.open(ZoneMaps.backgroundName(z))) {
+                if (in != null) background = new Image(in);
+                else msg.append("arka plan yok (").append(maps.background(z)).append(") · ");
             }
-            if (Files.exists(maps.calibration(z))) {
-                calib = MapCalibration.load(maps.calibration(z));
-                calibrated = true;
-            }
-            if (Files.exists(maps.points(z))) {
-                int[] skipped = {0};
-                points = MapPoint.load(maps.points(z), skipped);
-                msg.append(points.size()).append(" nokta");
+            calib = maps.loadCalibration(z);
+            calibrated = calib != null;
+            int[] skipped = {0};
+            points = maps.loadPoints(z, skipped);
+            if (!points.isEmpty()) {
+                msg.append(points.size()).append(" nokta (").append(maps.source(ZoneMaps.pointsName(z))).append(")");
                 if (skipped[0] > 0) msg.append(" (").append(skipped[0]).append(" satır okunamadı)");
                 msg.append(" · ");
             }
@@ -182,6 +201,77 @@ public final class MapWindow {
         if (!calibrated) msg.append(" · kalibre değil (tahmini yerleşim)");
         status.setText(msg.toString());
         draw();
+    }
+
+    private void startRecording() {
+        TextInputDialog d = new TextInputDialog(recordBase != null ? recordBase
+                : com.kotomate.core.config.ProfileConfig.RouteConfig.DEFAULT_ROUTE);
+        d.setTitle("Rota kaydet");
+        d.setHeaderText("Rota adı (harf, rakam, - ve _). Aynı ada tekrar kaydedersen ad_2, ad_3 olarak eklenir.");
+        Optional<String> in = d.showAndWait();
+        if (in.isEmpty() || !Route.isValidName(in.get().trim())) {
+            record.setSelected(false);
+            status.setText(in.isEmpty() ? "Kayıt iptal" : "Geçersiz rota adı: " + in.get());
+            return;
+        }
+        recordBase = in.get().trim();
+        recorder = new RouteRecorder(RECORD_MIN_STEP, RECORD_MAX_SPEED);
+        record.setText("Kaydı bitir");
+        status.setText("Rota kaydediliyor: " + recordBase + " · yürü, bitince \"Kaydı bitir\"");
+        show();
+    }
+
+    private void stopRecording() {
+        RouteRecorder rec = recorder;
+        recorder = null;
+        record.setText("Rota kaydet");
+        if (rec == null) return;
+        rec.finish();
+        if (rec.points().size() < 2) {
+            status.setText("Rota kaydedilmedi: yeterli koordinat okunamadı (" + rec.points().size() + " nokta)");
+            return;
+        }
+        try {
+            RouteStore store = RouteStore.openDefault();
+            String name = store.nextVariantName(recordBase);
+            store.save(rec.toRoute(name, zone.getValue()));
+            routes = store.loadAll();
+            status.setText("Rota kaydedildi: " + name + " · " + rec.points().size() + " nokta"
+                    + (rec.dropped() > 0 ? " · " + rec.dropped() + " hatalı okuma atlandı" : ""));
+            draw();
+        } catch (Exception e) {
+            status.setText("Rota kaydedilemedi: " + e.getMessage());
+            Log.warn("MapWindow", "Rota kaydedilemedi: " + e.getMessage());
+        }
+    }
+
+    private void savePoint() {
+        Coord at = player;
+        if (at == null) {
+            status.setText("Koordinat okunamıyor; oyun açık ve koordinat görünür olmalı");
+            return;
+        }
+        if (zone.getValue() == null) {
+            status.setText("Önce bölge seç");
+            return;
+        }
+        TextInputDialog d = new TextInputDialog();
+        d.setTitle("Noktayı kaydet");
+        d.setHeaderText("Bu noktanın adı (" + at.format() + "), ör. Ardin tamir");
+        Optional<String> name = d.showAndWait();
+        if (name.isEmpty() || name.get().isBlank()) return;
+        ChoiceDialog<MapPoint.Type> t = new ChoiceDialog<>(MapPoint.Type.NPC, MapPoint.Type.values());
+        t.setTitle("Noktayı kaydet");
+        t.setHeaderText("Tür");
+        Optional<MapPoint.Type> type = t.showAndWait();
+        if (type.isEmpty()) return;
+        try {
+            maps.appendPoint(zone.getValue(), type.get(), name.get().trim(), "oyunda kaydedildi", at);
+            loadZone(zone.getValue());
+            status.setText("Nokta kaydedildi: " + name.get().trim() + " " + at.format());
+        } catch (Exception e) {
+            status.setText("Nokta kaydedilemedi: " + e.getMessage());
+        }
     }
 
     private void onClick(double x, double y) {

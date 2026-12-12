@@ -16,6 +16,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MapDataTest {
 
@@ -78,10 +79,46 @@ class MapDataTest {
     void zoneFilesAreFoundBySlug(@TempDir Path dir) throws IOException {
         assertEquals("karus-eslant", ZoneMaps.slug(" Karus Eslant "));
         ZoneMaps m = new ZoneMaps(dir);
-        assertEquals(List.of(), m.zones());
+        assertEquals(List.of("karus-eslant"), m.zones(), "bundled");
         Files.writeString(m.points("Karus Eslant"), "type,name,info,x,y,incomplete_extra\n");
         Files.writeString(m.calibration("moradon"), "");
         assertEquals(List.of("karus-eslant", "moradon"), m.zones());
         assertEquals(dir.resolve("karus-eslant.png"), m.background("Karus Eslant"));
+    }
+
+    @Test
+    void karusEslantShipsWithKotomate(@TempDir Path empty) throws IOException {
+        ZoneMaps maps = new ZoneMaps(empty.resolve("none"));
+        assertEquals(List.of("karus-eslant"), maps.zones());
+        assertEquals("gömülü", maps.source(ZoneMaps.calibrationName("Karus Eslant")));
+        assertEquals(MapCalibration.plain(1024, 1024), maps.loadCalibration("Karus Eslant"));
+        int[] skipped = {0};
+        List<MapPoint> pts = maps.loadPoints("karus-eslant", skipped);
+        assertEquals(0, skipped[0]);
+        assertEquals(159, pts.size());
+        assertEquals(16, pts.stream().filter(p -> p.type() == MapPoint.Type.NPC).count());
+        assertTrue(pts.stream().anyMatch(p -> p.name().equals("Ardin")));
+    }
+
+    @Test
+    void userFilesOverrideTheBundledOnes(@TempDir Path dir) throws IOException {
+        ZoneMaps maps = new ZoneMaps(dir);
+        Files.writeString(dir.resolve("karus-eslant-points.csv"), "type,name,info,x,y,incomplete_extra\nNPC,X,,1,2,\n");
+        assertEquals("kullanıcı", maps.source(ZoneMaps.pointsName("karus-eslant")));
+        assertEquals(1, maps.loadPoints("karus-eslant", null).size());
+        assertEquals("gömülü", maps.source(ZoneMaps.calibrationName("karus-eslant")));
+    }
+
+    @Test
+    void savingAPointCopiesTheBundledListFirst(@TempDir Path dir) throws IOException {
+        ZoneMaps maps = new ZoneMaps(dir);
+        maps.appendPoint("karus-eslant", MapPoint.Type.NPC, "Ardin, tamir", "oyunda", new Coord(540, 563));
+        List<MapPoint> pts = maps.loadPoints("karus-eslant", null);
+        assertEquals(160, pts.size());
+        MapPoint last = pts.getLast();
+        assertEquals("Ardin, tamir", last.name());
+        assertEquals(new Coord(540, 563), last.at());
+        maps.appendPoint("new-zone", MapPoint.Type.OTHER, "a", "", new Coord(1, 1));
+        assertEquals(1, maps.loadPoints("new-zone", null).size());
     }
 }

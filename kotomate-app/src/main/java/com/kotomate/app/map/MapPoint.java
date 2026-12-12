@@ -31,8 +31,12 @@ public record MapPoint(Type type, String name, String info, Coord at, int incomp
 
     /** Reads the CSV; lines that do not parse are skipped (counted in {@code skipped}, may be null). */
     public static List<MapPoint> load(Path csv, int[] skipped) throws IOException {
+        return parse(Files.readAllLines(csv, StandardCharsets.UTF_8), skipped);
+    }
+
+    /** Parses CSV lines (header optional); lines that do not parse are counted in {@code skipped}. */
+    public static List<MapPoint> parse(List<String> lines, int[] skipped) {
         List<MapPoint> out = new ArrayList<>();
-        List<String> lines = Files.readAllLines(csv, StandardCharsets.UTF_8);
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
             if (i == 0 && line.toLowerCase(Locale.ROOT).startsWith("type,")) continue;
@@ -47,6 +51,17 @@ public record MapPoint(Type type, String name, String info, Coord at, int incomp
             }
         }
         return out;
+    }
+
+    /** One CSV line for a new place (fields quoted when needed). */
+    public static String csvRow(Type type, String name, String info, Coord at) {
+        return type.name() + "," + quote(name) + "," + quote(info) + "," + at.x() + "," + at.y() + ",";
+    }
+
+    static String quote(String s) {
+        String v = s == null ? "" : s.replace('\r', ' ').replace('\n', ' ').trim();
+        if (v.indexOf(',') < 0 && v.indexOf('"') < 0) return v;
+        return '"' + v.replace("\"", "\"\"") + '"';
     }
 
     /** Splits one CSV line (double quotes, "" inside quotes). */
