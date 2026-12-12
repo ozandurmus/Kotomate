@@ -111,9 +111,16 @@ class AsasComboTest {
         m.evaluate(snap(100, null), q);
         runAll(q);
         assertEquals(List.of(KeyCode.Z), in.taps);
-        m.evaluate(snap(200, "mob-worm"), q);
+        m.evaluate(snap(200, "mob-worm"), q); // frame may predate the Z: wait
         runAll(q);
-        assertTrue(in.taps.contains(KeyCode.DIGIT_1));
+        assertEquals(List.of(KeyCode.Z), in.taps);
+        m.evaluate(snap(500, "mob-worm"), q); // checked target: attack with no Z of its own
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z, KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), in.taps);
+        in.taps.clear();
+        m.evaluate(snap(5000, "mob-other"), q); // wrong mob: only Z, never R
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z), in.taps);
     }
 
     @Test

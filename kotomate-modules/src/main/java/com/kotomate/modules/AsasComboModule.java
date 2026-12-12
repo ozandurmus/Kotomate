@@ -22,13 +22,17 @@ import java.util.function.Supplier;
  * over, R again (optional), then the skill wait. Skills used up wait for their cooldown while the next ready one is
  * pressed, so over time the turn always picks a skill that is ready. With no skill ready the turn is Z/R only. The
  * waits run inside the action, so the rhythm does not depend on the poll; a potion queued meanwhile still runs
- * during a wait. With "only selected mobs" on and no wanted nameplate seen, only Z is pressed.
+ * during a wait. With "only selected mobs" on, Z is never part of an attack turn: Z is pressed on its own while no
+ * wanted nameplate is seen, and the attack starts only once a frame taken after that Z shows a wanted mob, so a
+ * wrong mob picked by Z is never hit.
  */
 public final class AsasComboModule implements AutomationModule {
     /** A turn that never reported back (queue cleared, worker stopped) frees the module after this long. */
     static final long STUCK_MS = 8_000;
     /** Shortest gap between Z presses while looking for a target. */
     static final long SEARCH_Z_MS = 300;
+    /** After a Z, frames older than this may still show the previous target's nameplate. */
+    static final long TARGET_SETTLE_MS = 400;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -75,7 +79,8 @@ public final class AsasComboModule implements AutomationModule {
         }
 
         List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
-        if (farm.requireTargetMatch() && !mobs.isEmpty()) {
+        boolean gated = farm.requireTargetMatch() && !mobs.isEmpty();
+        if (gated) {
             String seen = snapshot.lastTemplate();
             boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
             if (!matched) {
@@ -83,10 +88,13 @@ public final class AsasComboModule implements AutomationModule {
                 if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
                 return;
             }
+            // The match may still be the previous target's nameplate: wait for a frame taken after the Z.
+            if (lastSearchZ != null && now - lastSearchZ < TARGET_SETTLE_MS) return;
         }
 
         SkillSlot skill = nextReady(asas.skills(), now);
-        boolean z = asas.zBeforeSkill();
+        // With the name check on, Z inside a turn would switch to an unchecked mob and R would hit it.
+        boolean z = asas.zBeforeSkill() && !gated;
         long gap = asas.keyGapMs();
         if (skill == null) {
             offer("asas-r", queue, steps -> {
