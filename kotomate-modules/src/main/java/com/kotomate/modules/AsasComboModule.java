@@ -29,8 +29,6 @@ import java.util.function.Supplier;
 public final class AsasComboModule implements AutomationModule {
     /** A turn that never reported back (queue cleared, worker stopped) frees the module after this long. */
     static final long STUCK_MS = 8_000;
-    /** Shortest gap between Z presses while looking for a target. */
-    static final long SEARCH_Z_MS = 300;
     /** After a Z, frames older than this may still show the previous target's nameplate. */
     static final long TARGET_SETTLE_MS = 400;
 
@@ -84,7 +82,7 @@ public final class AsasComboModule implements AutomationModule {
             String seen = snapshot.lastTemplate();
             boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
             if (!matched) {
-                if (lastSearchZ != null && now - lastSearchZ < SEARCH_Z_MS) return;
+                if (lastSearchZ != null && now - lastSearchZ < asas.searchZMs()) return;
                 if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
                 return;
             }

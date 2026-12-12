@@ -892,21 +892,31 @@ public final class ProfileConfig {
      * @param skills       priority order; each skill's {@code cooldownMs} is its in-game cooldown
      * @param keyGapMs     wait between the keys of one turn (Z, R, skill, R)
      * @param skillWaitMs  wait after a skill turn before the next turn (too short: "skill failed")
+     * @param searchZMs    gap between Z presses while no wanted mob is selected (every Z turns the character to
+     *                     the mob it picks, so a short gap keeps it spinning after moving mobs)
      */
     public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
-                             long keyGapMs, long skillWaitMs) {
+                             long keyGapMs, long skillWaitMs, long searchZMs) {
+        public static final long DEFAULT_SEARCH_Z_MS = 1_500;
+
         public AsasConfig {
             skills = skills == null ? List.of() : List.copyOf(skills);
             keyGapMs = Math.max(0, keyGapMs);
             skillWaitMs = Math.max(0, skillWaitMs);
+            searchZMs = Math.max(200, searchZMs);
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, DEFAULT_SEARCH_Z_MS);
         }
 
         public AsasConfig withActive(boolean v) {
-            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs);
+            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
         }
 
         public AsasConfig withSkills(List<SkillSlot> v) {
-            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs);
+            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
         }
     }
 
@@ -1275,6 +1285,7 @@ public final class ProfileConfig {
         p.setProperty("asas.rAfterSkill", Boolean.toString(a.rAfterSkill()));
         p.setProperty("asas.keyGapMs", Long.toString(a.keyGapMs()));
         p.setProperty("asas.skillWaitMs", Long.toString(a.skillWaitMs()));
+        p.setProperty("asas.searchZMs", Long.toString(a.searchZMs()));
         p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
@@ -1302,7 +1313,8 @@ public final class ProfileConfig {
         }
         return new AsasConfig(getBool(p, "asas.active", d.active()), skills,
                 getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
-                getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()));
+                getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
+                getLong(p, "asas.searchZMs", d.searchZMs()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

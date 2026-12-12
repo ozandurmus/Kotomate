@@ -50,6 +50,7 @@ public final class FarmView extends ProfileView {
     private final CheckBox asasR = new CheckBox("Skillden sonra R");
     private final TextField asasGap = new TextField();
     private final TextField asasWait = new TextField();
+    private final TextField asasSearch = new TextField();
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -95,6 +96,8 @@ public final class FarmView extends ProfileView {
         asasR.setOnAction(e -> commit());
         onCommit(asasGap, this::commit);
         onCommit(asasWait, this::commit);
+        onCommit(asasSearch, this::commit);
+        asasSearch.setPrefColumnCount(5);
         asasGap.setPrefColumnCount(5);
         asasWait.setPrefColumnCount(5);
         Button addAsasSkill = tonal("+ Skill Ekle", () -> {
@@ -114,6 +117,8 @@ public final class FarmView extends ProfileView {
         help.setWrapText(true);
         asasCombo = card(title("Asas Kombo (CD Öncelikli)"), help,
                 row(10, asasZ, asasR, new Label("Tuş arası ms"), asasGap, new Label("Skill sonrası ms"), asasWait),
+                row(10, new Label("Hedef arama Z aralığı ms"), asasSearch,
+                        muted("(isim tutmazken Z ne sıklıkla basılsın; her Z karakteri o moba çevirir)")),
                 asasRows, row(8, addAsasSkill, reset));
         node = scroll(new VBox(12, general, mobs, combo, asasCombo));
         applyClassVisibility();
@@ -146,6 +151,7 @@ public final class FarmView extends ProfileView {
         asasR.setSelected(p.asas().rAfterSkill());
         asasGap.setText(Long.toString(p.asas().keyGapMs()));
         asasWait.setText(Long.toString(p.asas().skillWaitMs()));
+        asasSearch.setText(Long.toString(p.asas().searchZMs()));
         rebuildAsasRows();
         applyClassVisibility();
     }
@@ -229,7 +235,8 @@ public final class FarmView extends ProfileView {
                         .withNovaSwCancel(novaSwBox.isSelected()))
                 .withAsas(new AsasConfig(asasSelected(), new ArrayList<>(asasModel), asasZ.isSelected(),
                         asasR.isSelected(), (long) parseD(asasGap.getText(), p.asas().keyGapMs()),
-                        (long) parseD(asasWait.getText(), p.asas().skillWaitMs()))));
+                        (long) parseD(asasWait.getText(), p.asas().skillWaitMs()),
+                        (long) parseD(asasSearch.getText(), p.asas().searchZMs()))));
     }
 
     private void rebuildSkillRows() {

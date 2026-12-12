@@ -121,6 +121,12 @@ class AsasComboTest {
         m.evaluate(snap(5000, "mob-other"), q); // wrong mob: only Z, never R
         runAll(q);
         assertEquals(List.of(KeyCode.Z), in.taps);
+        m.evaluate(snap(6000, "mob-other"), q); // next search Z only after the search interval (1.5 s)
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z), in.taps);
+        m.evaluate(snap(6500, "mob-other"), q);
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z, KeyCode.Z), in.taps);
     }
 
     @Test
@@ -138,7 +144,7 @@ class AsasComboTest {
     void asasSurvivesSaveAndLoad(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("profile.properties");
         ProfileConfig.Profile p = ProfileConfig.defaultProfile()
-                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650));
+                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000));
         ProfileConfig.save(p, file);
         ProfileConfig.Profile back = ProfileConfig.load(file);
         assertEquals(p.asas(), back.asas());
@@ -151,6 +157,7 @@ class AsasComboTest {
         assertFalse(d.active());
         assertTrue(d.zBeforeSkill());
         assertTrue(d.rAfterSkill());
+        assertEquals(AsasConfig.DEFAULT_SEARCH_Z_MS, d.searchZMs());
         assertEquals(10, d.skills().size());
         assertEquals("Bloody Beast (70)", d.skills().get(0).name());
         assertEquals(11_200, d.skills().get(1).cooldownMs());
