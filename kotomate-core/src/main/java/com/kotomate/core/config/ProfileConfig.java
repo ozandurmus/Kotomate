@@ -911,19 +911,24 @@ public final class ProfileConfig {
     }
 
     /**
-     * Starting point, off: common dagger skills on F1 1..8, Z+R+skill+R, 0.3 s between keys and 0.5 s after a
-     * skill (community guides). The cooldowns are placeholders: Ozan fills in the real ones from the game.
+     * Starting point, off. Priority order of the common "hazır combo" (kohlasmacro asas guide): Bloody Beast, Spike,
+     * Thrust, Cut, Pierce, Shock, Jab, Stab, Stab2, Stroke. F1 1..8 (F1 9 and F2 0 are the default pots), the last
+     * two on F2. Bloody Beast 5 s and Spike over twice that come from Kalais' assassin guide; the other cooldowns
+     * were not published anywhere found and are estimates Ozan tunes in game. 0.3 s between keys, 0.5 s after a
+     * skill (a skill pressed sooner after R fails).
      */
     public static AsasConfig defaultAsasConfig() {
         return new AsasConfig(false, List.of(
-                new SkillSlot("Bloody Beast", "F1", "DIGIT_1", 15_000, true),
+                new SkillSlot("Bloody Beast", "F1", "DIGIT_1", 5_000, true),
                 new SkillSlot("Spike", "F1", "DIGIT_2", 12_000, true),
                 new SkillSlot("Thrust", "F1", "DIGIT_3", 10_000, true),
-                new SkillSlot("Pierce", "F1", "DIGIT_4", 10_000, true),
-                new SkillSlot("Shock", "F1", "DIGIT_5", 10_000, true),
-                new SkillSlot("Jab", "F1", "DIGIT_6", 6_000, true),
-                new SkillSlot("Stab2", "F1", "DIGIT_7", 5_000, true),
-                new SkillSlot("Stab", "F1", "DIGIT_8", 5_000, true)),
+                new SkillSlot("Cut", "F1", "DIGIT_4", 10_000, true),
+                new SkillSlot("Pierce", "F1", "DIGIT_5", 10_000, true),
+                new SkillSlot("Shock", "F1", "DIGIT_6", 10_000, true),
+                new SkillSlot("Jab", "F1", "DIGIT_7", 6_000, true),
+                new SkillSlot("Stab", "F1", "DIGIT_8", 5_000, true),
+                new SkillSlot("Stab2", "F2", "DIGIT_1", 5_000, true),
+                new SkillSlot("Stroke", "F2", "DIGIT_2", 2_000, true)),
                 true, true, 300, 500);
     }
 
