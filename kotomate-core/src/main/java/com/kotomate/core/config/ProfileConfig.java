@@ -911,24 +911,25 @@ public final class ProfileConfig {
     }
 
     /**
-     * Starting point, off. Priority order of the common "hazır combo" (kohlasmacro asas guide): Bloody Beast, Spike,
-     * Thrust, Cut, Pierce, Shock, Jab, Stab, Stab2, Stroke. F1 1..8 (F1 9 and F2 0 are the default pots), the last
-     * two on F2. Bloody Beast 5 s and Spike over twice that come from Kalais' assassin guide; the other cooldowns
-     * were not published anywhere found and are estimates Ozan tunes in game. 0.3 s between keys, 0.5 s after a
-     * skill (a skill pressed sooner after R fails).
+     * Starting point, off. Priority order of the common "hazir combo" (kohlasmacro asas guide). Cooldowns are the
+     * game's own ReCastTime values (tenths of a second) from the 1.298 MAGIC table in the open source OpenKO
+     * database: Bloody Beast, Cut, Shock, Jab, Stab 5.2 s; Thrust, Pierce 10.2 s; Spike 11.2 s. Stab2 and Stroke are
+     * not in that table, so they get Stab's 5.2 s. The name carries the level the skill is learned at, so skills the
+     * character does not have yet can be switched off. F1 1..8 (F1 9 and F2 0 are the default pots), the last two
+     * on F2. 0.3 s between keys, 0.5 s after a skill (a skill pressed sooner after R fails).
      */
     public static AsasConfig defaultAsasConfig() {
         return new AsasConfig(false, List.of(
-                new SkillSlot("Bloody Beast", "F1", "DIGIT_1", 5_000, true),
-                new SkillSlot("Spike", "F1", "DIGIT_2", 12_000, true),
-                new SkillSlot("Thrust", "F1", "DIGIT_3", 10_000, true),
-                new SkillSlot("Cut", "F1", "DIGIT_4", 10_000, true),
-                new SkillSlot("Pierce", "F1", "DIGIT_5", 10_000, true),
-                new SkillSlot("Shock", "F1", "DIGIT_6", 10_000, true),
-                new SkillSlot("Jab", "F1", "DIGIT_7", 6_000, true),
-                new SkillSlot("Stab", "F1", "DIGIT_8", 5_000, true),
-                new SkillSlot("Stab2", "F2", "DIGIT_1", 5_000, true),
-                new SkillSlot("Stroke", "F2", "DIGIT_2", 2_000, true)),
+                new SkillSlot("Bloody Beast (70)", "F1", "DIGIT_1", 5_200, true),
+                new SkillSlot("Spike (55)", "F1", "DIGIT_2", 11_200, true),
+                new SkillSlot("Thrust (35)", "F1", "DIGIT_3", 10_200, true),
+                new SkillSlot("Cut (40)", "F1", "DIGIT_4", 5_200, true),
+                new SkillSlot("Pierce (15)", "F1", "DIGIT_5", 10_200, true),
+                new SkillSlot("Shock (20)", "F1", "DIGIT_6", 5_200, true),
+                new SkillSlot("Jab (0)", "F1", "DIGIT_7", 5_200, true),
+                new SkillSlot("Stab (5)", "F1", "DIGIT_8", 5_200, true),
+                new SkillSlot("Stab2 (7)", "F2", "DIGIT_1", 5_200, true),
+                new SkillSlot("Stroke (1)", "F2", "DIGIT_2", 5_200, true)),
                 true, true, 300, 500);
     }
 

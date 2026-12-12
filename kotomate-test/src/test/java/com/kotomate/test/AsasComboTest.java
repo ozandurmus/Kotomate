@@ -145,6 +145,7 @@ class AsasComboTest {
         assertTrue(d.zBeforeSkill());
         assertTrue(d.rAfterSkill());
         assertEquals(10, d.skills().size());
-        assertEquals("Bloody Beast", d.skills().get(0).name());
+        assertEquals("Bloody Beast (70)", d.skills().get(0).name());
+        assertEquals(11_200, d.skills().get(1).cooldownMs());
     }
 }
