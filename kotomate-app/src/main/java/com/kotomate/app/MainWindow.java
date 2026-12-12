@@ -246,12 +246,39 @@ public class MainWindow {
             if (mapWindow == null) mapWindow = new com.kotomate.app.map.MapWindow(ctx);
             mapWindow.show();
         });
+        Button routeBox = new Button("Tamir rotası");
+        routeBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        Label routeState = new Label("Tamir rotası: bekliyor");
+        routeState.setWrapText(true);
+        routeState.getStyleClass().add("km-hint");
+        routeBox.setOnAction(e -> {
+            if (ctx.repairRouteActive()) {
+                ctx.stopRepairRoute();
+                routeState.setText("Tamir rotası: durduruldu");
+            } else {
+                String why = ctx.startRepairRoute();
+                routeState.setText(why == null ? "Tamir rotası: başladı"
+                        + (ctx.profile().safety().dryRun() ? " (kuru çalıştırma)" : "") : "Tamir rotası: " + why);
+            }
+        });
+        Timeline routeTicker = new Timeline(new KeyFrame(Duration.millis(500), e -> {
+            var m = ctx.repairRoute();
+            if (m == null) return;
+            boolean active = ctx.repairRouteActive();
+            routeBox.setText(active ? "Tamir rotasını durdur" : "Tamir rotası");
+            if (active || m.step() == com.kotomate.modules.RepairRouteModule.Step.DONE
+                    || m.step() == com.kotomate.modules.RepairRouteModule.Step.ABORT) {
+                routeState.setText(routeStatus(m, ctx.profile().safety().dryRun()));
+            }
+        }));
+        routeTicker.setCycleCount(Timeline.INDEFINITE);
+        routeTicker.play();
         CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
         Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
         hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
-        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, regionsBox, hint);
+        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, routeBox, routeState, regionsBox, hint);
         viewBox.setPadding(new Insets(0, 6, 0, 10));
         sidebar.getChildren().addAll(grow, viewBox);
         return sidebar;
@@ -580,5 +607,23 @@ public class MainWindow {
 
     public BorderPane getRoot() {
         return root;
+    }
+
+    /** One line for the repair trip: its step in words, the abort reason, and whether inputs are only logged. */
+    static String routeStatus(com.kotomate.modules.RepairRouteModule m, boolean dryRun) {
+        String step = switch (m.step()) {
+            case IDLE -> "bekliyor";
+            case TOWN -> "town atılıyor";
+            case WAIT_ARRIVE -> "town bekleniyor";
+            case WALK_ROUTE -> "NPC'ye yürüyor";
+            case CLICK_NPC -> "NPC'ye tıklıyor";
+            case WAIT_DIALOG -> "diyalog bekleniyor";
+            case WAIT_REPAIR_WINDOW -> "tamir penceresi bekleniyor";
+            case REPAIR -> "eşyalar tamir ediliyor";
+            case CHAT_TPTP -> "sohbete yazıyor";
+            case DONE -> "bitti";
+            case ABORT -> "durdu: " + m.abortReason();
+        };
+        return "Tamir rotası: " + step + (dryRun ? " (kuru)" : "");
     }
 }

@@ -1562,8 +1562,9 @@ public class AppContext {
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
+            repairRouteModule = newRepairRouteModule();
             modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, tpModule, repairModule,
-                    vipModule, weaponSwapModule));
+                    vipModule, weaponSwapModule, repairRouteModule));
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
@@ -1685,6 +1686,12 @@ public class AppContext {
     }
 
     private boolean profileEnabled(AutomationModule m) {
+        // While the repair trip runs only the potions and the trip itself act.
+        if (repairRouteActive() && (m == farmModule || m == tpModule || m == repairModule || m == vipModule
+                || m == weaponSwapModule)) {
+            return false;
+        }
+        if (m == repairRouteModule) return true;
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == minorPotModule) return profile.supply().minor().enabled();
@@ -1778,6 +1785,51 @@ public class AppContext {
         } catch (RuntimeException e) {
             return Optional.empty();
         }
+    }
+
+    private volatile com.kotomate.modules.RepairRouteModule repairRouteModule;
+
+    /** The repair trip of this session (null before the modules are built). */
+    public com.kotomate.modules.RepairRouteModule repairRoute() {
+        return repairRouteModule;
+    }
+
+    /** True while a repair trip is between start and DONE / ABORT / stop. */
+    public boolean repairRouteActive() {
+        var m = repairRouteModule;
+        if (m == null) return false;
+        var st = m.step();
+        return st != com.kotomate.modules.RepairRouteModule.Step.IDLE
+                && st != com.kotomate.modules.RepairRouteModule.Step.DONE
+                && st != com.kotomate.modules.RepairRouteModule.Step.ABORT;
+    }
+
+    /**
+     * Starts a repair trip; returns null when it started, else why not. The bot must be running (BAŞLAT), since the
+     * trip is driven by the capture loop; the route section is switched on in the profile. Dry Run is respected:
+     * every key and click goes through the same input as the other modules.
+     */
+    public synchronized String startRepairRoute() {
+        if (!running) return "Önce BAŞLAT ile botu çalıştır";
+        var m = repairRouteModule;
+        if (m == null) return "Tamir rotası hazır değil";
+        if (repairRouteActive()) return "Tamir rotası zaten çalışıyor";
+        if (!profile.supply().townReady()) return "Town tuşu ayarlı değil (Erzak bölümü)";
+        if (!profile.route().enabled()) updateProfile(profile.withRoute(profile.route().withEnabled(true)));
+        return m.start(System.currentTimeMillis()) ? null : "Tamir rotası başlatılamadı";
+    }
+
+    /** Stops a running repair trip and drops its queued inputs. */
+    public synchronized void stopRepairRoute() {
+        var m = repairRouteModule;
+        if (m == null) return;
+        m.stop();
+        actionQueue.retainIf(a -> !isRouteAction(a.id()));
+        if (actionWorker != null) actionWorker.abortCurrentUnless(id -> !isRouteAction(id));
+    }
+
+    static boolean isRouteAction(String id) {
+        return "repair-route".equals(id) || "walk-click".equals(id);
     }
 
     /** Route templates (NPC label, dialog option, repair window); property kotomate.routeTemplates.dir overrides. */
@@ -1901,6 +1953,7 @@ public class AppContext {
     /** MainWorker ve ActionWorker durdur; kuyruğu boşalt, basılı tuşları bırak, FSM'i IDLE'a al. */
     public synchronized void stop() {
         setRunning(false);
+        if (repairRouteModule != null) repairRouteModule.stop();
         if (stats.running()) Log.info("AppContext", "Oturum özeti: " + stats.summary());
         stats.stop();
         if (mainWorker != null) mainWorker.stop();
