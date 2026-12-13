@@ -1130,6 +1130,8 @@ public class AppContext {
         if (!running) state = "Durdu";
         else if (fsm.current() == com.kotomate.core.fsm.FSMState.PAUSED) {
             state = "Duraklatıldı" + (pauseReason != null ? " (" + pauseReason + ")" : "");
+        } else if (gameBehind()) {
+            state = GAME_BEHIND;
         } else state = attackHeld ? "Çalışıyor, saldırı durduruldu" : "Çalışıyor";
         return state + (stats.running() ? " · " + stats.summary() : "");
     }
@@ -2012,9 +2014,33 @@ public class AppContext {
         blackBox.dump(reason);
     }
 
-    /** Why the bot paused itself last (null after resume / start). */
+    /** Why the bot paused itself last (null after resume / start), or the game-behind hold. */
     public String pauseReason() {
+        if (pauseReason == null && running && gameBehind()) return GAME_BEHIND;
         return pauseReason;
+    }
+
+    static final String GAME_BEHIND = "Oyun arka planda, duraklatıldı";
+    private static final long FRONT_CHECK_MS = 300;
+    private volatile long frontCheckedAt = Long.MIN_VALUE;
+    private volatile boolean behind;
+
+    /**
+     * True while another window is in front of the game. Every macro holds still then (no Z, no skill, no walking)
+     * and carries on by itself when the game is in front again. Unknown (no game window found) counts as in front.
+     */
+    boolean gameBehind() {
+        long now = System.currentTimeMillis();
+        if (frontCheckedAt == Long.MIN_VALUE || now - frontCheckedAt >= FRONT_CHECK_MS) {
+            frontCheckedAt = now;
+            boolean b = Boolean.FALSE.equals(gameInFront());
+            if (b != behind) {
+                behind = b;
+                if (b) Log.warn("Ön plan", GAME_BEHIND);
+                else Log.info("Ön plan", "Oyun önde, devam ediliyor");
+            }
+        }
+        return behind;
     }
 
     /** Extra global hotkey (e.g. F10 start / stop from the window); callbacks run on the hook thread. */
@@ -2186,7 +2212,7 @@ public class AppContext {
     }
 
     public boolean isModuleEnabled(AutomationModule module) {
-        return !disabledModules.contains(module) && profileEnabled(module);
+        return !disabledModules.contains(module) && profileEnabled(module) && !gameBehind();
     }
 
     public boolean isRunning() {
