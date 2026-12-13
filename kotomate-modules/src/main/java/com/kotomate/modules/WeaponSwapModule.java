@@ -115,7 +115,7 @@ public final class WeaponSwapModule implements AutomationModule {
                 // One uninterruptible drag: no safe point (and no queued action) between press and release, and
                 // the button is always released, so the weapon can never stay on the cursor.
                 input.moveMouse(from.x(), from.y());
-                pause.accept(40);
+                pause.accept(GameClick.HOVER_MS);
                 input.pressLeftMouse();
                 try {
                     pause.accept(80);
@@ -125,7 +125,7 @@ public final class WeaponSwapModule implements AutomationModule {
                     input.releaseLeftMouse();
                 }
             } else {
-                input.rightClick(from.x(), from.y());
+                GameClick.right(input, from.x(), from.y(), pause);
             }
             steps.pause(EQUIP_WAIT_MS);
             Worn after = identify(cfg, gate.grab().get());

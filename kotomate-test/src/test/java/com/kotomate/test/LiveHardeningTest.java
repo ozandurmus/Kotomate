@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Fixes from the live-session review: inventory gate, abortable / yielding actions, crit hold, queue order. */
 class LiveHardeningTest {
 
-    private static final class Rec implements InputProvider {
+    private static class Rec implements InputProvider {
         final List<String> events = Collections.synchronizedList(new ArrayList<>());
         final AtomicBoolean inventoryOpen = new AtomicBoolean();
         int mx;
@@ -184,19 +184,68 @@ class LiveHardeningTest {
     }
 
     @Test
-    void closedInventoryIsOpenedForACheckAndClosedAgain() {
+    void closedInventoryIsOpenedAndKeptOpen() {
         Rec rec = new Rec();
         CapturedFrame healthy = frameWithRedAt();
         RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
                 gate(rec, healthy));
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        Map<String, Double> closed = Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0);
+        m.evaluate(snap(0, closed), q);
+        m.evaluate(snap(2900, closed), q);
+        assertTrue(q.isEmpty(), "closed for less than 3 s: nothing yet");
+        m.evaluate(snap(3000, closed), q);
         runAll(q);
-        assertEquals(List.of("key:I", "key:I"), rec.events, "opened, weapon healthy, closed again");
-        assertFalse(rec.inventoryOpen.get());
+        assertEquals(List.of("key:I"), rec.events, "opened, weapon healthy, left open");
+        assertTrue(rec.inventoryOpen.get());
 
-        m.evaluate(snap(5000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
-        assertTrue(q.isEmpty(), "closed-inventory checks are rate limited");
+        m.evaluate(snap(3500, Map.of(RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
+        rec.inventoryOpen.set(false); // closed by hand
+        m.evaluate(snap(4000, closed), q);
+        m.evaluate(snap(6000, closed), q);
+        assertTrue(q.isEmpty(), "it has to stay closed 3 s again");
+        m.evaluate(snap(7000, closed), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "key:I"), rec.events, "a closed inventory is opened again");
+        assertTrue(rec.inventoryOpen.get());
+    }
+
+    @Test
+    void closedReadingDoesNotCountWhileTheMouseIsOnTheInventory() {
+        Rec rec = new Rec();
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frameWithRedAt()));
+        m.setMouseReturn(() -> new Point2D(30, 40), null); // resting on an item: its tooltip hides the anchor
+        ActionQueue q = new ActionQueue(10);
+        for (long t = 0; t <= 10_000; t += 500) m.evaluate(snap(t, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        assertTrue(q.isEmpty(), "no open/close while the user's mouse is on the inventory");
+    }
+
+    @Test
+    void closedInventoryIsOpenedThenBrokenWeaponIsSwappedAndMouseLeavesTheSlots() {
+        Rec rec = new Rec();
+        CapturedFrame frame = frameWithRedAt(WEAPON, BACKUP_BROKEN);
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frame));
+        m.setMouseReturn(() -> new Point2D(51, 12), () -> new Point2D(400, 300));
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.setMouseReturn(() -> new Point2D(500, 500), () -> new Point2D(400, 300));
+        m.evaluate(snap(0, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.evaluate(snap(3000, Map.of(RepairSwapModule.INVENTORY_PROBE, 0.0)), q);
+        m.setMouseReturn(() -> new Point2D(51, 12), () -> new Point2D(400, 300));
+        runAll(q);
+        assertEquals(List.of("key:I", "right:50,10"), rec.events, "open, see the broken weapon, equip the backup");
+        assertTrue(rec.inventoryOpen.get(), "inventory stays open after the swap");
+        assertEquals(400, rec.mx, "the old position covered a slot, so the mouse is parked");
+        assertEquals(300, rec.my);
+
+        m.setMouseReturn(() -> new Point2D(200, 200), null);
+        m.evaluate(snap(4500, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        runAll(q);
+        assertEquals(List.of("key:I", "right:50,10", "right:50,10"), rec.events);
+        assertEquals(200, rec.mx, "the mouse goes back where it was");
+        assertEquals(200, rec.my);
     }
 
     @Test
@@ -214,15 +263,112 @@ class LiveHardeningTest {
     }
 
     @Test
-    void repairDoesNothingWhenInventoryCannotBeOpened() {
+    void failedOpenIsRetriedEveryFewSecondsThenSlower() {
         Rec rec = new Rec();
         InventoryGate stuck = new InventoryGate(() -> frameWithRedAt(WEAPON), f -> false, () -> true);
         RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
                 stuck);
         ActionQueue q = new ActionQueue(10);
         m.evaluate(snap(0, Map.of()), q);
+        m.evaluate(snap(3000, Map.of()), q);
         runAll(q);
-        assertEquals(List.of("key:I"), rec.events, "tried to open once, then gave up without clicking");
+        assertEquals(List.of("key:I"), rec.events, "tried to open, no click on items while closed");
+        assertEquals(1, m.failedOpens());
+        m.evaluate(snap(4000, Map.of()), q);
+        assertTrue(q.isEmpty(), "not again within 2 s");
+        long t = 5000;
+        for (int i = 0; i < 4; i++, t += 2000) {
+            m.evaluate(snap(t, Map.of()), q);
+            runAll(q);
+        }
+        assertEquals(5, m.failedOpens());
+        m.evaluate(snap(t, Map.of()), q);
+        assertTrue(q.isEmpty(), "after 5 failed tries the pace slows down");
+        m.evaluate(snap(t + 3000, Map.of()), q);
+        runAll(q);
+        assertEquals(6, rec.events.size());
+
+        m.evaluate(snap(t + 4000, Map.of(RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
+        assertEquals(0, m.failedOpens(), "seeing the inventory open resets the count");
+    }
+
+    @Test
+    void neverTogglesWhileTheInventoryReadsOpen() {
+        Rec rec = new Rec();
+        rec.inventoryOpen.set(true);
+        RepairSwapModule m = new RepairSwapModule(rec, LiveHardeningTest::repair, () -> KeyCode.F1, ms -> { },
+                gate(rec, frameWithRedAt()));
+        ActionQueue q = new ActionQueue(10);
+        for (long t = 0; t < 20_000; t += 500) {
+            m.evaluate(snap(t, Map.of(RepairSwapModule.PROBE, 0.0, RepairSwapModule.INVENTORY_PROBE, 1.0)), q);
+            runAll(q);
+        }
+        assertTrue(rec.events.isEmpty());
+        assertTrue(rec.inventoryOpen.get());
+    }
+
+    @Test
+    void gameClickHoversHoldsAndRestsOnTheTarget() {
+        List<String> seen = new ArrayList<>();
+        Rec rec = new Rec() {
+            @Override public void releaseRightMouse() { seen.add("release"); }
+        };
+        com.kotomate.modules.GameClick.right(rec, 7, 9, ms -> seen.add("wait:" + ms));
+        assertEquals(List.of("right:7,9"), rec.events);
+        assertEquals(List.of("wait:" + com.kotomate.modules.GameClick.HOVER_MS,
+                "wait:" + com.kotomate.modules.GameClick.HOLD_MS, "release",
+                "wait:" + com.kotomate.modules.GameClick.AFTER_MS), seen);
+    }
+
+    @Test
+    void gateNeedsTwoClosedReadingsBeforeToggling() {
+        Rec rec = new Rec();
+        AtomicInteger reads = new AtomicInteger();
+        // A tooltip over the anchor: the first reading says closed, the next one open again.
+        InventoryGate gate = new InventoryGate(() -> frameWithRedAt(), f -> reads.incrementAndGet() > 1,
+                () -> true);
+        assertEquals(InventoryGate.Opened.ALREADY,
+                gate.ensureOpen(rec, new com.kotomate.core.action.ActionSteps(ms -> { }, null, 0)));
+        assertTrue(rec.events.isEmpty(), "no toggle on a single closed reading");
+    }
+
+    @Test
+    void gateClicksTheInventoryButtonInsteadOfPressingI() {
+        Rec rec = new Rec();
+        AtomicInteger clicks = new AtomicInteger();
+        Rec clicker = new Rec() {
+            @Override public void pressLeftMouse() {
+                super.pressLeftMouse();
+                clicks.incrementAndGet();
+                inventoryOpen.set(!inventoryOpen.get());
+            }
+        };
+        InventoryGate gate = new InventoryGate(() -> frameWithRedAt(), f -> clicker.inventoryOpen.get(), () -> true,
+                null, () -> new Point2D(40, 500));
+        assertEquals(InventoryGate.Opened.BY_US,
+                gate.ensureOpen(clicker, new com.kotomate.core.action.ActionSteps(ms -> { }, null, 0)));
+        assertEquals(List.of("left:40,500"), clicker.events);
+        assertEquals(1, clicks.get());
+        assertEquals(350, clicker.my, "the mouse leaves the button after the click");
+        assertTrue(rec.events.isEmpty());
+    }
+
+    @Test
+    void swapsAreNeverCloserThanTheMinimumGap() {
+        Rec rec = new Rec();
+        rec.inventoryOpen.set(true);
+        CapturedFrame frame = frameWithRedAt(WEAPON);
+        RepairSwapModule m = new RepairSwapModule(rec, () -> repair().withCooldownMs(3), () -> KeyCode.F1,
+                ms -> { }, gate(rec, frame));
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        runAll(q);
+        m.evaluate(snap(500, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        runAll(q);
+        assertEquals(1, rec.events.size(), "the icon has not updated yet: no second swap 500 ms later");
+        m.evaluate(snap(1600, Map.of(RepairSwapModule.PROBE, 1.0)), q);
+        runAll(q);
+        assertEquals(2, rec.events.size());
     }
 
     // ---- VIP ----------------------------------------------------------------------------------

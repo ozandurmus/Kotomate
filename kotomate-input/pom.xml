@@ -19,5 +19,10 @@
             <groupId>com.github.kwhat</groupId>
             <artifactId>jnativehook</artifactId>
         </dependency>
+        <dependency>
+            <!-- Windows window control: foreground check and a focus-free control panel (approved by the PO). -->
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+        </dependency>
     </dependencies>
 </project>

@@ -96,3 +96,7 @@
    - Black box: `BlackBoxRecorder` keeps 10 half-size frames (one per 500 ms) and 300 log lines (root-logger handler); dumps to `~/.kotomate/blackbox/` (next to a relocated profile) on crit hold, any pause (F12, crit, alarm) and a failed inventory open; async, 30 s rate limit, newest 20 kept.
    - Death / disconnect: `GameWatch` raises once per run: HP empty for 3 s, learned death / disconnect window samples (3 frames), or a frozen picture (96×54 grey grid) for N s; the bot pauses. Closes the death / disconnect gap above.
    - Alerts: `Notifier` (JDK `HttpClient`, no new dependency) to a Telegram bot and / or Discord webhook, one per kind per minute; test button and Telegram chat-ID lookup. `InventoryGate` gained an `onFailed` hook.
+
+## Handoff: live test on Windows (2026-12-06)
+
+Work continues on the Windows PC from branch `feature/session-log`. Read [docs/HANDOVER_WINDOWS.md](docs/HANDOVER_WINDOWS.md) first.

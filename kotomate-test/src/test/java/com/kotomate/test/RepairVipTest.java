@@ -193,25 +193,25 @@ class RepairVipTest {
         runAll(q);
         assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F1"), rec.events);
 
-        m.evaluate(snap(500, broken), q);
+        m.evaluate(snap(1000, broken), q);
         assertTrue(q.isEmpty(), "cooldown");
 
         rec.events.clear();
-        m.evaluate(snap(1000, broken), q);
+        m.evaluate(snap(2000, broken), q);
         runAll(q);
         assertEquals(List.of("right:10,10"), rec.events, "inventory state unknown: no I toggling");
 
         rec.events.clear();
-        m.evaluate(snap(2000, broken), q);
+        m.evaluate(snap(4000, broken), q);
         runAll(q);
         assertEquals(List.of("right:20,20"), rec.events);
         assertEquals(1, m.repairCount());
         assertEquals(2, m.swapCount());
 
         // repaired: the next break starts with the hammer again
-        m.evaluate(snap(2500, Map.of(RepairSwapModule.PROBE, 0.1)), q);
+        m.evaluate(snap(5000, Map.of(RepairSwapModule.PROBE, 0.1)), q);
         rec.events.clear();
-        m.evaluate(snap(3000, broken), q);
+        m.evaluate(snap(6000, broken), q);
         runAll(q);
         assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F1"), rec.events);
     }
@@ -224,7 +224,7 @@ class RepairVipTest {
         Map<String, Double> broken = Map.of(RepairSwapModule.PROBE, 0.9);
         m.evaluate(snap(0, broken), q);
         runAll(q);
-        m.evaluate(snap(1000, broken), q);
+        m.evaluate(snap(2000, broken), q);
         runAll(q);
         assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F2", "key:DIGIT_7"), rec.events,
                 "the hammer bar is always selected; same bar as main: no return press");

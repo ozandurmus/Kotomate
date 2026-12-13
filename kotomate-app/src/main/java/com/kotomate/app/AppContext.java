@@ -23,8 +23,14 @@ import com.kotomate.input.NativeHotkeyListener;
 import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.InventoryGate;
+import com.kotomate.modules.AsasComboModule;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
+import com.kotomate.modules.PartyNameMatcher;
+import com.kotomate.vision.InkMatcher;
+import com.kotomate.vision.NameGlyphs;
+import com.kotomate.vision.PartySelection;
+import com.kotomate.vision.OcrWord;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.modules.RepairSwapModule;
 import com.kotomate.modules.VipStorageModule;
@@ -54,6 +60,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.ArrayDeque;
@@ -82,6 +89,8 @@ public class AppContext {
     private final Deque<String> dryRunLines = new ArrayDeque<>();
     static final int DRY_RUN_LINES = 14;
     private final BlackBoxRecorder blackBox;
+    private final SessionLog sessionLog = new SessionLog();
+    private volatile String lastSeenLine = "";
     private final GameWatch gameWatch = new GameWatch();
     private final Notifier notifier;
     private final SessionStats stats = new SessionStats();
@@ -115,6 +124,7 @@ public class AppContext {
     /** Set by the out-of-potions "stop attack" action: farm stays off until the next start / resume. */
     private volatile boolean attackHeld;
     private volatile MageFarmComboModule farmModule;
+    private volatile AsasComboModule asasModule;
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
@@ -143,7 +153,10 @@ public class AppContext {
     private ActionWorker actionWorker;
 
     public AppContext() {
-        this(new HumanizedInputProvider(new RobotInputProvider()));
+        // Real input goes out only while the game window is in front (Windows, via JNA).
+        this(new HumanizedInputProvider(new com.kotomate.input.ForegroundGuardInputProvider(new RobotInputProvider(),
+                com.kotomate.input.WindowControl::gameInFront, msg -> Log.warn("Girdi", msg))));
+        gameInFront = com.kotomate.input.WindowControl::gameInFront;
     }
 
     public AppContext(InputProvider inputProvider) {
@@ -164,6 +177,7 @@ public class AppContext {
             this.actionQueue = new ActionQueue(cfg.actionQueueMaxSize());
             this.snapshotPublisher = new SnapshotPublisher();
             this.dryRunInput = new DryRunInputProvider(inputProvider, this::onDryRunInput);
+            this.dryRunInput.setTrace(s -> sessionLog.line("GİRDİ", s));
             this.inputProvider = dryRunInput;
             this.appConfig = cfg;
             this.productConfig = ProductConfig.load();
@@ -208,6 +222,10 @@ public class AppContext {
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
         this.hotkeyListener.register(KeyCode.F11, this::resume);
+        featureHotkeys().forEach((f, hk) -> {
+            if (hk.alt()) this.hotkeyListener.registerAlt(hk.key(), () -> toggleFeature(f));
+            else this.hotkeyListener.register(hk.key(), () -> toggleFeature(f));
+        });
         this.snapshotPublisher.subscribe(this::onSnapshot);
         this.telegramRemote = new TelegramRemote(() -> profile.safety(), () -> profile.session().telegramCommands(),
                 notifier, this::onRemoteCommand);
@@ -426,6 +444,11 @@ public class AppContext {
         updateProfile(profile.withRepair(profile.repair().withWeaponSlot(pt)));
     }
 
+    /** The game's inventory button (bottom-left bar): clicked instead of pressing I. Null clears it. */
+    public synchronized void onInventoryButtonPicked(ProfileConfig.Point2D pt) {
+        updateProfile(profile.withRepair(profile.repair().withInventoryButton(pt)));
+    }
+
     public synchronized void onSwapItemPicked(ProfileConfig.Point2D pt) {
         if (pt == null) return;
         List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().swapItems());
@@ -580,8 +603,21 @@ public class AppContext {
     }
 
     private InventoryGate inventoryGate() {
-        return new InventoryGate(captureSource::capture, this::inventoryOpen, this::inventoryAnchorReady,
-                this::onInventoryFailed);
+        // Only while the game is in front: a toggle the foreground guard holds back must not count as a failure.
+        return new InventoryGate(captureSource::capture, this::inventoryOpen,
+                () -> inventoryAnchorReady() && !Boolean.FALSE.equals(gameInFront()),
+                this::onInventoryFailed, () -> profile.repair().inventoryButton());
+    }
+
+    private volatile java.util.function.Supplier<Boolean> gameInFront = () -> null;
+
+    /** TRUE / FALSE when the game window can be found, else null. */
+    private Boolean gameInFront() {
+        try {
+            return gameInFront.get();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Live inventory check for the UI: anchor crop, similarity, and whether an anchor exists. */
@@ -671,6 +707,306 @@ public class AppContext {
         ProfileConfig.TpConfig t = profile.tp();
         updateProfile(profile.withTp(t.withChatRegion(new Rect(sel.screenX(), sel.screenY(), sel.width(),
                 sel.height()))));
+    }
+
+    public synchronized void onPartyRegionCalibrated(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        updateProfile(profile.withTp(t.withPartyRegion(new Rect(sel.screenX(), sel.screenY(), sel.width(),
+                sel.height()))));
+    }
+
+    /** Adds (or replaces) a member found by name only; needs the party region to be set. */
+    public synchronized void addPartyMemberByName(String nick) {
+        if (nick == null || nick.isBlank()) return;
+        ProfileConfig.TpConfig t = profile.tp();
+        List<ProfileConfig.PartyMember> members = new ArrayList<>(t.members());
+        members.removeIf(m -> m.nick().equalsIgnoreCase(nick.strip()));
+        members.add(new ProfileConfig.PartyMember(nick.strip(), 0, 0, true));
+        updateProfile(profile.withTp(t.withMembers(members)));
+    }
+
+    // Party list OCR, shared by the TP lookups of one burst (e.g. "pull party" reads the list once).
+    private static final long PARTY_OCR_TTL_MS = 1500;
+    private final Object partyOcrLock = new Object();
+    private List<OcrWord> partyWords = List.of();
+    private long partyWordsMs = Long.MIN_VALUE;
+    private Rect partyWordsRegion;
+
+    private List<OcrWord> partyWords(Rect r, boolean fresh) {
+        synchronized (partyOcrLock) {
+            long now = System.currentTimeMillis();
+            if (!fresh && r.equals(partyWordsRegion) && now - partyWordsMs < PARTY_OCR_TTL_MS) return partyWords;
+            CapturedFrame crop = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+            partyWords = crop == null ? List.of() : chatReader.readWords(crop);
+            partyWordsMs = now;
+            partyWordsRegion = r;
+            return partyWords;
+        }
+    }
+
+    /** Lowest letter/outline agreement accepted as the member's name. */
+    static final double NAME_MATCH = 0.85;
+    /** The member must beat every other member's name at the same spot by this much. */
+    static final double NAME_MARGIN = 0.05;
+
+    /** Template name of a member's name sample: party_&lt;nick&gt;. */
+    static String partyNameTemplate(String nick) {
+        return "party_" + FrameSaver.safeName(nick);
+    }
+
+    private final Map<String, CapturedFrame> partyNameSamples = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The saved image of a member's name (picked from the party list), or null. Loaded lazily from disk. A sample
+     * taller than a name (the whole party entry with its bars, as early versions allowed) is not trusted: it can match
+     * the wrong member, so the member must be picked again.
+     */
+    CapturedFrame partyNameSample(String nick) {
+        String key = partyNameTemplate(nick);
+        CapturedFrame cached = partyNameSamples.get(key);
+        if (cached == null) {
+            cached = loadSample(key);
+            if (cached != null) partyNameSamples.put(key, cached);
+        }
+        if (cached != null && cached.height() > CalibrationDialog.MAX_NAME_HEIGHT) {
+            Log.warn("AppContext", nick + " için kayıtlı örnek bütün kutuyu içeriyor; ismi yeniden seçin");
+            return null;
+        }
+        return cached;
+    }
+
+    // ---- TP and the inventory: the open inventory can cover the party list -----------------------
+
+    private final List<AutomationModule> heldForTp = new ArrayList<>();
+    private volatile boolean reopenInventoryAfterTp;
+
+    /**
+     * Before a TP (on the action worker): hold repair / item swap so they do not open the inventory during the TP,
+     * and close the inventory if it is open, so the party list underneath can be read and clicked.
+     */
+    private void beforeTp() {
+        synchronized (heldForTp) {
+            for (AutomationModule m : new AutomationModule[]{repairModule, weaponSwapModule}) {
+                if (m != null && !disabledModules.contains(m)) {
+                    disabledModules.add(m);
+                    heldForTp.add(m);
+                }
+            }
+        }
+        reopenInventoryAfterTp = false;
+        if (!inventoryAnchorReady()) return;
+        CapturedFrame f = captureSource.capture();
+        if (f != null && inventoryOpen(f)) {
+            inventoryGate().toggle(inputProvider);
+            nap(InventoryGate.OPEN_WAIT_MS);
+            reopenInventoryAfterTp = true;
+            Log.info("AppContext", "TP için envanter kapatıldı, Rpr/Değiştir bekletiliyor");
+        }
+    }
+
+    /** Current mouse position on screen, or null when it cannot be read (headless, no pointer). */
+    private static ProfileConfig.Point2D mousePosition() {
+        try {
+            java.awt.PointerInfo info = java.awt.MouseInfo.getPointerInfo();
+            if (info == null) return null;
+            java.awt.Point pt = info.getLocation();
+            return new ProfileConfig.Point2D(pt.x, pt.y);
+        } catch (RuntimeException | Error e) {
+            return null;
+        }
+    }
+
+    /** Centre of the primary screen (the character in a full-screen game): a neutral spot for the mouse. */
+    private static ProfileConfig.Point2D screenCentre() {
+        try {
+            java.awt.Dimension d = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
+            return new ProfileConfig.Point2D(d.width / 2, d.height / 2);
+        } catch (RuntimeException | Error e) {
+            return null;
+        }
+    }
+
+    private static void nap(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** After a TP (also a skipped one): reopen the inventory if we closed it, and resume repair / item swap. */
+    private void afterTp() {
+        try {
+            if (reopenInventoryAfterTp) {
+                reopenInventoryAfterTp = false;
+                inventoryGate().toggle(inputProvider);
+                nap(InventoryGate.OPEN_WAIT_MS);
+                Log.info("AppContext", "TP bitti, envanter yeniden açıldı");
+            }
+        } finally {
+            synchronized (heldForTp) {
+                for (AutomationModule m : heldForTp) disabledModules.remove(m);
+                heldForTp.clear();
+            }
+        }
+    }
+
+    /** A name found in the party list: its image, where it is on screen, and a guess of the nick. */
+    public record DetectedName(CapturedFrame crop, int screenX, int screenY, int width, int height, String guess) {
+    }
+
+    /**
+     * Finds every name in the party list region, so members can be added without drawing boxes. The nick is only a
+     * guess (OCR, snapped to an already saved nick when close); the user confirms it. Never call on the FX thread.
+     */
+    public List<DetectedName> detectPartyNames() {
+        Rect r = profile.tp().partyRegion();
+        if (r == null) return List.of();
+        CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+        if (area == null) return List.of();
+        List<DetectedName> out = new ArrayList<>();
+        for (NameGlyphs.Line l : NameGlyphs.findLines(area)) {
+            CapturedFrame c = crop(area, new Rect(l.x(), l.y(), l.width(), l.height()));
+            if (c == null || NameGlyphs.fromSelection(c) == null) continue;
+            out.add(new DetectedName(c, r.x() + l.x(), r.y() + l.y(), l.width(), l.height(), guessNick(c)));
+        }
+        return out;
+    }
+
+    private String guessNick(CapturedFrame c) {
+        String raw = String.join("", chatReader.readLinesScaled(c)).replaceAll("[^\\p{L}\\p{N}]", "");
+        String best = null;
+        double bestScore = 0.6;
+        for (ProfileConfig.PartyMember m : profile.tp().members()) {
+            double s = com.kotomate.modules.PartyNameMatcher.find(
+                    List.of(new OcrWord(raw, 0, 0, 1, 1, "1")), m.nick()).map(PartyNameMatcher.Hit::score).orElse(0.0);
+            if (s > bestScore) {
+                bestScore = s;
+                best = m.nick();
+            }
+        }
+        return best != null ? best : raw;
+    }
+
+    /** Adds members from detected names with the nicks the user confirmed (blank nicks are skipped). */
+    public void addDetectedNames(List<DetectedName> names, List<String> nicks) {
+        for (int i = 0; i < names.size() && i < nicks.size(); i++) {
+            String nick = nicks.get(i) == null ? "" : nicks.get(i).strip();
+            if (nick.isEmpty()) continue;
+            DetectedName d = names.get(i);
+            onPartyNamePicked(nick, new CalibrationDialog.CapturedSelection(nick, d.screenX(), d.screenY(), d.width(),
+                    d.height(), d.crop()));
+        }
+    }
+
+    /** True when the member has a usable (name-only) sample. */
+    public boolean hasPartyNameSample(String nick) {
+        return partyNameSample(nick) != null;
+    }
+
+    /**
+     * Adds a member from a selection drawn around its name in the party list: the name image is saved (it is what
+     * the member is found by later, whatever the party order) and the selection centre is kept as the slot point for
+     * when no party region is set.
+     */
+    public synchronized void onPartyNamePicked(String nick, CalibrationDialog.CapturedSelection sel) {
+        if (nick == null || nick.isBlank() || sel == null) return;
+        String key = partyNameTemplate(nick.strip());
+        try {
+            FrameSaver.save(sel.crop(), key);
+        } catch (IOException e) {
+            Log.error("AppContext", "isim örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        partyNameSamples.put(key, sel.crop());
+        onPartyMemberAdded(nick.strip(), new ProfileConfig.Point2D(sel.screenX() + sel.width() / 2,
+                sel.screenY() + sel.height() / 2));
+    }
+
+    /**
+     * Screen point of {@code nick} in the party list, or empty when it is not there. The saved name image is matched
+     * first (exact for the game font, any text colour); OCR is the fallback for members added by nick only.
+     */
+    Optional<ProfileConfig.Point2D> locatePartyMember(String nick) {
+        Rect r = profile.tp().partyRegion();
+        if (r == null) return Optional.empty();
+        CapturedFrame sample = partyNameSample(nick);
+        if (sample != null) {
+            CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+            if (area == null) return Optional.empty();
+            NameGlyphs glyphs = NameGlyphs.fromSelection(sample);
+            if (glyphs == null) {
+                var m = InkMatcher.find(area, sample, InkMatcher.DEFAULT_THRESHOLD);
+                if (m == null) return Optional.empty();
+                return Optional.of(new ProfileConfig.Point2D(r.x() + m.x() + m.width() / 2,
+                        r.y() + m.y() + m.height() / 2));
+            }
+            NameGlyphs.Hit hit = glyphs.find(area, NAME_MATCH);
+            if (hit == null) {
+                Log.info("AppContext", nick + " parti listesinde bulunamadı (isim eşleşmesi zayıf)");
+                return Optional.empty();
+            }
+            // Members share prefixes (CRMx…): the spot must look more like this member than like any other.
+            for (ProfileConfig.PartyMember other : profile.tp().members()) {
+                if (other.nick().equalsIgnoreCase(nick)) continue;
+                CapturedFrame os = partyNameSample(other.nick());
+                NameGlyphs og = os == null ? null : NameGlyphs.fromSelection(os);
+                if (og == null) continue;
+                double s = og.bestNear(area, hit.centerX(), hit.centerY());
+                if (s >= hit.score() - NAME_MARGIN) {
+                    Log.info("AppContext", nick + " bulunduğu yer " + other.nick() + " ile de eşleşiyor, TP atlandı");
+                    return Optional.empty();
+                }
+            }
+            return Optional.of(new ProfileConfig.Point2D(r.x() + hit.centerX(), r.y() + hit.centerY()));
+        }
+        Optional<PartyNameMatcher.Hit> hit = PartyNameMatcher.find(partyWords(r, false), nick);
+        if (hit.isEmpty()) hit = PartyNameMatcher.find(partyWords(r, true), nick); // the cached read may be stale
+        return hit.map(h -> new ProfileConfig.Point2D(r.x() + h.centerX(), r.y() + h.centerY()));
+    }
+
+    /**
+     * True when the party list shows its selection frame (the bright lime border the game draws around the selected
+     * member) around {@code clicked}. In dry run nothing was clicked, so the check is skipped and logged.
+     */
+    boolean partySelectionAt(ProfileConfig.Point2D clicked) {
+        if (profile.safety().dryRun()) {
+            Log.info("AppContext", "Kuru çalıştırma: parti seçimi doğrulaması atlandı");
+            return true;
+        }
+        Rect r = profile.tp().partyRegion();
+        if (r == null || clicked == null) return false;
+        CapturedFrame area = captureSource.captureRegion(r.x(), r.y(), r.width(), r.height());
+        if (area == null) return false;
+        int lx = clicked.x() - r.x(), ly = clicked.y() - r.y();
+        return PartySelection.framesPoint(area, lx, ly);
+    }
+
+    /**
+     * Reads the party list now, for the UI check: the text lines as OCR sees them, and for each saved member whether
+     * its name is found. Never call on the FX thread.
+     */
+    public PartyPreview previewParty() {
+        ProfileConfig.TpConfig t = profile.tp();
+        Rect r = t.partyRegion();
+        if (r == null) return new PartyPreview(List.of(), List.of(), chatReader.isAvailable());
+        List<OcrWord> words = partyWords(r, true);
+        Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
+        for (OcrWord w : words) {
+            StringBuilder sb = lines.computeIfAbsent(w.line(), k -> new StringBuilder());
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(w.text());
+        }
+        List<String> found = new ArrayList<>();
+        for (ProfileConfig.PartyMember m : t.members()) {
+            if (locatePartyMember(m.nick()).isPresent()) found.add(m.nick());
+        }
+        return new PartyPreview(lines.values().stream().map(StringBuilder::toString).toList(), found,
+                chatReader.isAvailable());
+    }
+
+    /** What the party-list OCR read, which saved nicks it found, and whether tesseract is installed. */
+    public record PartyPreview(List<String> lines, List<String> foundNicks, boolean ocrAvailable) {
     }
 
     public synchronized void onPartyMemberAdded(String nick, ProfileConfig.Point2D pt) {
@@ -800,6 +1136,7 @@ public class AppContext {
 
     /** No-target watchdog: farm with "attack only recognised mobs" that sees no mob for N seconds pauses. */
     private void onSnapshot(com.kotomate.core.snapshot.Snapshot snap) {
+        traceSeen(snap);
         ProfileConfig.Profile p = profile;
         FarmConfig farm = p.farm();
         List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
@@ -814,6 +1151,28 @@ public class AppContext {
             alarmSound();
             alert("NO_TARGET", reason + ". Bot duraklatıldı.");
         }
+    }
+
+    /** Session log: what the bot reads off the screen, written only when it changes (bars in 5% steps). */
+    private void traceSeen(com.kotomate.core.snapshot.Snapshot snap) {
+        if (!sessionLog.isOpen()) return;
+        String line = seenLine(snap);
+        if (line.equals(lastSeenLine)) return;
+        lastSeenLine = line;
+        sessionLog.line("GÖRDÜ", line);
+    }
+
+    static String seenLine(com.kotomate.core.snapshot.Snapshot snap) {
+        StringBuilder b = new StringBuilder();
+        new java.util.TreeMap<>(snap.bars()).forEach((name, v) ->
+                b.append(name.toUpperCase(java.util.Locale.ROOT)).append(" %")
+                        .append(Math.round(v * 20) * 5).append("  "));
+        b.append("hedef ").append(snap.lastTemplate() != null ? snap.lastTemplate() : "-");
+        return b.toString();
+    }
+
+    public SessionLog sessionLog() {
+        return sessionLog;
     }
 
     // ---- Named profiles (copies of the whole profile; templates stay shared) ----------------------
@@ -1011,11 +1370,19 @@ public class AppContext {
         alert(alarm.name(), alarm.text() + ". Bot duraklatıldı.");
     }
 
+    private volatile long lastInventoryAlertMs = Long.MIN_VALUE;
+
     private void onInventoryFailed() {
-        Log.warn("AppContext", "Envanter açılamadı (I basıldı, referans görünmedi)");
+        Log.warn("AppContext", "Envanter açılamadı (" + (profile.repair().inventoryButton() != null
+                ? "envanter butonuna tıklandı" : "I basıldı") + ", referans görünmedi)");
         if (profile.safety().dryRun()) return; // I was never really pressed
+        // Rpr retries every few seconds: one black box and one alert a minute are enough.
+        long now = System.currentTimeMillis();
+        if (lastInventoryAlertMs != Long.MIN_VALUE && now - lastInventoryAlertMs < 60_000) return;
+        lastInventoryAlertMs = now;
         blackBox.dump("envanter acilamadi");
-        alert("INVENTORY", "Envanter açılamadı; tamir / VIP işlemi atlandı.");
+        alert("INVENTORY", "Envanter açılamadı / algılanmadı; Rpr birkaç saniyede bir tekrar dener. Sürerse "
+                + "envanter butonunu ve envanter referansını yeniden seçin.");
     }
 
     /**
@@ -1086,7 +1453,7 @@ public class AppContext {
         lastChatOcrMs = now;
         Thread.ofVirtual().start(() -> {
             try {
-                tpModule.evaluateChat(chatReader.readLines(crop), now, actionQueue);
+                tpModule.evaluateChat(chatReader.readLinesScaled(crop), now, actionQueue);
             } catch (RuntimeException e) {
                 Log.warn("AppContext", "chat OCR hata: " + e.getMessage());
             } finally {
@@ -1184,16 +1551,23 @@ public class AppContext {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
+            asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
+            tpModule.setNameLocator(this::locatePartyMember);
+            tpModule.setSelectionCheck(this::partySelectionAt);
+            tpModule.setAroundTp(this::beforeTp, this::afterTp);
             repairModule = new RepairSwapModule(inputProvider, () -> profile.repair(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
+            repairModule.setMouseReturn(AppContext::mousePosition, AppContext::screenCentre);
+            repairModule.setInventoryAnchor(() -> profile.inventoryAnchor());
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
-            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, tpModule, repairModule,
-                    vipModule, weaponSwapModule));
+            repairRouteModule = newRepairRouteModule();
+            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, tpModule, repairModule,
+                    vipModule, weaponSwapModule, repairRouteModule));
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
@@ -1201,12 +1575,133 @@ public class AppContext {
         }
     }
 
+    /** Features the control panel and the Alt+digit hotkeys switch on and off one by one. */
+    public enum Feature {
+        POT("Pot"), MINOR("Minör"), FARM("Farm"), TP("TP"), RPR("Rpr"), VIP("VIP"), SILAH("Silah");
+
+        private final String label;
+
+        Feature(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    /** A feature hotkey: a key, optionally with Alt. */
+    public record Hotkey(boolean alt, KeyCode key) {
+        @Override
+        public String toString() {
+            String k = key.name().startsWith("DIGIT_") ? key.name().substring(6) : key.name();
+            return alt ? "Alt+" + k : k;
+        }
+
+        /** "ALT+DIGIT_1", "Alt+1", "F5" → hotkey; null when it cannot be read. */
+        static Hotkey parse(String s) {
+            if (s == null || s.isBlank()) return null;
+            String t = s.strip().toUpperCase(java.util.Locale.ROOT).replace(" ", "");
+            boolean alt = t.startsWith("ALT+");
+            if (alt) t = t.substring(4);
+            if (t.length() == 1 && Character.isDigit(t.charAt(0))) t = "DIGIT_" + t;
+            try {
+                return new Hotkey(alt, KeyCode.valueOf(t));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+    }
+
+    private static final Map<Feature, String> DEFAULT_HOTKEYS = Map.of(
+            Feature.POT, "Alt+1", Feature.FARM, "Alt+2", Feature.TP, "Alt+3", Feature.RPR, "Alt+4",
+            Feature.VIP, "Alt+5", Feature.SILAH, "Alt+6", Feature.MINOR, "Alt+7");
+
+    private Map<Feature, Hotkey> featureHotkeys;
+
+    /**
+     * Feature toggle hotkeys: Alt+1 … Alt+7 by default; each can be changed (or switched off with an empty value) in
+     * %USERPROFILE%\.kotomate\hotkeys.properties, e.g. {@code TP=Alt+9}.
+     */
+    public synchronized Map<Feature, Hotkey> featureHotkeys() {
+        if (featureHotkeys != null) return featureHotkeys;
+        java.util.Properties p = new java.util.Properties();
+        Path file = Path.of(System.getProperty("user.home"), ".kotomate", "hotkeys.properties");
+        try {
+            if (Files.exists(file)) {
+                try (var in = Files.newBufferedReader(file)) {
+                    p.load(in);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", "hotkeys.properties okunamadı: " + e.getMessage());
+        }
+        Map<Feature, Hotkey> out = new java.util.EnumMap<>(Feature.class);
+        for (Feature f : Feature.values()) {
+            String raw = p.getProperty(f.name(), DEFAULT_HOTKEYS.get(f));
+            Hotkey hk = Hotkey.parse(raw);
+            if (hk != null) out.put(f, hk);
+            else if (raw != null && !raw.isBlank()) Log.warn("AppContext", "Kısayol anlaşılamadı: " + f + "=" + raw);
+        }
+        featureHotkeys = java.util.Collections.unmodifiableMap(out);
+        return featureHotkeys;
+    }
+
+    public boolean featureOn(Feature f) {
+        ProfileConfig.Profile p = profile;
+        return switch (f) {
+            case POT -> p.hpPot().enabled() || p.mpPot().enabled();
+            case MINOR -> p.supply().minor().enabled();
+            case FARM -> p.farm().enabled();
+            case TP -> p.tp().enabled();
+            case RPR -> p.repair().enabled();
+            case VIP -> p.vip().enabled();
+            case SILAH -> p.weaponSwap().enabled();
+        };
+    }
+
+    /** Switches one feature; saved in the profile like the checkbox on its page, applied immediately. */
+    public synchronized void setFeature(Feature f, boolean on) {
+        ProfileConfig.Profile p = profile;
+        ProfileConfig.Profile n = switch (f) {
+            case POT -> p.withHpPot(p.hpPot().withEnabled(on)).withMpPot(p.mpPot().withEnabled(on));
+            case MINOR -> p.withSupply(p.supply().withMinor(p.supply().minor().withEnabled(on),
+                    p.supply().minorMinMp()));
+            case FARM -> p.withFarm(p.farm().withEnabled(on));
+            case TP -> p.withTp(p.tp().withEnabled(on));
+            case RPR -> p.withRepair(p.repair().withEnabled(on));
+            case VIP -> p.withVip(p.vip().withEnabled(on));
+            case SILAH -> p.withWeaponSwap(p.weaponSwap().withEnabled(on));
+        };
+        updateProfile(n);
+        Log.info("AppContext", "Özellik " + f.label() + (on ? " açıldı" : " kapatıldı"));
+    }
+
+    public void toggleFeature(Feature f) {
+        setFeature(f, !featureOn(f));
+    }
+
+    private volatile String lastAction = "";
+
+    /** The last action started or finished, as the session log writes it ("başladı tp-…"). */
+    public String lastAction() {
+        return lastAction;
+    }
+
     private boolean profileEnabled(AutomationModule m) {
+        // While the repair trip runs only the potions and the trip itself act.
+        if (repairRouteActive() && (m == farmModule || m == asasModule || m == tpModule || m == repairModule || m == vipModule
+                || m == weaponSwapModule)) {
+            return false;
+        }
+        if (m == repairRouteModule) return true;
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == minorPotModule) return profile.supply().minor().enabled();
-        if (m == farmModule && attackHeld) return false;
-        if (m == farmModule) return profile.farm().enabled();
+        if ((m == farmModule || m == asasModule) && attackHeld) return false;
+        // Farm is either mage or assassin: the Farm page's class choice picks which engine presses keys.
+        if (m == farmModule) return profile.farm().enabled() && !profile.asas().active();
+        if (m == asasModule) return profile.farm().enabled() && profile.asas().active();
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();
@@ -1246,6 +1741,162 @@ public class AppContext {
         return captureSource;
     }
 
+    /** Digit templates (0.png .. 9.png) for the player coordinate text; property kotomate.coordDigits.dir overrides. */
+    public static Path coordDigitsDir() {
+        String o = System.getProperty("kotomate.coordDigits.dir");
+        return o != null && !o.isBlank() ? Path.of(o)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "coord-digits");
+    }
+
+    private volatile com.kotomate.vision.CoordReader coordReader;
+    private volatile long coordReaderTriedMs = -1;
+
+    /** The coordinate reader, loaded from {@link #coordDigitsDir()} (retried at most every 5 s while missing). */
+    private com.kotomate.vision.CoordReader coordReader() {
+        com.kotomate.vision.CoordReader r = coordReader;
+        if (r != null) return r;
+        long now = System.currentTimeMillis();
+        if (coordReaderTriedMs >= 0 && now - coordReaderTriedMs < 5_000) return null;
+        coordReaderTriedMs = now;
+        try {
+            r = com.kotomate.vision.DigitTemplateCoordReader.fromFolder(coordDigitsDir());
+            coordReader = r;
+            return r;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Screen rectangle {x, y, w, h} of the game's client area, or null when the game window is not found. */
+    public int[] gameClient() {
+        return com.kotomate.input.WindowControl.gameClientRect();
+    }
+
+    /**
+     * The player's position read from the coordinate text, or empty when the game window, the digit templates or
+     * a readable text is missing. The region is relative to the game's client area, so moving the game window does
+     * not break it.
+     */
+    public Optional<com.kotomate.core.nav.Coord> readPlayerCoord() {
+        int[] client = gameClient();
+        if (client == null) return Optional.empty();
+        ProfileConfig.Rect r = profile().route().coordRegionOrDefault();
+        if (r.width() <= 0 || r.height() <= 0) return Optional.empty();
+        com.kotomate.vision.CoordReader reader = coordReader();
+        if (reader == null) return Optional.empty();
+        try {
+            return reader.read(captureSource.captureRegion(client[0] + r.x(), client[1] + r.y(), r.width(),
+                    r.height()));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private volatile com.kotomate.modules.RepairRouteModule repairRouteModule;
+
+    /** The repair trip of this session (null before the modules are built). */
+    public com.kotomate.modules.RepairRouteModule repairRoute() {
+        return repairRouteModule;
+    }
+
+    /** True while a repair trip is between start and DONE / ABORT / stop. */
+    public boolean repairRouteActive() {
+        var m = repairRouteModule;
+        if (m == null) return false;
+        var st = m.step();
+        return st != com.kotomate.modules.RepairRouteModule.Step.IDLE
+                && st != com.kotomate.modules.RepairRouteModule.Step.DONE
+                && st != com.kotomate.modules.RepairRouteModule.Step.ABORT;
+    }
+
+    /**
+     * Starts a repair trip; returns null when it started, else why not. The bot must be running (BAŞLAT), since the
+     * trip is driven by the capture loop; the route section is switched on in the profile. Dry Run is respected:
+     * every key and click goes through the same input as the other modules.
+     */
+    public synchronized String startRepairRoute() {
+        if (!running) return "Önce BAŞLAT ile botu çalıştır";
+        var m = repairRouteModule;
+        if (m == null) return "Tamir rotası hazır değil";
+        if (repairRouteActive()) return "Tamir rotası zaten çalışıyor";
+        if (!profile.supply().townReady()) return "Town tuşu ayarlı değil (Erzak bölümü)";
+        if (!profile.route().enabled()) updateProfile(profile.withRoute(profile.route().withEnabled(true)));
+        return m.start(System.currentTimeMillis()) ? null : "Tamir rotası başlatılamadı";
+    }
+
+    /** Stops a running repair trip and drops its queued inputs. */
+    public synchronized void stopRepairRoute() {
+        var m = repairRouteModule;
+        if (m == null) return;
+        m.stop();
+        actionQueue.retainIf(a -> !isRouteAction(a.id()));
+        if (actionWorker != null) actionWorker.abortCurrentUnless(id -> !isRouteAction(id));
+    }
+
+    static boolean isRouteAction(String id) {
+        return "repair-route".equals(id) || "walk-click".equals(id);
+    }
+
+    /** Route templates (NPC label, dialog option, repair window); property kotomate.routeTemplates.dir overrides. */
+    public static Path routeTemplatesDir() {
+        String o = System.getProperty("kotomate.routeTemplates.dir");
+        return o != null && !o.isBlank() ? Path.of(o)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "templates", "route");
+    }
+
+    /** Screen rectangle {x, y, w, h} of the whole game window, or null when it is not found. */
+    public int[] gameWindow() {
+        return com.kotomate.input.WindowControl.gameWindowRect();
+    }
+
+    /** Finds the repair route's templates inside the game window. */
+    public com.kotomate.modules.ScreenProbe routeProbe() {
+        return new RouteTemplateProbe(routeTemplatesDir(), captureSource, this::gameWindow);
+    }
+
+    /** Screen pixels per game unit for click-to-move (a click 20 px away is about one unit of walking). */
+    static final double WALK_PIXELS_PER_UNIT = 20;
+
+    /**
+     * Click-to-move walker for the game window: the character stands at the client area's centre, a little below
+     * the middle; clicks stay off the HP/MP bars (top left), the skill bar and chat (bottom) and the window edges.
+     * Clicks are queued actions, so Dry Run only logs them.
+     */
+    public com.kotomate.modules.ClickWalker newClickWalker() {
+        return new com.kotomate.modules.ClickWalker(inputProvider,
+                () -> {
+                    int[] c = gameClient();
+                    return c == null ? null : new ProfileConfig.Point2D(c[0] + c[2] / 2, c[1] + (int) (c[3] * 0.55));
+                },
+                p -> {
+                    int[] c = gameClient();
+                    return c != null && p.x() >= c[0] + 260 && p.x() <= c[0] + c[2] - 40
+                            && p.y() >= c[1] + 140 && p.y() <= c[1] + c[3] - 260;
+                },
+                click -> actionQueue.offer(new com.kotomate.core.action.Action("walk-click", 16, click)),
+                System::currentTimeMillis, WALK_PIXELS_PER_UNIT);
+    }
+
+    /** The repair trip, wired to this context (not started; {@link com.kotomate.modules.RepairRouteModule#start}). */
+    public com.kotomate.modules.RepairRouteModule newRepairRouteModule() {
+        com.kotomate.core.nav.RouteStore store = com.kotomate.core.nav.RouteStore.openDefault();
+        return new com.kotomate.modules.RepairRouteModule(inputProvider, () -> profile().route(),
+                () -> profile().supply(), () -> profile().repair(), this::readPlayerCoord,
+                name -> {
+                    try {
+                        return store.loadVariants(name);
+                    } catch (IOException | RuntimeException e) {
+                        return List.of();
+                    }
+                },
+                newClickWalker(), null,
+                () -> {
+                    int[] w = gameWindow();
+                    return w == null ? null : new int[]{w[0], w[1]};
+                },
+                routeProbe());
+    }
+
     public VisionEngine visionEngine() {
         return visionEngine;
     }
@@ -1279,6 +1930,7 @@ public class AppContext {
         gameWatch.reset();
         supplyWatch.reset();
         weaponSwapModule.reset();
+        tpModule.resetChat(); // chat already on screen at start is old: no TP for stale requests
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";
@@ -1286,10 +1938,17 @@ public class AppContext {
         lastSummaryMs = System.currentTimeMillis();
         stats.start();
         blackBox.clearFrames();
+        sessionLog.open();
+        lastSeenLine = "";
+        sessionLog.line("OTURUM", "başladı" + (dryRunInput.dryRun() ? " (kuru çalıştırma)" : ""));
         mainWorker.start();
         if (actionWorker == null) {
             actionWorker = new ActionWorker(fsm, actionQueue);
             actionWorker.setOnActionDone(stats::action);
+            actionWorker.setTrace(s -> {
+                sessionLog.line("EYLEM", s);
+                lastAction = java.time.LocalTime.now().withNano(0) + "  " + s;
+            });
         }
         actionWorker.start();
         setRunning(true);
@@ -1299,10 +1958,15 @@ public class AppContext {
     /** MainWorker ve ActionWorker durdur; kuyruğu boşalt, basılı tuşları bırak, FSM'i IDLE'a al. */
     public synchronized void stop() {
         setRunning(false);
+        if (repairRouteModule != null) repairRouteModule.stop();
         if (stats.running()) Log.info("AppContext", "Oturum özeti: " + stats.summary());
         stats.stop();
         if (mainWorker != null) mainWorker.stop();
         if (actionWorker != null) actionWorker.stop();
+        if (sessionLog.isOpen()) {
+            sessionLog.line("OTURUM", "durdu");
+            sessionLog.close();
+        }
         actionQueue.clear();
         inputProvider.releaseAll();
         fsm.reset();
@@ -1416,7 +2080,11 @@ public class AppContext {
             issues.add("Otomatik town açık ama town slotu ya da town noktası seçilmedi (Autopot → Town).");
         }
         if (t.enabled() && !chatReader.isAvailable()) {
-            issues.add("Mage TP açık ama 'tesseract' bulunamadı (macOS: brew install tesseract).");
+            issues.add("Mage TP açık ama 'tesseract' bulunamadı (Windows: Tesseract-OCR kurun; macOS: brew install"
+                    + " tesseract).");
+        }
+        if (t.enabled() && t.members().stream().anyMatch(m -> m.enabled() && !t.canReach(m))) {
+            issues.add("Mage TP: isimle eklenen üyeler için parti listesi bölgesi seçilmedi.");
         }
         return issues;
     }
@@ -1454,15 +2122,24 @@ public class AppContext {
      * so the UI can show what is really being read. Safe to call while stopped; never call on the FX thread.
      */
     public List<BarPreview> previewBars() {
-        CapturedFrame frame = captureSource.capture();
-        if (frame == null) return List.of();
         ProfileConfig.Profile p = profile;
         ProfileConfig.Profile d = ProfileConfig.defaultProfile();
+        BarSpec hp = p.hpBar(), mp = p.mpBar();
+        // Grab only the box around both bars: a full-screen grab ~3x/s was most of the idle CPU.
+        int ux = Math.max(0, Math.min(hp.x(), mp.x()));
+        int uy = Math.max(0, Math.min(hp.y(), mp.y()));
+        int ux1 = Math.max(hp.x() + hp.width(), mp.x() + mp.width());
+        int uy1 = Math.max(hp.y() + hp.height(), mp.y() + mp.height());
+        // Null when the bars lie outside the screen: each preview then shows "no reading", as before.
+        CapturedFrame frame = captureSource.captureRegion(ux, uy, ux1 - ux, uy1 - uy);
         List<BarPreview> out = new ArrayList<>(2);
-        for (BarSpec spec : List.of(p.hpBar(), p.mpBar())) {
+        for (BarSpec spec : List.of(hp, mp)) {
             BarSpec def = "hp".equals(spec.name()) ? d.hpBar() : d.mpBar();
-            CapturedFrame c = crop(frame, new Rect(spec.x(), spec.y(), spec.width(), spec.height()));
-            double ratio = c == null ? 0.0 : barReader.read(frame, spec);
+            BarSpec local = new BarSpec(spec.name(), spec.x() - ux, spec.y() - uy, spec.width(), spec.height(),
+                    spec.hueMin(), spec.hueMax(), spec.satMin(), spec.valMin());
+            CapturedFrame c = frame == null ? null
+                    : crop(frame, new Rect(local.x(), local.y(), local.width(), local.height()));
+            double ratio = c == null ? 0.0 : barReader.read(frame, local);
             out.add(new BarPreview(spec.name(), ratio, c, !sameRegion(spec, def)));
         }
         return out;
@@ -1488,6 +2165,7 @@ public class AppContext {
         telegramRemote.stop();
         hotkeyListener.close();
         blackBox.uninstall();
+        sessionLog.close();
     }
 
     /** Modülü canlı olarak etkinleştir / devre dışı bırak. */

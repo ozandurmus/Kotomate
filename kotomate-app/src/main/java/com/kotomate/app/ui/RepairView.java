@@ -38,7 +38,7 @@ public final class RepairView extends ProfileView {
     private final ComboBox<String> hammerSlot = combo(SLOTS);
     private final CheckBox returnMain = new CheckBox("Ana bara dön");
     private final CheckBox swapEnabled = new CheckBox("Hâlâ kırıksa sıradaki yedek iteme geç");
-    private final CheckBox toggleInv = new CheckBox("Envanter kapalıysa I ile aç, işten sonra kapat");
+    private final CheckBox toggleInv = new CheckBox("Rpr açıkken envanteri hep açık tut (kapalıysa I ile aç)");
     private final VBox swapList = new VBox(8);
     private final Label manualHint = muted("");
     private final InventoryAnchorCard inventory;
@@ -95,8 +95,9 @@ public final class RepairView extends ProfileView {
                         () -> ctx.onSwapItemPicked(pick.screen()))));
         Button equipNow = new Button("Listeyi Şimdi Giy (İtem Değiştir)");
         equipNow.getStyleClass().add("km-pill");
-        equipNow.setOnAction(e -> manualHint.setText(ctx.equipSwapItemsNow()
-                ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve en az bir yedek item ekleyin."));
+        // Kotomate minimises itself first so the keys reach the game, not this window.
+        equipNow.setOnAction(e -> GameFocus.yieldThen(equipNow, ctx::equipSwapItemsNow, ok -> manualHint.setText(ok
+                ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve en az bir yedek item ekleyin.")));
         VBox swap = card(title("Yedek İtemler"), swapEnabled, toggleInv,
                 muted("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."),
                 addItem, swapList, row(10, equipNow, manualHint));

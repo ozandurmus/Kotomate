@@ -34,7 +34,9 @@ jobs:
           jpackage --type app-image `
             --name Kotomate `
             --app-version 0.4.0 `
-            --win-console `
+            --java-options "-Xms32m" `
+            --java-options "-Xmx768m" `
+            --java-options "-XX:+UseSerialGC" `
             --java-options "-Dfile.encoding=UTF-8" `
             --java-options "-Dstdout.encoding=UTF-8" `
             --java-options "--enable-native-access=ALL-UNNAMED" `

@@ -123,46 +123,84 @@ public final class ProfileConfig {
     public record PartyMember(String nick, int slotX, int slotY, boolean enabled) {
     }
 
+    /**
+     * Mage TP settings. When {@code partyRegion} is set, a member is found by reading the names in that part of the
+     * screen at TP time, so the party order does not matter; otherwise its saved slot point is clicked.
+     * {@code cooldownMs} is the per-member lock after a TP; {@code castMs} is how long to wait for the cast to finish.
+     */
     public record TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
                            long cooldownMs, List<String> triggerWords, Rect chatRegion,
-                           List<PartyMember> members) {
+                           List<PartyMember> members, Rect partyRegion, long castMs) {
+        public static final long DEFAULT_CAST_MS = 2000;
+        public static final long DEFAULT_LOCK_MS = 15_000;
+
         public TpConfig {
             triggerWords = triggerWords == null ? List.of() : List.copyOf(triggerWords);
             members = members == null ? List.of() : List.copyOf(members);
+            castMs = Math.max(0, castMs);
+        }
+
+        public TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
+                        long cooldownMs, List<String> triggerWords, Rect chatRegion, List<PartyMember> members) {
+            this(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion, members, null,
+                    DEFAULT_CAST_MS);
+        }
+
+        public TpConfig(boolean enabled, String tpBarKey, String tpSlotKey, boolean returnToMainBar,
+                        long cooldownMs, List<String> triggerWords, Rect chatRegion, List<PartyMember> members,
+                        Rect partyRegion) {
+            this(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion, members,
+                    partyRegion, DEFAULT_CAST_MS);
+        }
+
+        public TpConfig withCastMs(long v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion,
+                    members, partyRegion, v);
+        }
+
+        /** True when the member can be teleported: found by name, or a slot point was picked. */
+        public boolean canReach(PartyMember m) {
+            return m != null && (partyRegion != null || (m.slotX() > 0 && m.slotY() > 0));
         }
 
         public TpConfig withEnabled(boolean v) {
             return new TpConfig(v, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, chatRegion,
-                    members);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withSlot(String bar, String slot) {
             return new TpConfig(enabled, bar, slot, returnToMainBar, cooldownMs, triggerWords, chatRegion,
-                    members);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withReturnToMainBar(boolean v) {
-            return new TpConfig(enabled, tpBarKey, tpSlotKey, v, cooldownMs, triggerWords, chatRegion, members);
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, v, cooldownMs, triggerWords, chatRegion, members,
+                    partyRegion, castMs);
         }
 
         public TpConfig withCooldownMs(long v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, v, triggerWords, chatRegion,
-                    members);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withTriggerWords(List<String> v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, v, chatRegion,
-                    members);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withChatRegion(Rect v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords, v,
-                    members);
+                    members, partyRegion, castMs);
         }
 
         public TpConfig withMembers(List<PartyMember> v) {
             return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords,
-                    chatRegion, v);
+                    chatRegion, v, partyRegion, castMs);
+        }
+
+        public TpConfig withPartyRegion(Rect v) {
+            return new TpConfig(enabled, tpBarKey, tpSlotKey, returnToMainBar, cooldownMs, triggerWords,
+                    chatRegion, members, v, castMs);
         }
     }
 
@@ -170,7 +208,15 @@ public final class ProfileConfig {
     public record RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
                                boolean useHammer, String hammerBarKey, String hammerSlotKey,
                                boolean returnToMainBar, boolean swapEnabled, List<Point2D> swapItems,
-                               boolean toggleInventory, long cooldownMs) {
+                               boolean toggleInventory, long cooldownMs, Point2D inventoryButton) {
+        /** Without an inventory button (older profiles): the inventory is toggled with I. */
+        public RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
+                            boolean useHammer, String hammerBarKey, String hammerSlotKey, boolean returnToMainBar,
+                            boolean swapEnabled, List<Point2D> swapItems, boolean toggleInventory, long cooldownMs) {
+            this(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey, hammerSlotKey,
+                    returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, null);
+        }
+
         public RepairConfig {
             swapItems = swapItems == null ? List.of() : List.copyOf(swapItems);
             probeSize = Math.max(4, probeSize);
@@ -178,57 +224,62 @@ public final class ProfileConfig {
 
         public RepairConfig withEnabled(boolean v) {
             return new RepairConfig(v, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withWeaponSlot(Point2D v) {
             return new RepairConfig(enabled, v, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withProbeSize(int v) {
             return new RepairConfig(enabled, weaponSlot, v, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withBrokenThreshold(double v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, v, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withUseHammer(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, v, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withHammerSlot(String bar, String slot) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, bar,
-                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withReturnToMainBar(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withSwapEnabled(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withSwapItems(List<Point2D> v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withToggleInventory(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs, inventoryButton);
         }
 
         public RepairConfig withCooldownMs(long v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v, inventoryButton);
+        }
+
+        public RepairConfig withInventoryButton(Point2D v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, v);
         }
     }
 
@@ -585,8 +636,9 @@ public final class ProfileConfig {
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
-                          SessionConfig session) {
+                          SessionConfig session, RouteConfig route, AsasConfig asas) {
         public Profile {
+            if (asas == null) asas = defaultAsasConfig();
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
             if (vip == null) vip = defaultVipConfig();
@@ -594,6 +646,27 @@ public final class ProfileConfig {
             if (supply == null) supply = defaultSupplyConfig();
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
             if (session == null) session = defaultSessionConfig();
+            if (route == null) route = defaultRouteConfig();
+        }
+
+        /** Without an assassin section (older callers): the mage farm stays the active class. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session, RouteConfig route) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, null);
+        }
+
+        /** Without a route section (older callers): the repair route stays off. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, null);
         }
 
         public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
@@ -648,89 +721,234 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas);
         }
 
         public Profile withSession(SessionConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route, asas);
         }
+
+        public Profile withAsas(AsasConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v);
+        }
+
+        public Profile withRoute(RouteConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas);
+        }
+    }
+
+    /**
+     * Repair route (town, walk a recorded route to the repair NPC, repair, chat line). Off by default. Screen points
+     * are relative to the game window's top-left corner (so moving the window does not break them); the defaults
+     * were measured on a 1600x900 game window at the screen's top-left corner.
+     *
+     * @param routeName       recorded route to walk from the town arrival point (see {@code RouteStore})
+     * @param coordRegion     where the player's "Zone X, Y" text is drawn, relative to the game window's client
+     *                        area (null: {@link #DEFAULT_COORD_REGION})
+     * @param npcClick        the repair NPC once the route's last waypoint is reached; only used when its name
+     *                        label is not found on screen (null: the label must be found)
+     * @param repairMenu      the "I want to make repairs." option in the NPC dialog
+     * @param repairItems     equipped item slots clicked one by one in the repair window (there is no "repair
+     *                        all"); empty: the repair section's weapon slot
+     * @param closeButton     the repair (inventory) window's close X (null: Escape)
+     * @param chatLine        chat line sent at the end ("" sends nothing)
+     * @param townWaitMs      wait after the town key for the zone to load
+     * @param stepTimeoutMs   longest time any single step may take before the route aborts
+     * @param arriveRadius    distance (game units) at which a waypoint counts as reached
+     */
+    public record RouteConfig(boolean enabled, String routeName, Rect coordRegion, Point2D npcClick,
+                              Point2D repairMenu, List<Point2D> repairItems, Point2D closeButton, String chatLine,
+                              long townWaitMs, long stepTimeoutMs, int arriveRadius) {
+        public static final String DEFAULT_ROUTE = "sundries";
+        /**
+         * Coordinate text under the HP/MP bars, relative to the game's client area, zone name included (the reader
+         * takes the last two numbers, so a longer zone name does not matter). Measured at 1600x900 client size.
+         */
+        public static final Rect DEFAULT_COORD_REGION = new Rect(50, 68, 140, 26);
+        /** "I want to make repairs." in the Sundries dialog (window-relative). */
+        public static final Point2D DEFAULT_REPAIR_MENU = new Point2D(1255, 322);
+        /** Equipped weapon slot in the repair-mode inventory (window-relative). */
+        public static final Point2D DEFAULT_WEAPON_ITEM = new Point2D(1443, 310);
+        /** Inventory window close X (window-relative). */
+        public static final Point2D DEFAULT_CLOSE = new Point2D(1565, 137);
+
+        /** The configured coordinate region, or the default. */
+        public Rect coordRegionOrDefault() {
+            return coordRegion != null ? coordRegion : DEFAULT_COORD_REGION;
+        }
+
+        public RouteConfig {
+            if (routeName == null || routeName.isBlank()) routeName = DEFAULT_ROUTE;
+            if (chatLine == null) chatLine = "";
+            repairItems = repairItems == null ? List.of() : List.copyOf(repairItems);
+            townWaitMs = Math.max(0, townWaitMs);
+            stepTimeoutMs = Math.max(1_000, stepTimeoutMs);
+            arriveRadius = Math.max(1, arriveRadius);
+        }
+
+        public RouteConfig withEnabled(boolean v) {
+            return new RouteConfig(v, routeName, coordRegion, npcClick, repairMenu, repairItems, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withRouteName(String v) {
+            return new RouteConfig(enabled, v, coordRegion, npcClick, repairMenu, repairItems, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withCoordRegion(Rect v) {
+            return new RouteConfig(enabled, routeName, v, npcClick, repairMenu, repairItems, closeButton, chatLine,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withClicks(Point2D npc, Point2D menu, List<Point2D> items, Point2D close) {
+            return new RouteConfig(enabled, routeName, coordRegion, npc, menu, items, close, chatLine, townWaitMs,
+                    stepTimeoutMs, arriveRadius);
+        }
+
+        public RouteConfig withChatLine(String v) {
+            return new RouteConfig(enabled, routeName, coordRegion, npcClick, repairMenu, repairItems, closeButton, v,
+                    townWaitMs, stepTimeoutMs, arriveRadius);
+        }
+    }
+
+    /**
+     * Assassin farm: every turn presses Z (optional), R, the first skill in list order whose own cooldown is over,
+     * then R again (optional; R cancels the skill animation). With no skill ready the turn is Z/R only. Shares
+     * "Farm Aktif" and the target nameplates with the mage farm; {@code active} picks assassin over mage.
+     *
+     * @param skills       priority order; each skill's {@code cooldownMs} is its in-game cooldown
+     * @param keyGapMs     wait between the keys of one turn (Z, R, skill, R)
+     * @param skillWaitMs  wait after a skill turn before the next turn (too short: "skill failed")
+     * @param searchZMs    gap between Z presses while no wanted mob is selected (every Z turns the character to
+     *                     the mob it picks, so a short gap keeps it spinning after moving mobs)
+     */
+    public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                             long keyGapMs, long skillWaitMs, long searchZMs) {
+        public static final long DEFAULT_SEARCH_Z_MS = 1_500;
+
+        public AsasConfig {
+            skills = skills == null ? List.of() : List.copyOf(skills);
+            keyGapMs = Math.max(0, keyGapMs);
+            skillWaitMs = Math.max(0, skillWaitMs);
+            searchZMs = Math.max(200, searchZMs);
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, DEFAULT_SEARCH_Z_MS);
+        }
+
+        public AsasConfig withActive(boolean v) {
+            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
+        }
+
+        public AsasConfig withSkills(List<SkillSlot> v) {
+            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
+        }
+    }
+
+    /**
+     * Starting point, off. Priority order of the common "hazir combo" (kohlasmacro asas guide). Cooldowns are the
+     * game's own ReCastTime values (tenths of a second) from the 1.298 MAGIC table in the open source OpenKO
+     * database: Bloody Beast, Cut, Shock, Jab, Stab 5.2 s; Thrust, Pierce 10.2 s; Spike 11.2 s. Stab2 and Stroke are
+     * not in that table, so they get Stab's 5.2 s. The name carries the level the skill is learned at, so skills the
+     * character does not have yet can be switched off. F1 1..8 (F1 9 and F2 0 are the default pots), the last two
+     * on F2. 0.3 s between keys, 0.5 s after a skill (a skill pressed sooner after R fails).
+     */
+    public static AsasConfig defaultAsasConfig() {
+        return new AsasConfig(false, List.of(
+                new SkillSlot("Bloody Beast (70)", "F1", "DIGIT_1", 5_200, true),
+                new SkillSlot("Spike (55)", "F1", "DIGIT_2", 11_200, true),
+                new SkillSlot("Thrust (35)", "F1", "DIGIT_3", 10_200, true),
+                new SkillSlot("Cut (40)", "F1", "DIGIT_4", 5_200, true),
+                new SkillSlot("Pierce (15)", "F1", "DIGIT_5", 10_200, true),
+                new SkillSlot("Shock (20)", "F1", "DIGIT_6", 5_200, true),
+                new SkillSlot("Jab (0)", "F1", "DIGIT_7", 5_200, true),
+                new SkillSlot("Stab (5)", "F1", "DIGIT_8", 5_200, true),
+                new SkillSlot("Stab2 (7)", "F2", "DIGIT_1", 5_200, true),
+                new SkillSlot("Stroke (1)", "F2", "DIGIT_2", 5_200, true)),
+                true, true, 300, 500);
     }
 
     private ProfileConfig() {
     }
 
     public static TpConfig defaultTpConfig() {
-        return new TpConfig(false, "F1", "DIGIT_8", true, 3000, List.of("tp", "tptp", "4444"), null, List.of());
+        return new TpConfig(false, "F1", "DIGIT_8", true, TpConfig.DEFAULT_LOCK_MS, List.of("tp", "tptp", "4444"),
+                null, List.of());
     }
 
     public static RepairConfig defaultRepairConfig() {
@@ -740,6 +958,11 @@ public final class ProfileConfig {
     public static VipConfig defaultVipConfig() {
         return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
                 true, false, true, 450);
+    }
+
+    public static RouteConfig defaultRouteConfig() {
+        return new RouteConfig(false, RouteConfig.DEFAULT_ROUTE, null, null, RouteConfig.DEFAULT_REPAIR_MENU,
+                List.of(RouteConfig.DEFAULT_WEAPON_ITEM), RouteConfig.DEFAULT_CLOSE, "tptp", 6_000, 60_000, 2);
     }
 
     public static SessionConfig defaultSessionConfig() {
@@ -848,10 +1071,15 @@ public final class ProfileConfig {
             members.add(new PartyMember(p.getProperty(k + "nick", ""), getInt(p, k + "x", 0),
                     getInt(p, k + "y", 0), getBool(p, k + "enabled", true)));
         }
+        Rect party = null;
+        if (p.containsKey("tp.party.width")) {
+            party = new Rect(getInt(p, "tp.party.x", 0), getInt(p, "tp.party.y", 0),
+                    getInt(p, "tp.party.width", 1), getInt(p, "tp.party.height", 1));
+        }
         TpConfig tp = new TpConfig(getBool(p, "tp.enabled", dt.enabled()),
                 p.getProperty("tp.barKey", dt.tpBarKey()), p.getProperty("tp.slotKey", dt.tpSlotKey()),
                 getBool(p, "tp.returnToMainBar", dt.returnToMainBar()), getLong(p, "tp.cooldownMs", dt.cooldownMs()),
-                words, chat, members);
+                words, chat, members, party, getLong(p, "tp.castMs", dt.castMs()));
         return new Profile(
                 p.getProperty("mainSkillBar", d.mainSkillBar()),
                 readBar(p, "hpBar", d.hpBar()), readBar(p, "mpBar", d.mpBar()),
@@ -860,7 +1088,7 @@ public final class ProfileConfig {
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
-                readSession(p, d.session()));
+                readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -882,6 +1110,8 @@ public final class ProfileConfig {
         writeSupply(p, profile.supply());
         writeWeaponSwap(p, profile.weaponSwap());
         writeSession(p, profile.session());
+        writeRoute(p, profile.route());
+        writeAsas(p, profile.asas());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -927,6 +1157,7 @@ public final class ProfileConfig {
         p.setProperty("tp.slotKey", t.tpSlotKey());
         p.setProperty("tp.returnToMainBar", Boolean.toString(t.returnToMainBar()));
         p.setProperty("tp.cooldownMs", Long.toString(t.cooldownMs()));
+        p.setProperty("tp.castMs", Long.toString(t.castMs()));
         p.setProperty("tp.triggerWords", String.join(",", t.triggerWords()));
         if (t.chatRegion() != null) {
             Rect r = t.chatRegion();
@@ -934,6 +1165,13 @@ public final class ProfileConfig {
             p.setProperty("tp.chat.y", Integer.toString(r.y()));
             p.setProperty("tp.chat.width", Integer.toString(r.width()));
             p.setProperty("tp.chat.height", Integer.toString(r.height()));
+        }
+        if (t.partyRegion() != null) {
+            Rect r = t.partyRegion();
+            p.setProperty("tp.party.x", Integer.toString(r.x()));
+            p.setProperty("tp.party.y", Integer.toString(r.y()));
+            p.setProperty("tp.party.width", Integer.toString(r.width()));
+            p.setProperty("tp.party.height", Integer.toString(r.height()));
         }
         p.setProperty("tp.members.count", Integer.toString(t.members().size()));
         for (int i = 0; i < t.members().size(); i++) {
@@ -979,6 +1217,7 @@ public final class ProfileConfig {
         writePoints(p, "repair.swap", r.swapItems());
         p.setProperty("repair.toggleInventory", Boolean.toString(r.toggleInventory()));
         p.setProperty("repair.cooldownMs", Long.toString(r.cooldownMs()));
+        writePoint(p, "repair.inventoryButton", r.inventoryButton());
     }
 
     private static RepairConfig readRepair(Properties p, RepairConfig d) {
@@ -991,7 +1230,7 @@ public final class ProfileConfig {
                 getBool(p, "repair.returnToMainBar", d.returnToMainBar()),
                 getBool(p, "repair.swapEnabled", d.swapEnabled()), readPoints(p, "repair.swap"),
                 getBool(p, "repair.toggleInventory", d.toggleInventory()),
-                getLong(p, "repair.cooldownMs", d.cooldownMs()));
+                getLong(p, "repair.cooldownMs", d.cooldownMs()), readPoint(p, "repair.inventoryButton"));
     }
 
     private static void writeVip(Properties p, VipConfig v) {
@@ -1038,6 +1277,83 @@ public final class ProfileConfig {
         p.setProperty("session.telegramCommands", Boolean.toString(s.telegramCommands()));
         p.setProperty("session.noTargetSeconds", Integer.toString(s.noTargetSeconds()));
         p.setProperty("session.novaJitterPx", Integer.toString(s.novaJitterPx()));
+    }
+
+    private static void writeAsas(Properties p, AsasConfig a) {
+        p.setProperty("asas.active", Boolean.toString(a.active()));
+        p.setProperty("asas.zBeforeSkill", Boolean.toString(a.zBeforeSkill()));
+        p.setProperty("asas.rAfterSkill", Boolean.toString(a.rAfterSkill()));
+        p.setProperty("asas.keyGapMs", Long.toString(a.keyGapMs()));
+        p.setProperty("asas.skillWaitMs", Long.toString(a.skillWaitMs()));
+        p.setProperty("asas.searchZMs", Long.toString(a.searchZMs()));
+        p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
+        for (int i = 0; i < a.skills().size(); i++) {
+            SkillSlot s = a.skills().get(i);
+            String k = "asas.skill." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "cooldownMs", Long.toString(s.cooldownMs()));
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+        }
+    }
+
+    private static AsasConfig readAsas(Properties p, AsasConfig d) {
+        int count = getInt(p, "asas.skills.count", -1);
+        List<SkillSlot> skills = new ArrayList<>();
+        if (count < 0) {
+            skills.addAll(d.skills());
+        } else {
+            for (int i = 0; i < count; i++) {
+                String k = "asas.skill." + i + ".";
+                skills.add(new SkillSlot(p.getProperty(k + "name", "skill" + i), p.getProperty(k + "bar", "F1"),
+                        p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "cooldownMs", 5000),
+                        getBool(p, k + "enabled", true)));
+            }
+        }
+        return new AsasConfig(getBool(p, "asas.active", d.active()), skills,
+                getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
+                getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
+                getLong(p, "asas.searchZMs", d.searchZMs()));
+    }
+
+    private static void writeRoute(Properties p, RouteConfig r) {
+        p.setProperty("route.enabled", Boolean.toString(r.enabled()));
+        p.setProperty("route.name", r.routeName());
+        writeRect(p, "route.coord", r.coordRegion());
+        writePoint(p, "route.npc", r.npcClick());
+        writePointOrNone(p, "route.repairMenu", r.repairMenu());
+        writePoints(p, "route.repairItems", r.repairItems());
+        writePointOrNone(p, "route.close", r.closeButton());
+        p.setProperty("route.chatLine", r.chatLine());
+        p.setProperty("route.townWaitMs", Long.toString(r.townWaitMs()));
+        p.setProperty("route.stepTimeoutMs", Long.toString(r.stepTimeoutMs()));
+        p.setProperty("route.arriveRadius", Integer.toString(r.arriveRadius()));
+    }
+
+    private static RouteConfig readRoute(Properties p, RouteConfig d) {
+        return new RouteConfig(getBool(p, "route.enabled", d.enabled()), p.getProperty("route.name", d.routeName()),
+                readRect(p, "route.coord"), readPoint(p, "route.npc"),
+                readPointOr(p, "route.repairMenu", d.repairMenu()),
+                p.containsKey("route.repairItems.count") ? readPoints(p, "route.repairItems") : d.repairItems(),
+                readPointOr(p, "route.close", d.closeButton()),
+                p.getProperty("route.chatLine", d.chatLine()), getLong(p, "route.townWaitMs", d.townWaitMs()),
+                getLong(p, "route.stepTimeoutMs", d.stepTimeoutMs()),
+                getInt(p, "route.arriveRadius", d.arriveRadius()));
+    }
+
+    private static void writeRect(Properties p, String k, Rect r) {
+        if (r == null) return;
+        p.setProperty(k + ".x", Integer.toString(r.x()));
+        p.setProperty(k + ".y", Integer.toString(r.y()));
+        p.setProperty(k + ".width", Integer.toString(r.width()));
+        p.setProperty(k + ".height", Integer.toString(r.height()));
+    }
+
+    private static Rect readRect(Properties p, String k) {
+        if (!p.containsKey(k + ".width")) return null;
+        return new Rect(getInt(p, k + ".x", 0), getInt(p, k + ".y", 0), getInt(p, k + ".width", 1),
+                getInt(p, k + ".height", 1));
     }
 
     private static SessionConfig readSession(Properties p, SessionConfig d) {
@@ -1124,6 +1440,18 @@ public final class ProfileConfig {
     private static Point2D readPoint(Properties p, String k) {
         if (!p.containsKey(k + ".x") || !p.containsKey(k + ".y")) return null;
         return new Point2D(getInt(p, k + ".x", 0), getInt(p, k + ".y", 0));
+    }
+
+    /** A point whose default is not null: a cleared point is saved as {@code <k>.none=true}. */
+    private static void writePointOrNone(Properties p, String k, Point2D pt) {
+        if (pt == null) p.setProperty(k + ".none", "true");
+        else writePoint(p, k, pt);
+    }
+
+    private static Point2D readPointOr(Properties p, String k, Point2D d) {
+        if (getBool(p, k + ".none", false)) return null;
+        Point2D v = readPoint(p, k);
+        return v != null ? v : d;
     }
 
     private static void writePoints(Properties p, String k, List<Point2D> pts) {

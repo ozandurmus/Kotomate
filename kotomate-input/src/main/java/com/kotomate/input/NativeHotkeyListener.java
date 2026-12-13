@@ -10,7 +10,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Listen-only global hotkey listener (never posts native events). Safe no-op if the hook is unavailable. */
 public final class NativeHotkeyListener implements HotkeyListener, NativeKeyListener {
+    private static final int ALT_MASK = NativeKeyEvent.ALT_L_MASK | NativeKeyEvent.ALT_R_MASK;
     private final Map<Integer, Runnable> callbacks = new ConcurrentHashMap<>();
+    private final Map<Integer, Runnable> altCallbacks = new ConcurrentHashMap<>();
     private boolean registeredHook;
     private boolean listening;
     private boolean closed;
@@ -44,7 +46,21 @@ public final class NativeHotkeyListener implements HotkeyListener, NativeKeyList
     }
 
     @Override
+    public void registerAlt(KeyCode key, Runnable callback) {
+        if (key == null) throw new IllegalArgumentException("key must not be null");
+        if (callback == null) throw new IllegalArgumentException("callback must not be null");
+        altCallbacks.put(key.nativeKey(), callback);
+    }
+
+    @Override
     public void nativeKeyPressed(NativeKeyEvent event) {
+        if ((event.getModifiers() & ALT_MASK) != 0) {
+            Runnable alt = altCallbacks.get(event.getKeyCode());
+            if (alt != null) {
+                Thread.ofVirtual().name("HotkeyCallback").start(alt);
+                return;
+            }
+        }
         Runnable callback = callbacks.get(event.getKeyCode());
         if (callback != null) {
             Thread.ofVirtual().name("HotkeyCallback").start(callback);
@@ -56,6 +72,7 @@ public final class NativeHotkeyListener implements HotkeyListener, NativeKeyList
         if (closed) return;
         closed = true;
         callbacks.clear();
+        altCallbacks.clear();
         try {
             if (listening) GlobalScreen.removeNativeKeyListener(this);
             if (registeredHook) GlobalScreen.unregisterNativeHook();

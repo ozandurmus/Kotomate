@@ -65,8 +65,11 @@ public class Main extends Application {
 
         window.setOnPickChatRegion(() -> calibDialog.showForBar("chat",
                 sel -> Thread.ofVirtual().start(() -> context.onChatRegionCalibrated(sel))));
-        window.setOnPickPartySlot(nick -> calibDialog.showForPoint("Parti Slotu Seç: " + nick,
-                pt -> Thread.ofVirtual().start(() -> context.onPartyMemberAdded(nick, pt))));
+        window.setOnPickPartyRegion(() -> calibDialog.showForBar("party",
+                sel -> Thread.ofVirtual().start(() -> context.onPartyRegionCalibrated(sel))));
+        // A member is added by drawing a box around its name in the party list: the name image finds it later.
+        window.setOnPickPartySlot(nick -> calibDialog.showForBar("isim",
+                sel -> Thread.ofVirtual().start(() -> context.onPartyNamePicked(nick, sel))));
 
         window.setPointPicker(calibDialog::showForPointPick);
 
@@ -77,6 +80,9 @@ public class Main extends Application {
         stage.setScene(scene);
         stage.setMinWidth(860);
         stage.setMinHeight(560);
+        // Closing the main window ends the app, even while the control panel or region boxes are still shown
+        // (other open stages would otherwise keep JavaFX, and the process, alive in the background).
+        stage.setOnCloseRequest(e -> Platform.exit());
         stage.show();
     }
 
@@ -104,9 +110,26 @@ public class Main extends Application {
 
     @Override
     public void stop() {
-        if (regionOverlay != null) regionOverlay.close();
-        if (context != null) context.shutdown();
+        // Safety net: whatever still runs after a clean shutdown (a stuck native hook, a worker) must not keep the
+        // process alive. The timer is a daemon thread, so a process that ends on its own is not held up by it.
+        Thread.ofPlatform().daemon().name("ExitWatchdog").start(() -> {
+            try {
+                Thread.sleep(EXIT_GRACE_MS);
+                System.exit(0);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            if (regionOverlay != null) regionOverlay.close();
+            if (context != null) context.shutdown();
+        } catch (RuntimeException e) {
+            Log.error(Main.class, "kapanış hatası: " + e.getMessage(), e);
+        }
     }
+
+    /** How long a closing app may take before the process is ended anyway. */
+    static final long EXIT_GRACE_MS = 6000;
 
     public static void main(String[] args) { launch(args); }
 }
