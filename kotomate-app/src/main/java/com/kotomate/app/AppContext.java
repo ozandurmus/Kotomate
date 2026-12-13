@@ -1561,6 +1561,7 @@ public class AppContext {
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
             asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
             asasModule.setTargetPlate(this::targetPlate);
+            asasModule.setHome(this::readPlayerCoord, newClickWalker());
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);

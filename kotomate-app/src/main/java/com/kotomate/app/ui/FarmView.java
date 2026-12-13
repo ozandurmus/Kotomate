@@ -53,6 +53,8 @@ public final class FarmView extends ProfileView {
     private final TextField asasSearch = new TextField();
     private final CheckBox asasDefend = new CheckBox("Canım azalırken saldırana karşılık ver");
     private final TextField asasDefendMs = new TextField();
+    private final TextField asasLeash = new TextField();
+    private final Label asasCenter = new Label();
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -102,6 +104,21 @@ public final class FarmView extends ProfileView {
         asasDefend.setOnAction(e -> commit());
         onCommit(asasDefendMs, this::commit);
         asasDefendMs.setPrefColumnCount(5);
+        onCommit(asasLeash, this::commit);
+        asasLeash.setPrefColumnCount(4);
+        Button setCenter = tonal("Merkez Belirle (şu anki yer)", () -> {
+            var here = ctx.readPlayerCoord();
+            if (here.isEmpty()) {
+                asasCenter.setText("Koordinat okunamadı (oyun açık mı, koordinat yazısı görünüyor mu?)");
+                return;
+            }
+            Profile p = ctx.profile();
+            push(p.withAsas(p.asas().withCenter(new Point2D(here.get().x(), here.get().y()))));
+        });
+        Button clearCenter = danger("Merkezi Sil", () -> {
+            Profile p = ctx.profile();
+            push(p.withAsas(p.asas().withCenter(null)));
+        });
         asasSearch.setPrefColumnCount(5);
         asasGap.setPrefColumnCount(5);
         asasWait.setPrefColumnCount(5);
@@ -127,6 +144,9 @@ public final class FarmView extends ProfileView {
                 row(10, asasDefend, new Label("Darbe sonrası ms"), asasDefendMs,
                         muted("(listede olmayan mob vuruyorsa Z ile seçer, ismi kaybolana / değişene kadar ona vurur; "
                                 + "hedef alanı seçili değilse can bu süre düşmeyince bırakır)")),
+                row(10, setCenter, clearCenter, asasCenter),
+                row(10, new Label("Merkezden en fazla (birim)"), asasLeash,
+                        muted("(savaş yokken bundan uzaktaysa merkeze yürüyerek döner; koşarken ~4 birim/sn)")),
                 asasRows, row(8, addAsasSkill, reset));
         node = scroll(new VBox(12, general, mobs, combo, asasCombo));
         applyClassVisibility();
@@ -162,6 +182,9 @@ public final class FarmView extends ProfileView {
         asasSearch.setText(Long.toString(p.asas().searchZMs()));
         asasDefend.setSelected(p.asas().defendWhenHit());
         asasDefendMs.setText(Long.toString(p.asas().defendMs()));
+        asasLeash.setText(Integer.toString(p.asas().leashRadius()));
+        Point2D c = p.asas().center();
+        asasCenter.setText(c == null ? "Merkez yok (geri dönme kapalı)" : "Merkez: " + c.x() + ", " + c.y());
         rebuildAsasRows();
         applyClassVisibility();
     }
@@ -247,7 +270,8 @@ public final class FarmView extends ProfileView {
                         asasR.isSelected(), (long) parseD(asasGap.getText(), p.asas().keyGapMs()),
                         (long) parseD(asasWait.getText(), p.asas().skillWaitMs()),
                         (long) parseD(asasSearch.getText(), p.asas().searchZMs()), asasDefend.isSelected(),
-                        (long) parseD(asasDefendMs.getText(), p.asas().defendMs()))));
+                        (long) parseD(asasDefendMs.getText(), p.asas().defendMs()), p.asas().center(),
+                        (int) parseD(asasLeash.getText(), p.asas().leashRadius()))));
     }
 
     private void rebuildSkillRows() {

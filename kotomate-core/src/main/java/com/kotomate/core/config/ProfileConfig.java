@@ -897,11 +897,16 @@ public final class ProfileConfig {
      * @param defendWhenHit while HP is dropping, attack whatever attacks the character even if its name is not in
      *                      the list (a mob that hits you stays until it dies)
      * @param defendMs      how long after the last HP drop the defence goes on before the name check returns
+     * @param center        farm spot in game coordinates ("Merkez belirle"), null: no leash
+     * @param leashRadius   when no fight is going on and the character is farther than this (game units) from
+     *                      {@code center}, it walks back to it
      */
     public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
-                             long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs) {
+                             long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs,
+                             Point2D center, int leashRadius) {
         public static final long DEFAULT_SEARCH_Z_MS = 1_500;
         public static final long DEFAULT_DEFEND_MS = 4_000;
+        public static final int DEFAULT_LEASH_RADIUS = 15;
 
         public AsasConfig {
             skills = skills == null ? List.of() : List.copyOf(skills);
@@ -909,6 +914,13 @@ public final class ProfileConfig {
             skillWaitMs = Math.max(0, skillWaitMs);
             searchZMs = Math.max(200, searchZMs);
             defendMs = Math.max(500, defendMs);
+            leashRadius = Math.max(3, leashRadius);
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs, defendWhenHit, defendMs,
+                    null, DEFAULT_LEASH_RADIUS);
         }
 
         public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
@@ -924,12 +936,17 @@ public final class ProfileConfig {
 
         public AsasConfig withActive(boolean v) {
             return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
-                    defendWhenHit, defendMs);
+                    defendWhenHit, defendMs, center, leashRadius);
         }
 
         public AsasConfig withSkills(List<SkillSlot> v) {
             return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
-                    defendWhenHit, defendMs);
+                    defendWhenHit, defendMs, center, leashRadius);
+        }
+
+        public AsasConfig withCenter(Point2D v) {
+            return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs, v, leashRadius);
         }
     }
 
@@ -1301,6 +1318,8 @@ public final class ProfileConfig {
         p.setProperty("asas.searchZMs", Long.toString(a.searchZMs()));
         p.setProperty("asas.defendWhenHit", Boolean.toString(a.defendWhenHit()));
         p.setProperty("asas.defendMs", Long.toString(a.defendMs()));
+        writePoint(p, "asas.center", a.center());
+        p.setProperty("asas.leashRadius", Integer.toString(a.leashRadius()));
         p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
@@ -1330,7 +1349,8 @@ public final class ProfileConfig {
                 getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
                 getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
                 getLong(p, "asas.searchZMs", d.searchZMs()), getBool(p, "asas.defendWhenHit", d.defendWhenHit()),
-                getLong(p, "asas.defendMs", d.defendMs()));
+                getLong(p, "asas.defendMs", d.defendMs()), readPoint(p, "asas.center"),
+                getInt(p, "asas.leashRadius", d.leashRadius()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

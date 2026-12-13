@@ -11,7 +11,12 @@ import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
 
+import com.kotomate.core.config.ProfileConfig.Point2D;
+import com.kotomate.core.logging.Log;
+import com.kotomate.core.nav.Coord;
+
 import java.util.BitSet;
+import java.util.Optional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +46,12 @@ public final class AsasComboModule implements AutomationModule {
     static final int MIN_PLATE_PIXELS = 15;
     /** A locked defence with no HP lost for this long ends even if the nameplate still looks the same. */
     static final long DEFENCE_MAX_IDLE_MS = 15_000;
+    /** How often the position is read while nothing is wrong (it is read every tick while walking back). */
+    static final long COORD_CHECK_MS = 500;
+    /** Close enough to the farm centre to stop walking (game units). */
+    static final int HOME_ARRIVE = 2;
+    /** A walk back that takes longer than this is given up (stuck behind something). */
+    static final long RETURN_TIMEOUT_MS = 60_000;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -57,6 +68,11 @@ public final class AsasComboModule implements AutomationModule {
     private boolean inDefence;
     private BitSet lock;
     private Long defenceZAt;
+    private volatile Supplier<Optional<Coord>> coords;
+    private volatile Walker walker;
+    private boolean returning;
+    private long returnStart;
+    private Long lastCoordCheck;
 
     public AsasComboModule(InputProvider input, Supplier<FarmConfig> farmSupplier, Supplier<AsasConfig> asasSupplier,
                            int priority, LongConsumer pause) {
@@ -113,6 +129,7 @@ public final class AsasComboModule implements AutomationModule {
         boolean hitRecently = lastHitAt != null && now - lastHitAt < asas.defendMs();
         if (asas.defendWhenHit() && (inDefence || hitRecently) && defend(asas, now, queue, hitRecently)) return;
         endDefence();
+        if (leash(asas, now)) return;
         if (lastSearchZ != null && now - lastSearchZ < asas.searchZMs()) return;
         if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
     }
@@ -162,6 +179,52 @@ public final class AsasComboModule implements AutomationModule {
         }
         attackTurn(asas, now, queue, false);
         return true;
+    }
+
+    /**
+     * Keeps the character near the farm centre: with no fight going on, a character farther than the leash radius
+     * from the centre walks back (click-to-move) until it is within {@link #HOME_ARRIVE}. Returns true while walking,
+     * so no Z is pressed on the way (a listed mob or an attacker met on the way is still fought first).
+     */
+    private boolean leash(AsasConfig asas, long now) {
+        Point2D c = asas.center();
+        Supplier<Optional<Coord>> read = coords;
+        Walker w = walker;
+        if (c == null || read == null || w == null) {
+            returning = false;
+            return false;
+        }
+        if (!returning && lastCoordCheck != null && now - lastCoordCheck < COORD_CHECK_MS) return false;
+        lastCoordCheck = now;
+        Optional<Coord> cur = read.get();
+        if (cur.isEmpty()) return returning;
+        Coord home = new Coord(c.x(), c.y());
+        double d = cur.get().distance(home);
+        if (!returning && d > asas.leashRadius()) {
+            returning = true;
+            returnStart = now;
+            Log.info("AsasComboModule", "Merkezden uzaklaşıldı (" + Math.round(d) + "), geri dönülüyor");
+        }
+        if (!returning) return false;
+        if (d <= HOME_ARRIVE || now - returnStart > RETURN_TIMEOUT_MS) {
+            if (d > HOME_ARRIVE) Log.warn("AsasComboModule", "Merkeze dönülemedi, farma devam");
+            w.stop();
+            returning = false;
+            return false;
+        }
+        w.walkTo(cur.get(), home);
+        return true;
+    }
+
+    /** Where the character is (coordinate text) and how it walks; both needed for the farm centre leash. */
+    public void setHome(Supplier<Optional<Coord>> coords, Walker walker) {
+        this.coords = coords;
+        this.walker = walker;
+    }
+
+    /** True while walking back to the farm centre. */
+    public boolean returning() {
+        return returning;
     }
 
     private void endDefence() {

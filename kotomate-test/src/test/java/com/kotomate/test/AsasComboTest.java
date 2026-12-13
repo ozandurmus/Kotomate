@@ -218,6 +218,66 @@ class AsasComboTest {
     }
 
     @Test
+    void farFromTheCentreWithNoFightItWalksBackThenSearchesAgain() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasConfig cfg = asas(true).withCenter(new ProfileConfig.Point2D(100, 100));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> cfg, 10, ms -> { });
+        java.util.concurrent.atomic.AtomicReference<com.kotomate.core.nav.Coord> pos =
+                new java.util.concurrent.atomic.AtomicReference<>(new com.kotomate.core.nav.Coord(130, 100));
+        List<com.kotomate.core.nav.Coord> walkedTo = new ArrayList<>();
+        int[] stops = {0};
+        m.setHome(() -> java.util.Optional.of(pos.get()), new com.kotomate.modules.Walker() {
+            @Override
+            public void walkTo(com.kotomate.core.nav.Coord current, com.kotomate.core.nav.Coord target) {
+                walkedTo.add(target);
+            }
+
+            @Override
+            public void stop() {
+                stops[0]++;
+            }
+        });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, null, 1.0), q); // 30 units away: walk, no Z
+        runAll(q);
+        assertTrue(m.returning());
+        assertEquals(List.of(new com.kotomate.core.nav.Coord(100, 100)), walkedTo);
+        assertTrue(in.taps.isEmpty());
+        pos.set(new com.kotomate.core.nav.Coord(101, 100));
+        m.evaluate(snapHp(2000, null, 1.0), q); // arrived: stop and search again
+        runAll(q);
+        assertFalse(m.returning());
+        assertEquals(1, stops[0]);
+        assertEquals(List.of(KeyCode.Z), in.taps);
+    }
+
+    @Test
+    void withinTheLeashNothingWalks() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasConfig cfg = asas(true).withCenter(new ProfileConfig.Point2D(100, 100));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> cfg, 10, ms -> { });
+        List<com.kotomate.core.nav.Coord> walkedTo = new ArrayList<>();
+        m.setHome(() -> java.util.Optional.of(new com.kotomate.core.nav.Coord(110, 100)),
+                new com.kotomate.modules.Walker() {
+                    @Override
+                    public void walkTo(com.kotomate.core.nav.Coord current, com.kotomate.core.nav.Coord target) {
+                        walkedTo.add(target);
+                    }
+
+                    @Override
+                    public void stop() {
+                    }
+                });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, null, 1.0), q);
+        runAll(q);
+        assertTrue(walkedTo.isEmpty());
+        assertEquals(List.of(KeyCode.Z), in.taps);
+    }
+
+    @Test
     void healingIsNotAHit() {
         RecordingInput in = new RecordingInput();
         List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
@@ -247,7 +307,8 @@ class AsasComboTest {
     void asasSurvivesSaveAndLoad(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("profile.properties");
         ProfileConfig.Profile p = ProfileConfig.defaultProfile()
-                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000, false, 6_000));
+                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000, false, 6_000,
+                        new ProfileConfig.Point2D(637, 105), 20));
         ProfileConfig.save(p, file);
         ProfileConfig.Profile back = ProfileConfig.load(file);
         assertEquals(p.asas(), back.asas());
