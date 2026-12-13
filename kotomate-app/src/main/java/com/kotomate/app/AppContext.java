@@ -1513,6 +1513,14 @@ public class AppContext {
         return mobRefs.stream().filter(r -> on.contains(r.name())).toList();
     }
 
+    /** Name text of the selected target in the target region of the latest frame; null without region or frame. */
+    private java.util.BitSet targetPlate() {
+        VisionEngine.Region r = targetRegion();
+        CapturedFrame f = lastFrame;
+        if (r == null || f == null) return null;
+        return com.kotomate.vision.NameplateInk.mask(f, r.x(), r.y(), r.width(), r.height());
+    }
+
     private VisionEngine.Region targetRegion() {
         Rect r = profile.farm().targetRegion();
         return r == null || r.width() <= 0 || r.height() <= 0 ? null
@@ -1552,6 +1560,7 @@ public class AppContext {
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
             asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
+            asasModule.setTargetPlate(this::targetPlate);
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);

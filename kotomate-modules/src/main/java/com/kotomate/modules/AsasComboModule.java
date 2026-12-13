@@ -11,6 +11,7 @@ import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
 
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +25,8 @@ import java.util.function.Supplier;
  * waits run inside the action, so the rhythm does not depend on the poll; a potion queued meanwhile still runs
  * during a wait. With "only selected mobs" on, Z is never part of an attack turn: Z is pressed on its own while no
  * wanted nameplate is seen, and the attack starts only once a frame taken after that Z shows a wanted mob, so a
- * wrong mob picked by Z is never hit. Exception (defence): while HP keeps dropping, a mob is attacking the
- * character, so the turns go on without the name check, with Z first (the nearest mob is the attacker), until no HP
- * has been lost for {@code defendMs}.
+ * wrong mob picked by Z is never hit. Exception (defence): when HP drops, an unlisted mob is attacking the
+ * character; it is selected with Z and fought until its nameplate disappears or changes (see {@link #defend}).
  */
 public final class AsasComboModule implements AutomationModule {
     /** A turn that never reported back (queue cleared, worker stopped) frees the module after this long. */
@@ -35,6 +35,12 @@ public final class AsasComboModule implements AutomationModule {
     static final long TARGET_SETTLE_MS = 400;
     /** An HP drop of at least this much (of the bar) counts as a hit; smaller changes are bar-reading noise. */
     static final double HIT_DROP = 0.02;
+    /** Nameplates sharing less than this of their text pixels belong to different targets. */
+    static final double SAME_PLATE = 0.5;
+    /** Fewer text pixels than this: no target selected. */
+    static final int MIN_PLATE_PIXELS = 15;
+    /** A locked defence with no HP lost for this long ends even if the nameplate still looks the same. */
+    static final long DEFENCE_MAX_IDLE_MS = 15_000;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -47,6 +53,10 @@ public final class AsasComboModule implements AutomationModule {
     private Long lastSearchZ;
     private double hpRef = Double.NaN;
     private Long lastHitAt;
+    private volatile Supplier<BitSet> plate;
+    private boolean inDefence;
+    private BitSet lock;
+    private Long defenceZAt;
 
     public AsasComboModule(InputProvider input, Supplier<FarmConfig> farmSupplier, Supplier<AsasConfig> asasSupplier,
                            int priority, LongConsumer pause) {
@@ -84,24 +94,104 @@ public final class AsasComboModule implements AutomationModule {
         }
 
         List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
-        boolean defending = asas.defendWhenHit() && lastHitAt != null && now - lastHitAt < asas.defendMs();
-        boolean gated = farm.requireTargetMatch() && !mobs.isEmpty() && !defending;
-        if (gated) {
-            String seen = snapshot.lastTemplate();
-            boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
-            if (!matched) {
-                if (lastSearchZ != null && now - lastSearchZ < asas.searchZMs()) return;
-                if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
-                return;
-            }
+        boolean gated = farm.requireTargetMatch() && !mobs.isEmpty();
+        if (!gated) {
+            endDefence();
+            attackTurn(asas, now, queue, asas.zBeforeSkill());
+            return;
+        }
+        String seen = snapshot.lastTemplate();
+        boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
+        if (matched) {
+            endDefence();
             // The match may still be the previous target's nameplate: wait for a frame taken after the Z.
             if (lastSearchZ != null && now - lastSearchZ < TARGET_SETTLE_MS) return;
+            // With the name check on, Z inside a turn would switch to an unchecked mob and R would hit it.
+            attackTurn(asas, now, queue, false);
+            return;
         }
+        boolean hitRecently = lastHitAt != null && now - lastHitAt < asas.defendMs();
+        if (asas.defendWhenHit() && (inDefence || hitRecently) && defend(asas, now, queue, hitRecently)) return;
+        endDefence();
+        if (lastSearchZ != null && now - lastSearchZ < asas.searchZMs()) return;
+        if (offer("asas-z", queue, steps -> input.tap(KeyCode.Z), now)) lastSearchZ = now;
+    }
 
+    /**
+     * An unlisted mob is hitting the character. Z once (the nearest mob is the attacker), remember its nameplate,
+     * then attack without Z for as long as the same nameplate is shown. The defence ends at once when the nameplate
+     * goes away (the mob died) or changes. Without a nameplate reader it lasts until no HP was lost for
+     * {@code defendMs}; with one, {@code defendMs} only ends a defence whose nameplate could not be read.
+     */
+    private boolean defend(AsasConfig asas, long now, ActionQueue queue, boolean hitRecently) {
+        inDefence = true;
+        Supplier<BitSet> plates = plate;
+        BitSet cur = plates == null ? null : plates.get();
+        if (cur == null) { // no nameplate reader (or no target region set): time based
+            if (!hitRecently) {
+                endDefence();
+                return false;
+            }
+            attackTurn(asas, now, queue, true);
+            return true;
+        }
+        if (lock == null) {
+            if (defenceZAt == null || now - defenceZAt >= Math.max(1_000, asas.searchZMs())) {
+                if (!hitRecently) {
+                    endDefence();
+                    return false;
+                }
+                if (offer("asas-defend-z", queue, steps -> input.tap(KeyCode.Z), now)) defenceZAt = now;
+                return true;
+            }
+            if (now - defenceZAt < TARGET_SETTLE_MS) return true;
+            if (cur.cardinality() < MIN_PLATE_PIXELS) return true; // nothing selected yet: Z again later
+            lock = cur;
+        } else {
+            if (cur.cardinality() < MIN_PLATE_PIXELS || similarity(lock, cur) < SAME_PLATE) {
+                // The attacker died or another mob got selected: back to looking for the listed mobs right away.
+                endDefence();
+                lastHitAt = null;
+                return false;
+            }
+            if (!hitRecently && (lastHitAt == null || now - lastHitAt >= DEFENCE_MAX_IDLE_MS)) {
+                endDefence();
+                lastHitAt = null;
+                return false;
+            }
+        }
+        attackTurn(asas, now, queue, false);
+        return true;
+    }
+
+    private void endDefence() {
+        inDefence = false;
+        lock = null;
+        defenceZAt = null;
+    }
+
+    /** Share of the text pixels the two nameplates have in common (intersection over union). */
+    static double similarity(BitSet a, BitSet b) {
+        BitSet and = (BitSet) a.clone();
+        and.and(b);
+        BitSet or = (BitSet) a.clone();
+        or.or(b);
+        int union = or.cardinality();
+        return union == 0 ? 1.0 : (double) and.cardinality() / union;
+    }
+
+    /**
+     * Where the current target's nameplate text is: one bit per pixel of the target region that looks like name
+     * text (empty when no target is selected), or null when it cannot be read (no target region set). Set by the
+     * app; without it the defence is time based.
+     */
+    public void setTargetPlate(Supplier<BitSet> plate) {
+        this.plate = plate;
+    }
+
+    /** One attack turn: (Z,) R, the first ready skill, (R,) skill wait; Z/R only when no skill is ready. */
+    private void attackTurn(AsasConfig asas, long now, ActionQueue queue, boolean z) {
         SkillSlot skill = nextReady(asas.skills(), now);
-        // With the name check on, Z inside a turn would switch to an unchecked mob and R would hit it.
-        // In defence Z always comes first: the nearest mob is the one hitting the character.
-        boolean z = defending || (asas.zBeforeSkill() && !gated);
         long gap = asas.keyGapMs();
         if (skill == null) {
             offer("asas-r", queue, steps -> {
@@ -153,9 +243,9 @@ public final class AsasComboModule implements AutomationModule {
         }
     }
 
-    /** True while the character is being hit and the defence is on (for the status line and tests). */
-    public boolean defending(long now, AsasConfig asas) {
-        return asas.defendWhenHit() && lastHitAt != null && now - lastHitAt < asas.defendMs();
+    /** True while fighting back against an unlisted attacker. */
+    public boolean defending() {
+        return inDefence;
     }
 
     /** First enabled skill in list order whose cooldown is over, or null. */

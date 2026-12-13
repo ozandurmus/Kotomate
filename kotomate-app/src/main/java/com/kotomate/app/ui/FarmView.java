@@ -124,8 +124,9 @@ public final class FarmView extends ProfileView {
                 row(10, asasZ, asasR, new Label("Tuş arası ms"), asasGap, new Label("Skill sonrası ms"), asasWait),
                 row(10, new Label("Hedef arama Z aralığı ms"), asasSearch,
                         muted("(isim tutmazken Z ne sıklıkla basılsın; her Z karakteri o moba çevirir)")),
-                row(10, asasDefend, new Label("Son darbeden sonra devam ms"), asasDefendMs,
-                        muted("(listede olmayan mob vuruyorsa ölene kadar ona saldırır)")),
+                row(10, asasDefend, new Label("Darbe sonrası ms"), asasDefendMs,
+                        muted("(listede olmayan mob vuruyorsa Z ile seçer, ismi kaybolana / değişene kadar ona vurur; "
+                                + "hedef alanı seçili değilse can bu süre düşmeyince bırakır)")),
                 asasRows, row(8, addAsasSkill, reset));
         node = scroll(new VBox(12, general, mobs, combo, asasCombo));
         applyClassVisibility();

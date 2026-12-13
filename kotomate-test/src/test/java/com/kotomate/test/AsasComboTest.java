@@ -153,6 +153,71 @@ class AsasComboTest {
     }
 
     @Test
+    void theAttackerIsFoughtUntilItsNameplateGoesAway() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        java.util.BitSet scorpion = new java.util.BitSet();
+        scorpion.set(0, 30);
+        java.util.concurrent.atomic.AtomicReference<java.util.BitSet> plate =
+                new java.util.concurrent.atomic.AtomicReference<>(scorpion);
+        m.setTargetPlate(plate::get);
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, "mob-scorpion", 1.0), q); // not hit: search Z
+        runAll(q);
+        m.evaluate(snapHp(100, "mob-scorpion", 0.95), q); // hit: select the attacker with Z
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z, KeyCode.Z), in.taps);
+        in.taps.clear();
+        m.evaluate(snapHp(300, "mob-scorpion", 0.95), q); // nameplate not settled yet
+        runAll(q);
+        assertTrue(in.taps.isEmpty());
+        m.evaluate(snapHp(600, "mob-scorpion", 0.95), q); // nameplate locked: attack without Z
+        runAll(q);
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), in.taps);
+        assertTrue(m.defending());
+        in.taps.clear();
+        m.evaluate(snapHp(9000, "mob-scorpion", 0.95), q); // no new hit but same target: keep hitting it
+        runAll(q);
+        assertTrue(in.taps.contains(KeyCode.R));
+        assertFalse(in.taps.contains(KeyCode.Z));
+        in.taps.clear();
+        plate.set(new java.util.BitSet()); // the scorpion died: nameplate gone
+        m.evaluate(snapHp(9100, null, 0.95), q);
+        runAll(q);
+        assertFalse(m.defending());
+        assertEquals(List.of(KeyCode.Z), in.taps); // straight back to looking for Keilean
+    }
+
+    @Test
+    void anotherNameplateEndsTheDefence() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        java.util.BitSet a = new java.util.BitSet();
+        a.set(0, 30);
+        java.util.BitSet b = new java.util.BitSet();
+        b.set(100, 130);
+        java.util.concurrent.atomic.AtomicReference<java.util.BitSet> plate =
+                new java.util.concurrent.atomic.AtomicReference<>(a);
+        m.setTargetPlate(plate::get);
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, null, 1.0), q);
+        runAll(q);
+        m.evaluate(snapHp(2000, null, 0.9), q);
+        runAll(q);
+        m.evaluate(snapHp(2500, null, 0.9), q);
+        runAll(q);
+        assertTrue(m.defending());
+        plate.set(b);
+        in.taps.clear();
+        m.evaluate(snapHp(2600, null, 0.9), q);
+        runAll(q);
+        assertFalse(m.defending());
+        assertFalse(in.taps.contains(KeyCode.R));
+    }
+
+    @Test
     void healingIsNotAHit() {
         RecordingInput in = new RecordingInput();
         List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
