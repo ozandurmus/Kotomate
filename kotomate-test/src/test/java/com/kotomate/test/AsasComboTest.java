@@ -40,6 +40,10 @@ class AsasComboTest {
         return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, Map.of("hp", 1.0), null, template, 0);
     }
 
+    private static Snapshot snapHp(long ts, String template, double hp) {
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, Map.of("hp", hp), null, template, 0);
+    }
+
     private static FarmConfig farm(boolean require, List<MobTarget> mobs) {
         return new FarmConfig(true, true, 300, 950, require, null, List.of(), mobs);
     }
@@ -130,6 +134,40 @@ class AsasComboTest {
     }
 
     @Test
+    void anUnlistedMobHittingTheCharacterIsFoughtUntilTheHitsStop() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, "mob-scorpion", 1.0), q); // not listed, not hit: search Z only
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z), in.taps);
+        in.taps.clear();
+        m.evaluate(snapHp(100, "mob-scorpion", 0.95), q); // HP dropped: fight back, Z first then R + skill
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z, KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), in.taps);
+        in.taps.clear();
+        m.evaluate(snapHp(4200, "mob-scorpion", 0.95), q); // no hit for 4 s: name check is back
+        runAll(q);
+        assertEquals(List.of(KeyCode.Z), in.taps);
+    }
+
+    @Test
+    void healingIsNotAHit() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, null, 0.50), q);
+        runAll(q);
+        m.evaluate(snapHp(2000, null, 0.99), q); // potion: up, then tiny noise below
+        runAll(q);
+        m.evaluate(snapHp(4000, null, 0.985), q);
+        runAll(q);
+        assertFalse(in.taps.contains(KeyCode.R));
+    }
+
+    @Test
     void inactiveClassOrFarmOffDoesNothing() {
         RecordingInput in = new RecordingInput();
         ActionQueue q = new ActionQueue(8);
@@ -144,7 +182,7 @@ class AsasComboTest {
     void asasSurvivesSaveAndLoad(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("profile.properties");
         ProfileConfig.Profile p = ProfileConfig.defaultProfile()
-                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000));
+                .withAsas(new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000, false, 6_000));
         ProfileConfig.save(p, file);
         ProfileConfig.Profile back = ProfileConfig.load(file);
         assertEquals(p.asas(), back.asas());
@@ -158,6 +196,7 @@ class AsasComboTest {
         assertTrue(d.zBeforeSkill());
         assertTrue(d.rAfterSkill());
         assertEquals(AsasConfig.DEFAULT_SEARCH_Z_MS, d.searchZMs());
+        assertTrue(d.defendWhenHit());
         assertEquals(10, d.skills().size());
         assertEquals("Bloody Beast (70)", d.skills().get(0).name());
         assertEquals(11_200, d.skills().get(1).cooldownMs());

@@ -894,16 +894,27 @@ public final class ProfileConfig {
      * @param skillWaitMs  wait after a skill turn before the next turn (too short: "skill failed")
      * @param searchZMs    gap between Z presses while no wanted mob is selected (every Z turns the character to
      *                     the mob it picks, so a short gap keeps it spinning after moving mobs)
+     * @param defendWhenHit while HP is dropping, attack whatever attacks the character even if its name is not in
+     *                      the list (a mob that hits you stays until it dies)
+     * @param defendMs      how long after the last HP drop the defence goes on before the name check returns
      */
     public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
-                             long keyGapMs, long skillWaitMs, long searchZMs) {
+                             long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs) {
         public static final long DEFAULT_SEARCH_Z_MS = 1_500;
+        public static final long DEFAULT_DEFEND_MS = 4_000;
 
         public AsasConfig {
             skills = skills == null ? List.of() : List.copyOf(skills);
             keyGapMs = Math.max(0, keyGapMs);
             skillWaitMs = Math.max(0, skillWaitMs);
             searchZMs = Math.max(200, searchZMs);
+            defendMs = Math.max(500, defendMs);
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs, long searchZMs) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs, true,
+                    DEFAULT_DEFEND_MS);
         }
 
         public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
@@ -912,11 +923,13 @@ public final class ProfileConfig {
         }
 
         public AsasConfig withActive(boolean v) {
-            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
+            return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs);
         }
 
         public AsasConfig withSkills(List<SkillSlot> v) {
-            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs);
+            return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs);
         }
     }
 
@@ -1286,6 +1299,8 @@ public final class ProfileConfig {
         p.setProperty("asas.keyGapMs", Long.toString(a.keyGapMs()));
         p.setProperty("asas.skillWaitMs", Long.toString(a.skillWaitMs()));
         p.setProperty("asas.searchZMs", Long.toString(a.searchZMs()));
+        p.setProperty("asas.defendWhenHit", Boolean.toString(a.defendWhenHit()));
+        p.setProperty("asas.defendMs", Long.toString(a.defendMs()));
         p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
@@ -1314,7 +1329,8 @@ public final class ProfileConfig {
         return new AsasConfig(getBool(p, "asas.active", d.active()), skills,
                 getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
                 getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
-                getLong(p, "asas.searchZMs", d.searchZMs()));
+                getLong(p, "asas.searchZMs", d.searchZMs()), getBool(p, "asas.defendWhenHit", d.defendWhenHit()),
+                getLong(p, "asas.defendMs", d.defendMs()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

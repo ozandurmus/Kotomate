@@ -51,6 +51,8 @@ public final class FarmView extends ProfileView {
     private final TextField asasGap = new TextField();
     private final TextField asasWait = new TextField();
     private final TextField asasSearch = new TextField();
+    private final CheckBox asasDefend = new CheckBox("Canım azalırken saldırana karşılık ver");
+    private final TextField asasDefendMs = new TextField();
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -97,6 +99,9 @@ public final class FarmView extends ProfileView {
         onCommit(asasGap, this::commit);
         onCommit(asasWait, this::commit);
         onCommit(asasSearch, this::commit);
+        asasDefend.setOnAction(e -> commit());
+        onCommit(asasDefendMs, this::commit);
+        asasDefendMs.setPrefColumnCount(5);
         asasSearch.setPrefColumnCount(5);
         asasGap.setPrefColumnCount(5);
         asasWait.setPrefColumnCount(5);
@@ -119,6 +124,8 @@ public final class FarmView extends ProfileView {
                 row(10, asasZ, asasR, new Label("Tuş arası ms"), asasGap, new Label("Skill sonrası ms"), asasWait),
                 row(10, new Label("Hedef arama Z aralığı ms"), asasSearch,
                         muted("(isim tutmazken Z ne sıklıkla basılsın; her Z karakteri o moba çevirir)")),
+                row(10, asasDefend, new Label("Son darbeden sonra devam ms"), asasDefendMs,
+                        muted("(listede olmayan mob vuruyorsa ölene kadar ona saldırır)")),
                 asasRows, row(8, addAsasSkill, reset));
         node = scroll(new VBox(12, general, mobs, combo, asasCombo));
         applyClassVisibility();
@@ -152,6 +159,8 @@ public final class FarmView extends ProfileView {
         asasGap.setText(Long.toString(p.asas().keyGapMs()));
         asasWait.setText(Long.toString(p.asas().skillWaitMs()));
         asasSearch.setText(Long.toString(p.asas().searchZMs()));
+        asasDefend.setSelected(p.asas().defendWhenHit());
+        asasDefendMs.setText(Long.toString(p.asas().defendMs()));
         rebuildAsasRows();
         applyClassVisibility();
     }
@@ -236,7 +245,8 @@ public final class FarmView extends ProfileView {
                 .withAsas(new AsasConfig(asasSelected(), new ArrayList<>(asasModel), asasZ.isSelected(),
                         asasR.isSelected(), (long) parseD(asasGap.getText(), p.asas().keyGapMs()),
                         (long) parseD(asasWait.getText(), p.asas().skillWaitMs()),
-                        (long) parseD(asasSearch.getText(), p.asas().searchZMs()))));
+                        (long) parseD(asasSearch.getText(), p.asas().searchZMs()), asasDefend.isSelected(),
+                        (long) parseD(asasDefendMs.getText(), p.asas().defendMs()))));
     }
 
     private void rebuildSkillRows() {
