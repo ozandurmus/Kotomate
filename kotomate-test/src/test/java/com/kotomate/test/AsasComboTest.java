@@ -143,6 +143,8 @@ class AsasComboTest {
         runAll(q);
         assertEquals(List.of(KeyCode.Z), in.taps);
         in.taps.clear();
+        m.evaluate(snapHp(50, "mob-scorpion", 0.95), q); // first lower reading: not yet a hit
+        runAll(q);
         m.evaluate(snapHp(100, "mob-scorpion", 0.95), q); // HP dropped: fight back, Z first then R + skill
         runAll(q);
         assertEquals(List.of(KeyCode.Z, KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), in.taps);
@@ -164,6 +166,8 @@ class AsasComboTest {
         m.setTargetPlate(plate::get);
         ActionQueue q = new ActionQueue(8);
         m.evaluate(snapHp(0, "mob-scorpion", 1.0), q); // not hit: search Z
+        runAll(q);
+        m.evaluate(snapHp(50, "mob-scorpion", 0.95), q);
         runAll(q);
         m.evaluate(snapHp(100, "mob-scorpion", 0.95), q); // hit: select the attacker with Z
         runAll(q);
@@ -203,6 +207,8 @@ class AsasComboTest {
         m.setTargetPlate(plate::get);
         ActionQueue q = new ActionQueue(8);
         m.evaluate(snapHp(0, null, 1.0), q);
+        runAll(q);
+        m.evaluate(snapHp(1950, null, 0.9), q);
         runAll(q);
         m.evaluate(snapHp(2000, null, 0.9), q);
         runAll(q);
@@ -275,6 +281,21 @@ class AsasComboTest {
         runAll(q);
         assertTrue(walkedTo.isEmpty());
         assertEquals(List.of(KeyCode.Z), in.taps);
+    }
+
+    @Test
+    void oneBadHpFrameOrAnEmptyReadingIsNotAHit() {
+        RecordingInput in = new RecordingInput();
+        List<MobTarget> mobs = List.of(new MobTarget("Keilean", "mob-keilean", true));
+        AsasComboModule m = new AsasComboModule(in, () -> farm(true, mobs), () -> asas(true), 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snapHp(0, null, 1.0), q);
+        m.evaluate(snapHp(100, null, 0.0), q);   // bar not read
+        m.evaluate(snapHp(200, null, 0.8), q);   // one bad frame
+        m.evaluate(snapHp(300, null, 1.0), q);
+        runAll(q);
+        assertFalse(m.defending());
+        assertFalse(in.taps.contains(KeyCode.R));
     }
 
     @Test

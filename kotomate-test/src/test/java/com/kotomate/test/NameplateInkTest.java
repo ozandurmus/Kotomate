@@ -35,6 +35,18 @@ class NameplateInkTest {
     }
 
     @Test
+    void withoutARedHpBarThereIsNoTarget() {
+        int w = 20, h = 3;
+        byte[] px = new byte[w * h * 3];
+        for (int x = 0; x < w; x++) put(px, w, x, 0, 255, 255, 255); // bright UI text, no target bar
+        CapturedFrame noTarget = new CapturedFrame(w, h, 0, px);
+        assertEquals(0, NameplateInk.targetMask(noTarget, 0, 0, w, h).cardinality());
+        for (int x = 0; x < w; x++) put(px, w, x, 2, 200, 40, 40); // red HP bar
+        CapturedFrame target = new CapturedFrame(w, h, 0, px);
+        assertEquals(w, NameplateInk.targetMask(target, 0, 0, w, h).cardinality());
+    }
+
+    @Test
     void offFrameRegionIsEmpty() {
         byte[] px = new byte[4 * 4 * 3];
         assertEquals(0, NameplateInk.mask(new CapturedFrame(4, 4, 0, px), 10, 10, 5, 5).cardinality());

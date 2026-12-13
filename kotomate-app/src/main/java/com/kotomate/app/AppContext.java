@@ -1518,7 +1518,7 @@ public class AppContext {
         VisionEngine.Region r = targetRegion();
         CapturedFrame f = lastFrame;
         if (r == null || f == null) return null;
-        return com.kotomate.vision.NameplateInk.mask(f, r.x(), r.y(), r.width(), r.height());
+        return com.kotomate.vision.NameplateInk.targetMask(f, r.x(), r.y(), r.width(), r.height());
     }
 
     private VisionEngine.Region targetRegion() {

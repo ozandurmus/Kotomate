@@ -15,7 +15,42 @@ public final class NameplateInk {
     static final int ORANGE_MIN_GREEN = 100;
     static final int ORANGE_MAX_BLUE = 120;
 
+    /** Red fill of the target's HP bar (measured about 200,40,40); the orange name text has more green. */
+    static final int BAR_MIN_RED = 140;
+    static final int BAR_MAX_GREEN = 80;
+    static final int BAR_MAX_BLUE = 80;
+    /** Fewer red bar pixels than this: no target selected (or it is dead: its bar has emptied). */
+    public static final int MIN_BAR_PIXELS = 12;
+
     private NameplateInk() {
+    }
+
+    /** Pixels of the region that look like the target HP bar's red fill. */
+    public static int barPixels(CapturedFrame frame, int x, int y, int width, int height) {
+        if (frame == null) return 0;
+        int n = 0;
+        for (int dy = 0; dy < height; dy++) {
+            for (int dx = 0; dx < width; dx++) {
+                int px = x + dx;
+                int py = y + dy;
+                if (!frame.inBounds(px, py)) continue;
+                if (frame.red(px, py) >= BAR_MIN_RED && frame.green(px, py) <= BAR_MAX_GREEN
+                        && frame.blue(px, py) <= BAR_MAX_BLUE) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /**
+     * The name mask when a target with HP left is selected (its red HP bar is shown), else an empty mask. Without
+     * the bar check, steady bright pixels that are not a nameplate (another window over the game, UI text) would
+     * look like a target that never goes away.
+     */
+    public static BitSet targetMask(CapturedFrame frame, int x, int y, int width, int height) {
+        if (barPixels(frame, x, y, width, height) < MIN_BAR_PIXELS) return new BitSet();
+        return mask(frame, x, y, width, height);
     }
 
     /** One bit per pixel of the region (row by row) that looks like name text; empty when the region is off-frame. */

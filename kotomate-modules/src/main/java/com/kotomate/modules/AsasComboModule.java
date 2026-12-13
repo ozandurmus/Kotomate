@@ -63,6 +63,7 @@ public final class AsasComboModule implements AutomationModule {
     private long busySince;
     private Long lastSearchZ;
     private double hpRef = Double.NaN;
+    private boolean dropSeen;
     private Long lastHitAt;
     private volatile Supplier<BitSet> plate;
     private boolean inDefence;
@@ -293,16 +294,29 @@ public final class AsasComboModule implements AutomationModule {
         if (queued) skillLastAt.put(id(skill), now + (z ? gap : 0) + gap);
     }
 
-    /** Notes an HP drop (a mob hitting the character); a rise (potion, regeneration) moves the reference up. */
+    /**
+     * Notes an HP drop (a mob hitting the character); a rise (potion, regeneration) moves the reference up. A drop
+     * counts only when two readings in a row show it, and an empty reading (bar not found, e.g. right after start or
+     * behind a window) is ignored, so one bad frame does not start a fight.
+     */
     private void trackHits(Snapshot snapshot, long now) {
         java.util.OptionalDouble hp = snapshot.bar("hp");
         if (hp.isEmpty()) return;
         double v = hp.getAsDouble();
+        if (v <= 0.01) return;
         if (Double.isNaN(hpRef) || v > hpRef) {
             hpRef = v;
+            dropSeen = false;
         } else if (hpRef - v >= HIT_DROP) {
-            lastHitAt = now;
-            hpRef = v;
+            if (dropSeen) {
+                lastHitAt = now;
+                hpRef = v;
+                dropSeen = false;
+            } else {
+                dropSeen = true;
+            }
+        } else {
+            dropSeen = false;
         }
     }
 
