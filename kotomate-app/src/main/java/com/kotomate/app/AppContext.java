@@ -1808,6 +1808,9 @@ public class AppContext {
     }
 
     /** ~500ms aralıkla chat bölgesini OCR'la (ayrı sanal iş parçacığında) ve TP tetikleyicisini değerlendir. */
+    /** The first chat read of a run is logged once, so the log shows the TP watch is alive. */
+    private volatile boolean chatSeenLogged;
+
     private void onFrameForChat(CapturedFrame frame) {
         ProfileConfig.TpConfig t = profile.tp();
         if (t == null || !t.enabled() || t.chatRegion() == null) return;
@@ -1818,7 +1821,12 @@ public class AppContext {
         lastChatOcrMs = now;
         Thread.ofVirtual().start(() -> {
             try {
-                tpModule.evaluateChat(chatReader.readLinesScaled(crop), now, actionQueue);
+                List<String> lines = chatReader.readLinesScaled(crop);
+                if (!chatSeenLogged && !lines.isEmpty()) {
+                    chatSeenLogged = true;
+                    Log.info("Mage TP", "Chat okunuyor (" + lines.size() + " satır), TP istekleri izleniyor");
+                }
+                tpModule.evaluateChat(lines, now, actionQueue);
             } catch (RuntimeException e) {
                 Log.warn("AppContext", "chat OCR hata: " + e.getMessage());
             } finally {
@@ -2424,6 +2432,8 @@ public class AppContext {
         supplyWatch.reset();
         weaponSwapModule.reset();
         tpModule.resetChat(); // chat already on screen at start is old: no TP for stale requests
+        chatSeenLogged = false;
+        logTpSetup();
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";
@@ -2657,6 +2667,16 @@ public class AppContext {
             issues.add("Mage TP: isimle eklenen üyeler için parti listesi bölgesi seçilmedi.");
         }
         return issues;
+    }
+
+    /** At start: says in the log whether the chat TP can pull anyone at all, and why not. */
+    private void logTpSetup() {
+        ProfileConfig.TpConfig t = profile.tp();
+        if (t == null || !t.enabled()) return;
+        long members = t.members().stream().filter(ProfileConfig.PartyMember::enabled).count();
+        if (t.chatRegion() == null) Log.warn("Mage TP", "Chat bölgesi seçilmedi: TP istekleri okunamaz");
+        else if (members == 0) Log.warn("Mage TP", "TP üye listesi boş: chat'te TP yazan kimse çekilmez");
+        else Log.info("Mage TP", "Açık: " + members + " üye, tetik " + String.join("/", t.triggerWords()));
     }
 
     /** Non-blocking hints shown before start. */

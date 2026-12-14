@@ -132,6 +132,33 @@ public final class MageTpModule implements AutomationModule {
         return Optional.ofNullable(best);
     }
 
+    /**
+     * Why a chat line that ends like a TP request (a trigger word, or plain "tp") was not taken, or empty when the line
+     * does not look like a request at all. Only for the log: it never pulls anyone.
+     */
+    public static Optional<String> missReason(String line, List<String> triggerWords, List<PartyMember> members) {
+        if (line == null) return Optional.empty();
+        String clean = PartyNameMatcher.normalize(
+                TIMESTAMP.matcher(BRACKETS.matcher(line).replaceAll(" ")).replaceAll(" "));
+        List<String> triggers = triggerWords == null ? List.of() : triggerWords.stream()
+                .filter(w -> w != null && !w.isBlank()).map(PartyNameMatcher::normalize).filter(w -> !w.isEmpty())
+                .toList();
+        String word = null;
+        for (String w : triggers) {
+            if (clean.length() > w.length() + 2 && clean.endsWith(w)) word = w;
+        }
+        boolean plainTp = word == null && clean.length() > 4 && clean.endsWith("tp");
+        if (word == null && !plainTp) return Optional.empty();
+        if (plainTp) {
+            return Optional.of("tetik kelimesi " + String.join("/", triggerWords == null ? List.of() : triggerWords)
+                    + ", yazılan 'tp'");
+        }
+        boolean anyMember = members != null && members.stream().anyMatch(m -> m != null && m.enabled()
+                && m.nick() != null && !m.nick().isBlank());
+        if (!anyMember) return Optional.of("TP üye listesi boş");
+        return Optional.of("yazan kişi TP üye listesinde yok, kapalı ya da ismi okunamadı");
+    }
+
     /** Kept for callers that pass several lines: the first line holding a request. */
     public static Optional<PartyMember> matchChatTrigger(List<String> chatLines, List<String> triggerWords,
                                                          List<PartyMember> members) {
@@ -200,9 +227,17 @@ public final class MageTpModule implements AutomationModule {
         if (cfg == null || !cfg.enabled() || chatLines == null) return;
         for (String line : chatTail.newLines(chatLines)) {
             Optional<PartyMember> match = parseRequest(line, cfg.triggerWords(), cfg.members());
-            if (match.isEmpty()) continue;
+            if (match.isEmpty()) {
+                missReason(line, cfg.triggerWords(), cfg.members()).ifPresent(why ->
+                        Log.info(MageTpModule.class, "Chat'te TP isteği görüldü ama çekilmedi: \"" + line + "\" ("
+                                + why + ")"));
+                continue;
+            }
             PartyMember m = match.get();
-            if (!cfg.canReach(m)) continue;
+            if (!cfg.canReach(m)) {
+                Log.warn(MageTpModule.class, "TP isteği: " + m.nick() + " ama parti listesi bölgesi seçilmedi, TP atlandı");
+                continue;
+            }
             synchronized (lastTpMs) {
                 Long last = lastTpMs.get(m.nick());
                 if (last != null && nowMs - last < lockMs(cfg)) {
