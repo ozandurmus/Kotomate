@@ -1130,12 +1130,14 @@ public final class ProfileConfig {
      * @param toggleKey global hotkey that switches "Farm Aktif" (e.g. "X1" = mouse side button; empty: none)
      * @param cancel    "Animasyon iptal (3R)" mode (when on it wins over {@code spamMode}): the attack skill, R
      *                  right after it to cancel the animation, then wait until the skill is ready again
+     * @param order     "Sıralı kombo (1-2-3)" mode (when on it wins over every other mode): the skills in list
+     *                  order, each when its cooldown is over, with the {@code cancel} R timing after each one
      */
     public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
                                 boolean spamMode, String attackBar, String attackSlot, long spamSkillMs,
                                 long spamRMs, long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs,
                                 String yereVurKey, int yereVurEveryS, BuffDetect detect, String toggleKey,
-                                AnimCancel cancel) {
+                                AnimCancel cancel, OrderCombo order) {
         public static final int MAX_R = 3;
         public static final long MIN_SKILL_WAIT_MS = 250;
         public static final long BUFF_LEAD_MS = 500;
@@ -1160,6 +1162,21 @@ public final class ProfileConfig {
             detect = detect.alignedTo(buffs.size());
             toggleKey = toggleKey == null ? "" : toggleKey.strip();
             if (cancel == null) cancel = AnimCancel.DEFAULT;
+            if (order == null) order = OrderCombo.OFF;
+        }
+
+        public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
+                             boolean spamMode, String attackBar, String attackSlot, long spamSkillMs, long spamRMs,
+                             long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs, String yereVurKey,
+                             int yereVurEveryS, BuffDetect detect, String toggleKey, AnimCancel cancel) {
+            this(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot, spamSkillMs, spamRMs,
+                    spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey, cancel, null);
+        }
+
+        public WarriorConfig withOrder(OrderCombo v) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
+                    toggleKey, cancel, v);
         }
 
         public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
@@ -1173,7 +1190,7 @@ public final class ProfileConfig {
         public WarriorConfig withCancel(AnimCancel v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
-                    toggleKey, v);
+                    toggleKey, v, order);
         }
 
         public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
@@ -1192,12 +1209,12 @@ public final class ProfileConfig {
 
         public WarriorConfig withSpam(boolean mode, String bar, String slot, long skillMs, long rMs, long zMs) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, mode, bar, slot, skillMs, rMs, zMs,
-                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey, cancel);
+                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey, cancel, order);
         }
 
         public WarriorConfig withYereVur(List<SkillSlot> seq, long gapMs, String key, int everyS) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS, detect, toggleKey, cancel);
+                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS, detect, toggleKey, cancel, order);
         }
 
         public boolean active() {
@@ -1207,13 +1224,13 @@ public final class ProfileConfig {
         public WarriorConfig withDetect(BuffDetect v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, v, toggleKey,
-                    cancel);
+                    cancel, order);
         }
 
         public WarriorConfig withToggleKey(String v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, v,
-                    cancel);
+                    cancel, order);
         }
 
         /** The buff list and its detection as one value (same type as the assassin's). */
@@ -1233,7 +1250,7 @@ public final class ProfileConfig {
         public WarriorConfig withCombo(AsasConfig v) {
             return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
-                    toggleKey, cancel);
+                    toggleKey, cancel, order);
         }
 
         public WarriorConfig withActive(boolean v) {
@@ -1243,7 +1260,7 @@ public final class ProfileConfig {
         public WarriorConfig withBuffs(List<SkillSlot> v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
-                    toggleKey, cancel);
+                    toggleKey, cancel, order);
         }
     }
 
@@ -1267,6 +1284,37 @@ public final class ProfileConfig {
             rGapMs = Math.max(0, rGapMs);
             cycleMs = Math.max(MIN_CYCLE_MS, cycleMs);
         }
+    }
+
+    /**
+     * Warrior "Sıralı kombo (1-2-3)": the enabled {@code skills} are pressed in list order, wrapping to the first.
+     * Each one is pressed when its cooldown is over (its icon when the skill bar is read, else its own
+     * {@code cooldownMs} after its last press), then R as set in {@link AnimCancel} (delay, count, gap). While the
+     * next skill is not ready R is pressed every {@code rMs} ({@code rWhileWaiting}); with {@code skipNotReady} the
+     * next ready skill in order is pressed instead of waiting.
+     */
+    public record OrderCombo(boolean on, List<SkillSlot> skills, boolean skipNotReady, boolean rWhileWaiting,
+                             long rMs) {
+        public static final long DEFAULT_CD_MS = 3_100;
+        public static final OrderCombo DEFAULT = new OrderCombo(true, defaultOrderSkills(), false, true, 150);
+        /** Older constructors / saved profiles of a user who picked another mode. */
+        public static final OrderCombo OFF = new OrderCombo(false, defaultOrderSkills(), false, true, 150);
+
+        public OrderCombo {
+            skills = skills == null ? List.of() : List.copyOf(skills);
+            rMs = Math.max(20, rMs);
+        }
+
+        public OrderCombo withOn(boolean v) {
+            return new OrderCombo(v, skills, skipNotReady, rWhileWaiting, rMs);
+        }
+    }
+
+    static List<SkillSlot> defaultOrderSkills() {
+        return List.of(
+                new SkillSlot("1. skill", "F1", "DIGIT_1", OrderCombo.DEFAULT_CD_MS, true),
+                new SkillSlot("2. skill", "F1", "DIGIT_2", OrderCombo.DEFAULT_CD_MS, true),
+                new SkillSlot("3. skill", "F1", "DIGIT_3", OrderCombo.DEFAULT_CD_MS, true));
     }
 
     /**
@@ -1337,12 +1385,14 @@ public final class ProfileConfig {
      * pots). Buffs are listed off on F3: their durations are not published, so the re-cast intervals are guesses
      * (Berserker lasts 20 s); Frenzy and Outrage share group "1". The default mode is "Tek skill spam" with the
      * values shown in the ADSE Macro warrior guide: F1 slot 3 every 1 ms and R every 10 ms; "Yere Vur" presses F2 0,
-     * 9, 8, 7 (HP Booster F2 7 / Return to Life F2 8 listed off) 580 ms apart on Alt+8.
+     * 9, 8, 7 (HP Booster F2 7 / Return to Life F2 8 listed off) 580 ms apart on Alt+8. The mode it starts in is
+     * "Sıralı kombo (1-2-3)": F1 1, 2, 3 in turn, each when its cooldown is over (3.1 s without icon reading).
      */
     public static WarriorConfig defaultWarriorConfig() {
         return new WarriorConfig(defaultWarriorCombo(), 1, 150, true, defaultWarriorBuffs(), true, "F1", "DIGIT_3",
                 1, 10, 1_500, defaultYereVur(), 580, WarriorConfig.DEFAULT_YERE_VUR_KEY, 0,
-                new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of("", "", "", "", "1", "1")), "");
+                new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of("", "", "", "", "1", "1")), "",
+                AnimCancel.DEFAULT, OrderCombo.DEFAULT);
     }
 
     static List<SkillSlot> defaultYereVur() {
@@ -1910,6 +1960,21 @@ public final class ProfileConfig {
         p.setProperty("warrior.cancel.rGapMs", Long.toString(c.rGapMs()));
         p.setProperty("warrior.cancel.cycleMs", Long.toString(c.cycleMs()));
         p.setProperty("warrior.cancel.rWhileWaiting", Boolean.toString(c.rWhileWaiting()));
+        OrderCombo o = w.order();
+        p.setProperty("warrior.order.on", Boolean.toString(o.on()));
+        p.setProperty("warrior.order.skipNotReady", Boolean.toString(o.skipNotReady()));
+        p.setProperty("warrior.order.rWhileWaiting", Boolean.toString(o.rWhileWaiting()));
+        p.setProperty("warrior.order.rMs", Long.toString(o.rMs()));
+        p.setProperty("warrior.order.count", Integer.toString(o.skills().size()));
+        for (int i = 0; i < o.skills().size(); i++) {
+            SkillSlot s = o.skills().get(i);
+            String k = "warrior.order." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "cooldownMs", Long.toString(s.cooldownMs()));
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+        }
         p.setProperty("warrior.yereVur.count", Integer.toString(w.yereVur().size()));
         for (int i = 0; i < w.yereVur().size(); i++) {
             SkillSlot s = w.yereVur().get(i);
@@ -1987,7 +2052,31 @@ public final class ProfileConfig {
                         getInt(p, "warrior.cancel.rCount", d.cancel().rCount()),
                         getLong(p, "warrior.cancel.rGapMs", d.cancel().rGapMs()),
                         getLong(p, "warrior.cancel.cycleMs", d.cancel().cycleMs()),
-                        getBool(p, "warrior.cancel.rWhileWaiting", d.cancel().rWhileWaiting())));
+                        getBool(p, "warrior.cancel.rWhileWaiting", d.cancel().rWhileWaiting())),
+                readOrder(p, d.order()));
+    }
+
+    /**
+     * The "Sıralı kombo" settings. A profile saved before the mode existed starts in it (the spam and the priority
+     * list modes sent one skill over and over), unless "Animasyon iptal (3R)" was picked.
+     */
+    private static OrderCombo readOrder(Properties p, OrderCombo d) {
+        boolean on = p.getProperty("warrior.order.on") != null ? getBool(p, "warrior.order.on", d.on())
+                : d.on() && !getBool(p, "warrior.cancel.on", false);
+        int n = getInt(p, "warrior.order.count", -1);
+        List<SkillSlot> skills = new ArrayList<>();
+        if (n < 0) {
+            skills.addAll(d.skills());
+        } else {
+            for (int i = 0; i < n; i++) {
+                String k = "warrior.order." + i + ".";
+                skills.add(new SkillSlot(p.getProperty(k + "name", (i + 1) + ". skill"), p.getProperty(k + "bar", "F1"),
+                        p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "cooldownMs", OrderCombo.DEFAULT_CD_MS),
+                        getBool(p, k + "enabled", true)));
+            }
+        }
+        return new OrderCombo(on, skills, getBool(p, "warrior.order.skipNotReady", d.skipNotReady()),
+                getBool(p, "warrior.order.rWhileWaiting", d.rWhileWaiting()), getLong(p, "warrior.order.rMs", d.rMs()));
     }
 
     private static void writeArcher(Properties p, ArcherConfig a) {

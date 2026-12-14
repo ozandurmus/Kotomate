@@ -94,7 +94,16 @@ final class MeleeComboCard {
     private static final String MODE_SPAM = "Tek skill spam (ADSE tarzı)";
     private static final String MODE_LIST = "Öncelik listesi";
     private static final String MODE_CANCEL = "Animasyon iptal (3R)";
-    private final ComboBox<String> mode = combo(List.of(MODE_SPAM, MODE_CANCEL, MODE_LIST));
+    private static final String MODE_ORDER = "Sıralı kombo (1-2-3)";
+    private final ComboBox<String> mode = combo(List.of(MODE_ORDER, MODE_SPAM, MODE_CANCEL, MODE_LIST));
+    private final VBox orderRows = new VBox(6);
+    private final List<SkillSlot> orderModel = new ArrayList<>();
+    private final CheckBox orderSkip = new CheckBox("Hazır değilse atla");
+    private final CheckBox orderRWait = new CheckBox("Beklerken R vur");
+    private final TextField orderRMs = new TextField();
+    private final List<Node> orderOnly = new ArrayList<>();
+    /** Shown in the order and the animation-cancel mode (R right after the skill). */
+    private final List<Node> rAfterModes = new ArrayList<>();
     private final TextField cancelDelay = new TextField();
     private final TextField cancelR = new TextField();
     private final TextField cancelRGap = new TextField();
@@ -269,10 +278,39 @@ final class MeleeComboCard {
                     new Label("R sayısı"), cancelR, new Label("R arası ms"), cancelRGap);
             Node cancelRow2 = row(10, new Label("Tur süresi ms"), cancelCycle,
                     muted("(ikon okunmazsa; en az 200)"), cancelRWait);
+            orderSkip.setOnAction(e -> commit.run());
+            orderRWait.setOnAction(e -> commit.run());
+            onCommit(orderRMs, commit);
+            orderRMs.setPrefColumnCount(5);
+            Label orderHelp = muted("Sıralı kombo: listedeki aktif skiller sırayla basılır (1, 2, 3, sonra yine 1). "
+                    + "Her skill cooldown'u bitince basılır: skill barı okunuyorsa (aşağıda \"Cooldown'u skill "
+                    + "barından oku\" açık, slotlar seçili, ikonlar öğrenilmiş, skiller okunan barda) ikon parlayınca, "
+                    + "değilse kendi \"CD ms\" süresi dolunca. Skillden sonra \"Skill→R gecikmesi\" kadar beklenip R "
+                    + "basılır. Sıradaki skill hazır değilse beklenir (beklerken R vurur); \"Hazır değilse atla\" "
+                    + "açıksa sıradaki hazır skile geçilir. Basılıp ikonu kararmayan skill bir kez daha basılır.");
+            orderHelp.setWrapText(true);
+            Button addOrder = tonal("+ Skill Ekle", () -> {
+                orderModel.add(new SkillSlot((orderModel.size() + 1) + ". skill", mainBar.get(), "DIGIT_1",
+                        com.kotomate.core.config.ProfileConfig.OrderCombo.DEFAULT_CD_MS, true));
+                rebuildOrderRows();
+                commit.run();
+            });
+            Button resetOrder = tonal("Varsayılan (F1 1-2-3)", () -> {
+                orderModel.clear();
+                orderModel.addAll(com.kotomate.core.config.ProfileConfig.OrderCombo.DEFAULT.skills());
+                rebuildOrderRows();
+                commit.run();
+            });
+            Node orderRow = row(10, orderSkip, orderRWait, new Label("R aralığı ms"), orderRMs,
+                    muted("(beklerken)"));
+            Node orderButtons = row(8, addOrder, resetOrder);
             spamOnly.addAll(List.of(spamHelp, spamRow));
-            cancelOnly.addAll(List.of(cancelHelp, cancelRow, cancelRow2));
+            cancelOnly.addAll(List.of(cancelHelp, cancelRow2));
+            orderOnly.addAll(List.of(orderHelp, orderRows, orderButtons, orderRow));
+            rAfterModes.add(cancelRow);
             attackModes.add(attackRow);
-            parts.addAll(List.of(spamHelp, cancelHelp, attackRow, spamRow, cancelRow, cancelRow2, zRow));
+            parts.addAll(List.of(orderHelp, spamHelp, cancelHelp, orderRows, orderButtons, attackRow, spamRow,
+                    cancelRow, orderRow, cancelRow2, zRow));
             Node timing = row(10, new Label("Tuş arası ms"), gap, new Label("Skiller arası ms"), wait,
                     muted("(en az " + WarriorConfig.MIN_SKILL_WAIT_MS + ")"));
             Node rRow = row(10, new Label("Skill sonrası R sayısı"), rCount, muted("(0-" + WarriorConfig.MAX_R + ")"),
@@ -491,12 +529,32 @@ final class MeleeComboCard {
     private void applyMode() {
         boolean spam = MODE_SPAM.equals(mode.getValue());
         boolean cancel = MODE_CANCEL.equals(mode.getValue());
-        boolean list = !spam && !cancel;
+        boolean order = MODE_ORDER.equals(mode.getValue());
+        boolean list = !spam && !cancel && !order;
         show(spamOnly, spam);
         show(cancelOnly, cancel);
+        show(orderOnly, order);
+        show(rAfterModes, cancel || order);
         show(listOnly, list);
         show(attackModes, spam || cancel);
-        show(readModes, list || cancel);
+        show(readModes, list || cancel || order);
+    }
+
+    private void rebuildOrderRows() {
+        orderRows.getChildren().clear();
+        for (int i = 0; i < orderModel.size(); i++) {
+            final int idx = i;
+            Label no = new Label((i + 1) + ".");
+            no.setMinWidth(22);
+            Button up = new Button("↑");
+            Button down = new Button("↓");
+            up.setDisable(i == 0);
+            down.setDisable(i == orderModel.size() - 1);
+            up.setOnAction(e -> move(orderModel, idx, idx - 1, this::rebuildOrderRows));
+            down.setOnAction(e -> move(orderModel, idx, idx + 1, this::rebuildOrderRows));
+            orderRows.getChildren().add(slotRow(orderModel, idx, no, up, down, "CD ms",
+                    orderModel.get(i).cooldownMs(), 1, this::rebuildOrderRows));
+        }
     }
 
     private static void show(List<Node> nodes, boolean v) {
@@ -524,7 +582,14 @@ final class MeleeComboCard {
 
     void showWarrior(WarriorConfig w) {
         show(w.combo());
-        mode.setValue(w.cancel().on() ? MODE_CANCEL : w.spamMode() ? MODE_SPAM : MODE_LIST);
+        mode.setValue(w.order().on() ? MODE_ORDER : w.cancel().on() ? MODE_CANCEL
+                : w.spamMode() ? MODE_SPAM : MODE_LIST);
+        orderModel.clear();
+        orderModel.addAll(w.order().skills());
+        orderSkip.setSelected(w.order().skipNotReady());
+        orderRWait.setSelected(w.order().rWhileWaiting());
+        orderRMs.setText(Long.toString(w.order().rMs()));
+        rebuildOrderRows();
         cancelDelay.setText(Long.toString(w.cancel().skillToRMs()));
         cancelR.setText(Integer.toString(w.cancel().rCount()));
         cancelRGap.setText(Long.toString(w.cancel().rGapMs()));
@@ -613,7 +678,10 @@ final class MeleeComboCard {
                         (long) parseD(cancelDelay.getText(), cur.cancel().skillToRMs()),
                         (int) parseD(cancelR.getText(), cur.cancel().rCount()),
                         (long) parseD(cancelRGap.getText(), cur.cancel().rGapMs()),
-                        (long) parseD(cancelCycle.getText(), cur.cancel().cycleMs()), cancelRWait.isSelected()));
+                        (long) parseD(cancelCycle.getText(), cur.cancel().cycleMs()), cancelRWait.isSelected()),
+                new com.kotomate.core.config.ProfileConfig.OrderCombo(MODE_ORDER.equals(mode.getValue()),
+                        new ArrayList<>(orderModel), orderSkip.isSelected(), orderRWait.isSelected(),
+                        (long) parseD(orderRMs.getText(), cur.order().rMs())));
     }
 
     /** The buff section as the class' buffs; {@code cur} gives the buff area (set by its own button). */

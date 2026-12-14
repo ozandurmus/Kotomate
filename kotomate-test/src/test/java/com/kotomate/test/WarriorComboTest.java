@@ -487,4 +487,129 @@ class WarriorComboTest {
         assertFalse(d.on());
         assertEquals(new ProfileConfig.AnimCancel(false, 60, 1, 40, 850, false), d);
     }
+
+    private static final SkillSlot A = new SkillSlot("A", "F1", "DIGIT_1", 3_100, true);
+    private static final SkillSlot B = new SkillSlot("B", "F1", "DIGIT_2", 3_100, true);
+    private static final SkillSlot C = new SkillSlot("C", "F2", "DIGIT_3", 3_100, true);
+
+    private static WarriorConfig order(boolean read, boolean skip, boolean rWait, List<SkillSlot> skills) {
+        return spam(false, 100, 150, 0).withCombo(combo(List.of(), false, 100, 450, read))
+                .withCancel(new ProfileConfig.AnimCancel(false, 60, 1, 40, 850, false))
+                .withOrder(new ProfileConfig.OrderCombo(true, skills, skip, rWait, 150));
+    }
+
+    @Test
+    void orderedComboPressesTheSkillsInTurnEachFollowedByR() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig w = order(false, false, false,
+                List.of(A, new SkillSlot("off", "F1", "DIGIT_5", 3_100, false), B, C));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(0)));
+        assertEquals(List.of(60L), waits); // Skill→R gecikmesi
+        assertEquals(List.of(KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(100)));
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(200)));
+        // All three cooling down (3.1 s without icon reading), "Beklerken R vur" off: nothing.
+        assertEquals(List.of(), turn(m, in, q, snap(300)));
+        assertEquals(List.of(), turn(m, in, q, snap(3_099)));
+        // Back to the first one, then the second.
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(3_100)));
+        assertEquals(List.of(KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(3_200)));
+    }
+
+    @Test
+    void orderedComboWaitsForTheNextSkillHittingRUnlessSkipIsOn() {
+        SkillSlot fast = new SkillSlot("B", "F1", "DIGIT_2", 500, true);
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig wait = order(false, false, true, List.of(A, fast));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> wait, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, snap(0));
+        assertEquals(List.of(KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(100)));
+        // A is next and not ready: R (every 150 ms), B is not pressed out of turn.
+        waits.clear();
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, snap(700)));
+        assertEquals(List.of(150L), waits);
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(3_100)));
+
+        WarriorConfig skip = order(false, true, true, List.of(A, fast));
+        WarriorComboModule s = new WarriorComboModule(in, WarriorComboTest::farm, () -> skip, 10, ms -> { });
+        turn(s, in, q, snap(0));
+        turn(s, in, q, snap(100));
+        // "Hazır değilse atla": A is not ready, the next ready one in order (B) goes instead.
+        assertEquals(List.of(KeyCode.DIGIT_2, KeyCode.R), turn(s, in, q, snap(700)));
+        assertEquals(List.of(KeyCode.R), turn(s, in, q, snap(800)));
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(s, in, q, snap(3_100)));
+    }
+
+    @Test
+    void orderedComboFollowsTheIconAndPressesADroppedSkillOnceMore() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = order(true, false, true, List.of(A));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(0, Map.of("DIGIT_1", 0.97))));
+        // Still bright 300 ms after the press: the game did not take it, pressed once more.
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(350, Map.of("DIGIT_1", 0.97))));
+        // Not a third time right away: R while waiting.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(700, Map.of("DIGIT_1", 0.97))));
+        // Dark: cooling down.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(1_100, Map.of("DIGIT_1", 0.20))));
+        // Bright again long before the 3.1 s fallback: the icon decides.
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(1_500, Map.of("DIGIT_1", 0.97))));
+    }
+
+    @Test
+    void yereVurAndBuffsStillWorkInTheOrderedCombo() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = order(false, false, false, List.of(A, B)).withBuffs(
+                List.of(new SkillSlot("Gain", "F3", "DIGIT_2", 600_000, true)));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, snap(0)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(500)));
+        m.requestSequence();
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_0, KeyCode.DIGIT_9), turn(m, in, q, snap(600)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(700)));
+    }
+
+    @Test
+    void orderedComboIsTheDefaultAndItsSettingsSurviveSaveAndLoad(@TempDir Path dir) throws Exception {
+        ProfileConfig.OrderCombo d = ProfileConfig.defaultWarriorConfig().order();
+        assertTrue(d.on());
+        assertEquals(List.of("DIGIT_1", "DIGIT_2", "DIGIT_3"), d.skills().stream().map(SkillSlot::slotKey).toList());
+        assertTrue(d.skills().stream().allMatch(x -> x.barKey().equals("F1") && x.cooldownMs() == 3_100
+                && x.enabled()));
+        assertFalse(d.skipNotReady());
+        assertTrue(d.rWhileWaiting());
+        assertEquals(150, d.rMs());
+
+        Path file = dir.resolve("profile.properties");
+        WarriorConfig w = order(true, true, false, List.of(C, A));
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(w), file);
+        assertEquals(w, ProfileConfig.load(file).warrior());
+
+        // A profile saved before the mode existed starts in it, unless "Animasyon iptal" was picked.
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(spam(false, 1, 10, 0)), file);
+        dropOrderKeys(file);
+        WarriorConfig old = ProfileConfig.load(file).warrior();
+        assertTrue(old.order().on());
+        assertEquals(1, old.spamSkillMs()); // the rest is kept
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(cancel(false, 2, false)), file);
+        dropOrderKeys(file);
+        assertFalse(ProfileConfig.load(file).warrior().order().on());
+    }
+
+    private static void dropOrderKeys(Path file) throws Exception {
+        java.util.Properties p = new java.util.Properties();
+        try (var r = java.nio.file.Files.newInputStream(file)) {
+            p.load(r);
+        }
+        p.stringPropertyNames().stream().filter(k -> k.startsWith("warrior.order.")).forEach(p::remove);
+        try (var wr = java.nio.file.Files.newOutputStream(file)) {
+            p.store(wr, null);
+        }
+    }
 }

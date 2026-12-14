@@ -925,6 +925,8 @@ public class AppContext {
             if (warriorSelected() && w.cancel().on()) {
                 read.add(new ProfileConfig.SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true));
             }
+            // "Sıralı kombo" waits for each of its own skills' icons.
+            if (warriorSelected() && w.order().on()) read.addAll(w.order().skills());
             boolean pages = !warriorSelected(); // Asas, Archer: icons per bar page, the module reads the page showing
             for (ProfileConfig.SkillSlot s : read) {
                 if (!s.enabled() || (!pages && !s.barKey().equals(a.readBar()))) continue;

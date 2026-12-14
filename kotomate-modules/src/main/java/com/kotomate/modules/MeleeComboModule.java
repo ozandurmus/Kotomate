@@ -73,6 +73,11 @@ public class MeleeComboModule implements AutomationModule {
     static final long CANCEL_ICON_MIN_MS = 250;
     /** "Animasyon iptal": an icon still dark this many cycle times after the press is not trusted any more. */
     static final int CANCEL_ICON_MAX_CYCLES = 3;
+    /**
+     * "Sıralı kombo": a pressed skill whose icon is still bright this long after the press was not taken by the
+     * game; it is pressed once more.
+     */
+    static final long ORDER_RECHECK_MS = 300;
     /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
     static final long BUFF_RETRY_MS = 1_500;
     /** Safety cap on the R presses of one MRX turn. */
@@ -94,6 +99,12 @@ public class MeleeComboModule implements AutomationModule {
     private Long sequenceAt;
     private Long spamZAt;
     private Long cancelAt;
+    /** "Sıralı kombo": position of the next skill in the enabled list. */
+    private int orderIdx;
+    /** "Sıralı kombo": last pressed skill still to be checked for a dropped press, and when it was pressed. */
+    private SkillSlot orderPressed;
+    private long orderPressedAt;
+    private boolean orderRetried;
     private final LongConsumer pause;
     private final Map<String, Long> skillLastAt = new HashMap<>();
     private final Map<String, Long> darkSince = new HashMap<>();
@@ -323,6 +334,10 @@ public class MeleeComboModule implements AutomationModule {
         if (buffTurn(asas, st, snapshot, now, queue)) return;
         if (st.archer() != null) {
             archerTurn(asas, st, st.archer(), snapshot, now, queue, z, gate);
+            return;
+        }
+        if (st.ordered() != null) {
+            orderedTurn(asas, st.ordered(), snapshot, now, queue, z);
             return;
         }
         if (st.cancel() != null) {
@@ -556,6 +571,98 @@ public class MeleeComboModule implements AutomationModule {
             cancelAt = now + (zNow ? gap : 0);
             if (zNow) spamZAt = now;
         }
+    }
+
+    /**
+     * "Sıralı kombo": the next skill of the enabled list is pressed when ready (see {@link #orderReady}), then the
+     * list moves on to the one after it (wrapping). Not ready: R alone every {@code rMs} when {@code rWhileWaiting},
+     * or with {@code skipNotReady} the next ready skill in order. A skill whose icon is still bright
+     * {@link #ORDER_RECHECK_MS} after its press is pressed once more (the game dropped the key).
+     */
+    private void orderedTurn(AsasConfig asas, ComboStyle.Ordered o, Snapshot snapshot, long now, ActionQueue queue,
+                             boolean z) {
+        List<SkillSlot> list = o.skills().stream().filter(SkillSlot::enabled).toList();
+        if (list.isEmpty()) return;
+        if (orderPressed != null && now - orderPressedAt >= ORDER_RECHECK_MS) {
+            SkillSlot p = orderPressed;
+            orderPressed = null;
+            java.util.OptionalDouble icon = icon(asas, p, snapshot);
+            if (!orderRetried && icon.isPresent() && icon.getAsDouble() >= asas.readyThreshold()) {
+                Log.info(name, p.name() + " basılmadı (ikon parlak), tekrar basılıyor");
+                if (pressOrdered(asas, o, p, now, queue, z)) orderRetried = true;
+                return;
+            }
+        }
+        if (orderIdx >= list.size()) orderIdx = 0;
+        int pick = -1;
+        for (int k = 0; k < list.size(); k++) {
+            int j = (orderIdx + k) % list.size();
+            if (orderReady(asas, list.get(j), snapshot, now)) {
+                pick = j;
+                break;
+            }
+            if (!o.skipNotReady()) break;
+        }
+        if (pick < 0) {
+            if (o.rWhileWaiting()) {
+                long rMs = o.rMs();
+                offer(tag + "-r", queue, steps -> {
+                    input.tap(KeyCode.R);
+                    steps.pause(rMs);
+                }, now);
+            }
+            return;
+        }
+        if (pressOrdered(asas, o, list.get(pick), now, queue, z)) {
+            orderIdx = (pick + 1) % list.size();
+            orderRetried = false;
+        }
+    }
+
+    /** (Z,) the skill (bar key when needed), {@code skillToRMs}, R x {@code rCount}; notes the press time. */
+    private boolean pressOrdered(AsasConfig asas, ComboStyle.Ordered o, SkillSlot s, long now, ActionQueue queue,
+                                 boolean z) {
+        boolean zNow = z && (spamZAt == null || now - spamZAt >= o.zMs());
+        long gap = asas.keyGapMs();
+        KeyCode slot = KeyCode.valueOf(s.slotKey());
+        boolean barOnChange = asas.barKeyOnChange();
+        boolean queued = offer(tag + "-" + s.name(), queue, steps -> {
+            if (zNow) {
+                input.tap(KeyCode.Z);
+                steps.pause(gap);
+            }
+            selectBar(s, barOnChange);
+            ActionSteps.abortIfInterrupted();
+            input.tap(slot);
+            if (o.rCount() > 0) steps.pause(o.skillToRMs());
+            for (int i = 0; i < o.rCount(); i++) {
+                if (i > 0) steps.pause(o.rGapMs());
+                input.tap(KeyCode.R);
+            }
+        }, now);
+        if (queued) {
+            long at = now + (zNow ? gap : 0);
+            skillLastAt.put(id(s), at);
+            orderPressed = s;
+            orderPressedAt = at;
+            if (zNow) spamZAt = now;
+        }
+        return queued;
+    }
+
+    /** Ready by its icon when it is on the read bar (see {@link #readReady}), else by its own cooldown timer. */
+    private boolean orderReady(AsasConfig asas, SkillSlot s, Snapshot snapshot, long now) {
+        boolean timer = timerReady(s, now);
+        java.util.OptionalDouble icon = icon(asas, s, snapshot);
+        if (icon.isEmpty()) {
+            darkSince.remove(id(s));
+            return timer;
+        }
+        return readReady(s, icon.getAsDouble() >= asas.readyThreshold(), timer, now);
+    }
+
+    private static java.util.OptionalDouble icon(AsasConfig asas, SkillSlot s, Snapshot snapshot) {
+        return readable(asas, s) ? snapshot.bar(SLOT_PROBE + s.slotKey()) : java.util.OptionalDouble.empty();
     }
 
     private boolean cancelReady(AsasConfig asas, ComboStyle.Cancel c, Snapshot snapshot, long since) {

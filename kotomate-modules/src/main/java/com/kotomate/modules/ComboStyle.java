@@ -31,12 +31,40 @@ import java.util.List;
  * @param perPageIcons skill icons are learned per bar page (F1, F2 ...) and read for the page that is showing;
  *                     false: one learned bar, read only for skills on the "read bar"
  * @param archer       non-null: archer turns (Z, skill, W+S animation cancel); wins over every other mode
+ * @param ordered      non-null: "Sıralı kombo" (skills in list order, each when ready, R after each); wins over
+ *                     {@code cancel}, {@code spam} and the priority list
  */
 public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle,
                          List<SkillSlot> buffs, long buffLeadMs, Spam spam, List<SkillSlot> sequence,
                          long sequenceGapMs, long sequenceEveryMs, List<String> buffGroups, String buffProbe,
                          double buffThreshold, Cancel cancel, Mrx mrx, boolean perPageIcons,
-                         Archer archer) {
+                         Archer archer, Ordered ordered) {
+    /**
+     * "Sıralı kombo": the enabled {@code skills} in order, each when its cooldown is over; after each skill
+     * {@code skillToRMs} then R {@code rCount} times {@code rGapMs} apart. While the next one is not ready R every
+     * {@code rMs} ({@code rWhileWaiting}), or with {@code skipNotReady} the next ready one in order instead. Z (when
+     * on) at most every {@code zMs}.
+     */
+    public record Ordered(List<SkillSlot> skills, long skillToRMs, int rCount, long rGapMs, boolean rWhileWaiting,
+                          long rMs, boolean skipNotReady, long zMs) {
+        public Ordered {
+            skills = skills == null ? List.of() : List.copyOf(skills);
+            skillToRMs = Math.max(0, skillToRMs);
+            rCount = Math.max(0, rCount);
+            rGapMs = Math.max(0, rGapMs);
+            rMs = Math.max(20, rMs);
+            zMs = Math.max(0, zMs);
+        }
+    }
+
+    public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
+                      long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs,
+                      List<String> buffGroups, String buffProbe, double buffThreshold, Cancel cancel, Mrx mrx,
+                      boolean perPageIcons, Archer archer) {
+        this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
+                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, mrx, perPageIcons, archer, null);
+    }
+
     /**
      * MRX rhythm: (Z,) R, skill, {@code gapMs} apart, then the next turn {@code attackMs} after the skill press;
      * meanwhile R every {@code rMs} with {@code rSpam}. With no skill ready: (Z,) R and the same wait.
@@ -86,7 +114,7 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
                       long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs,
                       List<String> buffGroups, String buffProbe, double buffThreshold, Cancel cancel) {
         this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
-                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, null, false, null);
+                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, null, false, null, null);
     }
 
     public ComboStyle {
@@ -153,13 +181,21 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
     public static final String WARRIOR_BUFF_PROBE = "warrior.buff.";
 
     /**
-     * Warrior: "Animasyon iptal" (skill, R to cancel, wait until ready), the attack skill and R spammed at their own
+     * Warrior: "Sıralı kombo" (skills in order, each when ready, R after each), "Animasyon iptal" (skill, R to cancel, wait until ready), the attack skill and R spammed at their own
      * rates, or (Z,) skill then R {@code rCount} times {@code rGapMs} apart; buffs and the "Yere Vur" sequence in
      * every mode.
      */
     public static ComboStyle warrior(WarriorConfig w) {
         SkillSlot attack = new SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true);
         var c = w.cancel();
+        var o = w.order();
+        if (o.on()) {
+            Ordered ord = new Ordered(o.skills(), c.skillToRMs(), c.rCount(), c.rGapMs(), o.rWhileWaiting(), o.rMs(),
+                    o.skipNotReady(), w.spamZMs());
+            return new ComboStyle(false, w.rCount(), w.rGapMs(), w.rSpamIdle(), w.buffs(), WarriorConfig.BUFF_LEAD_MS,
+                    null, w.yereVur(), w.yereVurGapMs(), w.yereVurEveryS() * 1_000L, w.detect().groups(),
+                    WARRIOR_BUFF_PROBE, w.detect().threshold(), null, null, false, null, ord);
+        }
         Cancel cancel = c.on() ? new Cancel(attack, c.skillToRMs(), c.rCount(), c.rGapMs(), c.cycleMs(),
                 c.rWhileWaiting(), w.spamZMs()) : null;
         Spam spam = cancel == null && w.spamMode() ? new Spam(attack, w.spamSkillMs(), w.spamRMs(), w.spamZMs())
