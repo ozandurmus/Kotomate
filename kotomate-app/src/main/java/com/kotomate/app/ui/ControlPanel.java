@@ -22,12 +22,15 @@ import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.prefs.Preferences;
 
 /**
- * Always-on-top panel shown over the game while Kotomate runs: state, HP / MP, one switch per feature with its
- * hotkey, the last action, and pause / start-stop / main-window buttons. On Windows it is a "no activate" window, so
+ * Always-on-top panel shown over the game while Kotomate runs: state (with the kill switch), HP / MP, a switch for
+ * each feature that is on (a feature switched off here stays as a grey switch until the panel closes, so it can be
+ * switched back on), the last action, and stop / start-stop / main-window buttons. On Windows it is a "no activate" window, so
  * clicking it never takes the keyboard focus from the game. Its position is remembered.
  */
 public final class ControlPanel {
@@ -51,6 +54,9 @@ public final class ControlPanel {
     private final Runnable onStartStop;
     private final Runnable onMainWindow;
     private final Map<Feature, Button> switches = new EnumMap<>(Feature.class);
+    /** Features switched off from this panel since it was opened: kept visible so they can be switched back on. */
+    private final Set<Feature> offHere = EnumSet.noneOf(Feature.class);
+    private final Label noFeature = new Label("Açık özellik yok");
     private final Circle dot = new Circle(6, Color.web("#71717a"));
     private final Label state = new Label("HAZIR");
     private final ProgressBar hpBar = new ProgressBar(0);
@@ -87,6 +93,7 @@ public final class ControlPanel {
 
     public void hide() {
         if (stage != null) stage.hide();
+        offHere.clear();
     }
 
     /** Status from the main window's snapshot rendering (FX thread); hp / mp as "85%" or "--%". */
@@ -119,12 +126,22 @@ public final class ControlPanel {
 
     private void refreshSwitches() {
         Map<Feature, AppContext.Hotkey> keys = ctx.featureHotkeys();
+        boolean any = false;
         for (var e : switches.entrySet()) {
             boolean on = ctx.featureOn(e.getKey());
+            if (on) offHere.remove(e.getKey());
+            boolean visible = on || offHere.contains(e.getKey());
+            any |= visible;
+            Button b = e.getValue();
+            b.setVisible(visible);
+            b.setManaged(visible);
             AppContext.Hotkey hk = keys.get(e.getKey());
-            e.getValue().setText((on ? "✓ " : "✗ ") + e.getKey().label() + (hk == null ? "" : "   " + hk));
-            e.getValue().setStyle(FEATURE_BASE + (on ? ON : OFF));
+            b.setText((on ? "✓ " : "✗ ") + e.getKey().label() + (hk == null ? "" : "  " + hk));
+            b.setStyle(FEATURE_BASE + (on ? ON : OFF));
         }
+        noFeature.setVisible(!any);
+        noFeature.setManaged(!any);
+        if (stage != null) stage.sizeToScene();
     }
 
     private void create() {
@@ -146,11 +163,16 @@ public final class ControlPanel {
         top.setAlignment(Pos.CENTER_LEFT);
 
         FlowPane features = new FlowPane(6, 6);
-        features.setPrefWrapLength(470);
+        features.setPrefWrapLength(420);
+        noFeature.setStyle("-fx-text-fill: #a1a1aa; -fx-font-size: 12px;");
+        features.getChildren().add(noFeature);
         for (Feature f : Feature.values()) {
             Button b = new Button(f.label());
             b.setTooltip(new Tooltip(f.label() + " özelliğini aç / kapat"));
-            b.setOnAction(e -> Thread.ofVirtual().start(() -> ctx.toggleFeature(f)));
+            b.setOnAction(e -> {
+                if (ctx.featureOn(f)) offHere.add(f);
+                Thread.ofVirtual().start(() -> ctx.toggleFeature(f));
+            });
             switches.put(f, b);
             features.getChildren().add(b);
         }
@@ -166,12 +188,11 @@ public final class ControlPanel {
         actions.setAlignment(Pos.CENTER_LEFT);
 
         last.setStyle("-fx-text-fill: #a1a1aa; -fx-font-size: 11px;");
-        last.setMaxWidth(470);
-        Label hint = small("Sürükleyerek taşıyın · panele tıklamak oyundaki odağı bozmaz");
+        last.setMaxWidth(420);
+        Tooltip.install(state, new Tooltip("Sürükleyerek taşıyın · panele tıklamak oyundaki odağı bozmaz"));
 
-        VBox box = new VBox(8, top, features, actions, last, hint);
+        VBox box = new VBox(8, top, features, actions, last);
         box.setPadding(new Insets(10, 12, 10, 12));
-        box.setPrefWidth(500);
         box.setStyle("-fx-background-color: rgba(18,18,20,0.92); -fx-background-radius: 10;"
                 + " -fx-border-color: rgba(255,255,255,0.18); -fx-border-radius: 10;");
         box.setOnMousePressed(e -> {
