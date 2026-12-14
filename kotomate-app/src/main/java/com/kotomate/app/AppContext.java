@@ -1771,12 +1771,60 @@ public class AppContext {
         if (coordReaderTriedMs >= 0 && now - coordReaderTriedMs < 5_000) return null;
         coordReaderTriedMs = now;
         try {
+            installBundledDigits(coordDigitsDir());
             r = com.kotomate.vision.DigitTemplateCoordReader.fromFolder(coordDigitsDir());
             coordReader = r;
             return r;
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Copies the digit pictures shipped with the app into {@code dir} when it has none yet (a fresh PC or a virtual
+     * machine), so the coordinate reader works without cutting templates first. Existing files are never replaced.
+     */
+    static void installBundledDigits(Path dir) {
+        try {
+            for (int i = 0; i <= 9; i++) {
+                Path f = dir.resolve(i + ".png");
+                if (java.nio.file.Files.exists(f)) continue;
+                try (var in = AppContext.class.getResourceAsStream("/coord-digits/" + i + ".png")) {
+                    if (in == null) return;
+                    java.nio.file.Files.createDirectories(dir);
+                    java.nio.file.Files.copy(in, f);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.warn("Koordinat", "rakam şablonları kopyalanamadı: " + e.getMessage());
+        }
+    }
+
+    /** Why the coordinate cannot be read right now, or null when it reads fine. Turkish, for the UI. */
+    public String coordProblem() {
+        int[] client = gameClient();
+        if (client == null) return "Oyun penceresi bulunamadı (başlıkta \"" + com.kotomate.input.WindowControl.GAME_TITLE
+                + "\" geçen pencere yok)";
+        if (coordReader() == null) return "Rakam şablonları yüklenemedi (" + coordDigitsDir() + ")";
+        if (readPlayerCoord().isPresent()) return null;
+        return "Koordinat yazısı okunamadı: \"Koordinat Alanı Seç\" ile sadece sayıların olduğu yeri seç";
+    }
+
+    /**
+     * Saves a box drawn around the coordinate text (screen coordinates) as the coordinate region, relative to the
+     * game window, then tries one read. Returns a short Turkish result for the UI.
+     */
+    public synchronized String onCoordRegionPicked(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null) return "Seçim iptal";
+        int[] client = gameClient();
+        if (client == null) return "Oyun penceresi bulunamadı; alan kaydedilmedi";
+        Rect r = new Rect(sel.screenX() - client[0], sel.screenY() - client[1], sel.width(), sel.height());
+        updateProfile(profile.withRoute(profile.route().withCoordRegion(r)));
+        var c = readPlayerCoord();
+        String msg = c.isPresent() ? "Koordinat alanı kaydedildi, okunan: " + c.get().x() + ", " + c.get().y()
+                : "Koordinat alanı kaydedildi ama okunamadı; sadece sayıları kapsayacak şekilde tekrar seç";
+        Log.info("Koordinat", msg + " (alan " + r + ")");
+        return msg;
     }
 
     /** Screen rectangle {x, y, w, h} of the game's client area, or null when the game window is not found. */

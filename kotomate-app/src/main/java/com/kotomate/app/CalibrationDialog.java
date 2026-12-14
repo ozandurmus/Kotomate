@@ -564,6 +564,7 @@ public final class CalibrationDialog {
 
         Stage stage = new Stage();
         stage.setTitle(fixedName == null ? "Canavar İsmi Seç"
+                : "koordinat".equals(fixedName) ? "Koordinat Yazısını Seç (sadece sayıları çevreleyin, örn. 637, 105)"
                 : "chat".equals(fixedName) ? "Chat Bölgesi Seç"
                 : "party".equals(fixedName) ? "Parti Listesi Bölgesi Seç (tüm isimleri kapsayın)"
                 : "isim".equals(fixedName) ? "Parti Listesinde İsmi Seç (sadece yazıyı çevreleyin)"

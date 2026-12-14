@@ -61,7 +61,13 @@ public final class FarmView extends ProfileView {
     private final Node asasCombo;
     private final Node node;
 
-    public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint) {
+    /** Result of a coordinate-region pick, shown under the centre buttons (FX thread). */
+    public void showCoordNote(String msg) {
+        asasCenter.setText(msg);
+    }
+
+    public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint,
+                    Runnable onPickCoordRegion) {
         super(ctx, sink);
         mainBar.setOnAction(e -> commit());
         farmEnabled.setOnAction(e -> commit());
@@ -109,7 +115,8 @@ public final class FarmView extends ProfileView {
         Button setCenter = tonal("Merkez Belirle (şu anki yer)", () -> {
             var here = ctx.readPlayerCoord();
             if (here.isEmpty()) {
-                asasCenter.setText("Koordinat okunamadı (oyun açık mı, koordinat yazısı görünüyor mu?)");
+                String why = ctx.coordProblem();
+                asasCenter.setText(why != null ? why : "Koordinat okunamadı, tekrar dene");
                 return;
             }
             Profile p = ctx.profile();
@@ -144,7 +151,8 @@ public final class FarmView extends ProfileView {
                 row(10, asasDefend, new Label("Darbe sonrası ms"), asasDefendMs,
                         muted("(listede olmayan mob vuruyorsa Z ile seçer, ismi kaybolana / değişene kadar ona vurur; "
                                 + "hedef alanı seçili değilse can bu süre düşmeyince bırakır)")),
-                row(10, setCenter, clearCenter, asasCenter),
+                row(10, tonal("Koordinat Alanı Seç", onPickCoordRegion), setCenter, clearCenter),
+                asasCenter,
                 row(10, new Label("Merkezden en fazla (birim)"), asasLeash,
                         muted("(savaş yokken bundan uzaktaysa merkeze yürüyerek döner; koşarken ~4 birim/sn)")),
                 asasRows, row(8, addAsasSkill, reset));

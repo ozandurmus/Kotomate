@@ -103,6 +103,8 @@ public class MainWindow {
     private Runnable onPickMob;
     private Runnable onPickNovaPoint;
     private Runnable onPickChatRegion;
+    private Runnable onPickCoordRegion;
+    private FarmView farmView;
     private Consumer<String> onPickPartySlot;
     private Runnable onPickPartyRegion;
     private BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker;
@@ -111,7 +113,8 @@ public class MainWindow {
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
         Consumer<Profile> sink = this::push;
-        FarmView farm = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint));
+        FarmView farm = farmView = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint),
+                () -> run(onPickCoordRegion));
         BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pick = (title, cb) -> {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
@@ -581,6 +584,15 @@ public class MainWindow {
 
     public void setOnPickNovaPoint(Runnable onPickNovaPoint) {
         this.onPickNovaPoint = onPickNovaPoint;
+    }
+
+    /** Shows the result of a coordinate-region pick under the Asas centre buttons (FX thread). */
+    public void showCoordNote(String msg) {
+        if (farmView != null) farmView.showCoordNote(msg);
+    }
+
+    public void setOnPickCoordRegion(Runnable onPickCoordRegion) {
+        this.onPickCoordRegion = onPickCoordRegion;
     }
 
     public void setOnPickChatRegion(Runnable onPickChatRegion) {

@@ -63,6 +63,11 @@ public class Main extends Application {
         window.setOnPickNovaPoint(() -> calibDialog.showForPoint("Nova Düşme Noktası Seç",
                 pt -> Thread.ofVirtual().start(() -> context.onNovaPointPicked(pt))));
 
+        window.setOnPickCoordRegion(() -> calibDialog.showForBar("koordinat",
+                sel -> Thread.ofVirtual().start(() -> {
+                    String msg = context.onCoordRegionPicked(sel);
+                    Platform.runLater(() -> window.showCoordNote(msg));
+                })));
         window.setOnPickChatRegion(() -> calibDialog.showForBar("chat",
                 sel -> Thread.ofVirtual().start(() -> context.onChatRegionCalibrated(sel))));
         window.setOnPickPartyRegion(() -> calibDialog.showForBar("party",
