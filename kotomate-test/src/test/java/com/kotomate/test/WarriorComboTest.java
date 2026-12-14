@@ -1,0 +1,223 @@
+package com.kotomate.test;
+
+import com.kotomate.core.action.Action;
+import com.kotomate.core.action.ActionQueue;
+import com.kotomate.core.config.ProfileConfig;
+import com.kotomate.core.config.ProfileConfig.AsasConfig;
+import com.kotomate.core.config.ProfileConfig.FarmConfig;
+import com.kotomate.core.config.ProfileConfig.MobTarget;
+import com.kotomate.core.config.ProfileConfig.SkillSlot;
+import com.kotomate.core.config.ProfileConfig.WarriorConfig;
+import com.kotomate.core.fsm.FSMState;
+import com.kotomate.core.snapshot.Snapshot;
+import com.kotomate.input.InputProvider;
+import com.kotomate.input.KeyCode;
+import com.kotomate.modules.MeleeComboModule;
+import com.kotomate.modules.WarriorComboModule;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class WarriorComboTest {
+    private static final class RecordingInput implements InputProvider {
+        final List<KeyCode> taps = new ArrayList<>();
+
+        @Override
+        public void pressKey(KeyCode key) {
+            taps.add(key);
+        }
+
+        @Override
+        public void releaseKey(KeyCode key) {
+        }
+    }
+
+    private static final List<SkillSlot> SKILLS = List.of(
+            new SkillSlot("Hash", "F1", "DIGIT_1", 3_100, true),
+            new SkillSlot("off", "F1", "DIGIT_9", 0, false),
+            new SkillSlot("Pierce", "F2", "DIGIT_3", 500, true));
+
+    private static Snapshot snap(long ts) {
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, Map.of("hp", 1.0), null, null, 0);
+    }
+
+    private static Snapshot icons(long ts, Map<String, Double> slots) {
+        Map<String, Double> bars = new HashMap<>();
+        bars.put("hp", 1.0);
+        slots.forEach((k, v) -> bars.put(MeleeComboModule.SLOT_PROBE + k, v));
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, bars, null, null, 0);
+    }
+
+    private static FarmConfig farm() {
+        return new FarmConfig(true, true, 300, 950, false, null, List.of(), List.<MobTarget>of());
+    }
+
+    private static AsasConfig combo(List<SkillSlot> skills, boolean z, long gap, long wait, boolean read) {
+        return new AsasConfig(true, skills, z, true, gap, wait, 1_500, false, 4_000, null, 15, read,
+                new ProfileConfig.Point2D(37, 240), new ProfileConfig.Point2D(0, 37), "F1", 0.90, true);
+    }
+
+    private static WarriorConfig warrior(List<SkillSlot> skills, int r, boolean idle, List<SkillSlot> buffs) {
+        return new WarriorConfig(combo(skills, false, 100, 450, false), r, 150, idle, buffs);
+    }
+
+    private static void runAll(ActionQueue q) {
+        Action a;
+        while ((a = q.poll()) != null) a.action().run();
+    }
+
+    private static List<KeyCode> turn(WarriorComboModule m, RecordingInput in, ActionQueue q, Snapshot s) {
+        in.taps.clear();
+        m.evaluate(s, q);
+        runAll(q);
+        return new ArrayList<>(in.taps);
+    }
+
+    @Test
+    void aTurnIsSkillThenTheConfiguredNumberOfRWithTheirGap() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig w = warrior(SKILLS, 2, true, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0), q);
+        runAll(q);
+        // "2rr": no R before the skill (that is the assassin turn), two R after it.
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R, KeyCode.R), in.taps);
+        assertEquals(List.of(150L, 150L, 450L), waits);
+        assertEquals("WarriorComboModule", m.name());
+    }
+
+    @Test
+    void zeroRAndZBeforeTheSkill() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = new WarriorConfig(combo(SKILLS, true, 100, 450, false), 0, 150, true, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        assertEquals(List.of(KeyCode.Z, KeyCode.F1, KeyCode.DIGIT_1), turn(m, in, new ActionQueue(8), snap(0)));
+    }
+
+    @Test
+    void rCountAndSkillWaitAreClamped() {
+        WarriorConfig w = new WarriorConfig(combo(SKILLS, false, 100, 50, false), 9, -5, true, null);
+        assertEquals(WarriorConfig.MAX_R, w.rCount());
+        assertEquals(0, w.rGapMs());
+        assertEquals(WarriorConfig.MIN_SKILL_WAIT_MS, w.combo().skillWaitMs());
+        assertEquals(0, new WarriorConfig(null, -1, 0, true, null).rCount());
+    }
+
+    @Test
+    void priorityOrderWithFallbackCooldownsAndRWhileNothingIsReady() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = warrior(SKILLS, 1, true, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        List<String> picks = new ArrayList<>();
+        for (long t = 0; t <= 3_200; t += 400) {
+            List<KeyCode> k = turn(m, in, q, snap(t));
+            picks.add(k.contains(KeyCode.DIGIT_1) ? "Hash" : k.contains(KeyCode.DIGIT_3) ? "Pierce"
+                    : k.equals(List.of(KeyCode.R)) ? "R" : k.toString());
+        }
+        // Hash at 0 (3.1 s), Pierce (0.5 s) whenever it is over, R alone in between, Hash again from 3.1 s.
+        assertEquals(List.of("Hash", "Pierce", "R", "Pierce", "R", "Pierce", "R", "Pierce", "Hash"), picks);
+    }
+
+    @Test
+    void withoutRSpamNothingIsPressedWhileNoSkillIsReady() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = warrior(List.of(SKILLS.get(0)), 1, false, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, snap(0));
+        assertEquals(List.of(), turn(m, in, q, snap(1_000)));
+        assertEquals(0, q.size());
+    }
+
+    @Test
+    void buffsAreRecastJustBeforeTheirIntervalEnds() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> buffs = List.of(new SkillSlot("Berserker", "F3", "DIGIT_1", 20_000, true),
+                new SkillSlot("Gain", "F3", "DIGIT_2", 60_000, false));
+        WarriorConfig w = warrior(List.of(SKILLS.get(0)), 1, true, buffs);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        // The buff goes first, as a turn of its own (no R), then the attack.
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_1), turn(m, in, q, snap(0)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(500)));
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(19_000)));
+        // 20 s - 0.5 s lead: pressed again at 19.5 s (the switched-off Gain never is).
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_1), turn(m, in, q, snap(19_500)));
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, snap(19_600)));
+    }
+
+    @Test
+    void barKeyOnlyWhenTheBarChanges() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> skills = List.of(new SkillSlot("A", "F1", "DIGIT_1", 5_000, true),
+                new SkillSlot("B", "F1", "DIGIT_2", 5_000, true),
+                new SkillSlot("C", "F2", "DIGIT_3", 5_000, true));
+        WarriorConfig w = warrior(skills, 1, true, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(0)));
+        assertEquals(List.of(KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(500)));
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(1_000)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(6_000)));
+    }
+
+    @Test
+    void aDarkIconIsNotSpammedEvenWhenItsFallbackCooldownIsOver() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> one = List.of(new SkillSlot("Hash", "F1", "DIGIT_1", 500, true));
+        WarriorConfig w = new WarriorConfig(combo(one, false, 100, 450, true), 1, 150, true, List.of());
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertTrue(turn(m, in, q, icons(0, Map.of("DIGIT_1", 0.97))).contains(KeyCode.DIGIT_1));
+        // Timer (0.5 s) over but the icon is dark: only R.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(1_000, Map.of("DIGIT_1", 0.30))));
+        // Bright again: pressed.
+        assertTrue(turn(m, in, q, icons(1_500, Map.of("DIGIT_1", 0.97))).contains(KeyCode.DIGIT_1));
+    }
+
+    @Test
+    void offWhenTheWarriorIsNotActive() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = warrior(SKILLS, 1, true, List.of()).withActive(false);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0), q);
+        assertEquals(0, q.size());
+    }
+
+    @Test
+    void settingsSurviveSaveAndLoadAndDefaultsAreSane(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        WarriorConfig w = new WarriorConfig(combo(SKILLS, false, 120, 500, true).withCenter(
+                new ProfileConfig.Point2D(5, 6)), 3, 180, false,
+                List.of(new SkillSlot("Berserker", "F3", "DIGIT_1", 20_000, true)));
+        ProfileConfig.Profile p = ProfileConfig.defaultProfile().withWarrior(w);
+        ProfileConfig.save(p, file);
+        ProfileConfig.Profile back = ProfileConfig.load(file);
+        assertEquals(w, back.warrior());
+        assertEquals(p.asas(), back.asas()); // the assassin keeps its own keys
+
+        WarriorConfig d = ProfileConfig.defaultProfile().warrior();
+        assertFalse(d.active());
+        assertEquals(1, d.rCount());
+        assertEquals(450, d.combo().skillWaitMs());
+        assertTrue(d.rSpamIdle());
+        assertEquals("Mangling (50)", d.combo().skills().get(0).name());
+        assertEquals(3_100, d.combo().skills().get(0).cooldownMs());
+        assertTrue(d.combo().skills().stream().anyMatch(s -> s.name().startsWith("Pierce") && s.cooldownMs() == 500));
+        assertTrue(d.buffs().stream().noneMatch(SkillSlot::enabled));
+        // An old profile without warrior keys loads the defaults.
+        ProfileConfig.save(ProfileConfig.defaultProfile(), file);
+        assertEquals(d, ProfileConfig.load(file).warrior());
+    }
+}

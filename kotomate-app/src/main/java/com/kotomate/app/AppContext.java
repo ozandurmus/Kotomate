@@ -24,6 +24,8 @@ import com.kotomate.input.RobotInputProvider;
 import com.kotomate.modules.AutomationModule;
 import com.kotomate.modules.InventoryGate;
 import com.kotomate.modules.AsasComboModule;
+import com.kotomate.modules.MeleeComboModule;
+import com.kotomate.modules.WarriorComboModule;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PartyNameMatcher;
@@ -125,6 +127,7 @@ public class AppContext {
     private volatile boolean attackHeld;
     private volatile MageFarmComboModule farmModule;
     private volatile AsasComboModule asasModule;
+    private volatile WarriorComboModule warriorModule;
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
@@ -136,6 +139,8 @@ public class AppContext {
     private volatile CapturedFrame vipEmptySample;
     /** Learned "ready" icon of each Asas skill bar slot, by slot key (asas_slot_DIGIT_1 ...). */
     private final Map<String, CapturedFrame> asasSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Learned "ready" icon of each Warrior skill bar slot, by slot key (warrior_slot_DIGIT_1 ...). */
+    private final Map<String, CapturedFrame> warriorSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
     private volatile CapturedFrame inventoryAnchorSample;
     static final String INVENTORY_ANCHOR_TEMPLATE = "inv_anchor";
@@ -221,6 +226,8 @@ public class AppContext {
         for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
             CapturedFrame s = loadSample(asasSlotTemplate(k));
             if (s != null) asasSlotSamples.put(k, s);
+            CapturedFrame w = loadSample(warriorSlotTemplate(k));
+            if (w != null) warriorSlotSamples.put(k, w);
         }
         rebuildModules(true);
 
@@ -664,14 +671,15 @@ public class AppContext {
             ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
             out.put(VipStorageModule.PROBE, SlotProbe.similarity(frame, c.x(), c.y(), empty));
         }
-        ProfileConfig.AsasConfig a = profile.asas();
+        ProfileConfig.AsasConfig a = meleeCombo();
+        Map<String, CapturedFrame> samples = slotSamples();
         if (a.active() && a.readCooldown() && a.barCalibrated()) {
             for (ProfileConfig.SkillSlot s : a.skills()) {
                 if (!s.enabled() || !s.barKey().equals(a.readBar())) continue;
-                CapturedFrame sample = asasSlotSamples.get(s.slotKey());
+                CapturedFrame sample = samples.get(s.slotKey());
                 ProfileConfig.Point2D c = a.slotCenter(s.slotKey());
                 if (sample == null || c == null) continue;
-                out.put(AsasComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
+                out.put(MeleeComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
             }
         }
         return out;
@@ -683,12 +691,38 @@ public class AppContext {
         return "asas_slot_" + slotKey;
     }
 
+    static String warriorSlotTemplate(String slotKey) {
+        return "warrior_slot_" + slotKey;
+    }
+
+    /** The Warrior class is picked on the Farm page (the skill bar tools then work on its settings). */
+    public boolean warriorSelected() {
+        return profile.warrior().active() && !profile.asas().active();
+    }
+
+    /** Shared melee settings of the picked class: Warrior's when it is picked, else Asas'. */
+    private ProfileConfig.AsasConfig meleeCombo() {
+        return warriorSelected() ? profile.warrior().combo() : profile.asas();
+    }
+
+    private ProfileConfig.Profile withMeleeCombo(ProfileConfig.AsasConfig c) {
+        return warriorSelected() ? profile.withWarrior(profile.warrior().withCombo(c)) : profile.withAsas(c);
+    }
+
+    private Map<String, CapturedFrame> slotSamples() {
+        return warriorSelected() ? warriorSlotSamples : asasSlotSamples;
+    }
+
+    private String slotTemplate(String slotKey) {
+        return warriorSelected() ? warriorSlotTemplate(slotKey) : asasSlotTemplate(slotKey);
+    }
+
     /** Skill bar calibration: {@code which} 1 sets slot 1's centre, 2 sets the spacing from slot 1 to slot 2. */
     public synchronized String onAsasSlotPicked(int which, ProfileConfig.Point2D pt) {
         if (pt == null) return "Seçim iptal";
-        ProfileConfig.AsasConfig a = profile.asas();
+        ProfileConfig.AsasConfig a = meleeCombo();
         if (which == 1) {
-            updateProfile(profile.withAsas(a.withBarSlot1(pt)));
+            updateProfile(withMeleeCombo(a.withBarSlot1(pt)));
             return "1. slot kaydedildi (" + pt.x() + ", " + pt.y() + ")";
         }
         if (a.barSlot1() == null) return "Önce 1. slotu seç";
@@ -699,7 +733,7 @@ public class AppContext {
         // drift the later slots sideways.
         ProfileConfig.Point2D step = Math.abs(dx) >= Math.abs(dy) ? new ProfileConfig.Point2D(dx, 0)
                 : new ProfileConfig.Point2D(0, dy);
-        updateProfile(profile.withAsas(a.withSlotStep(step)));
+        updateProfile(withMeleeCombo(a.withSlotStep(step)));
         return "Slot aralığı " + (step.x() != 0 ? step.x() + " px yatay" : step.y() + " px dikey");
     }
 
@@ -709,7 +743,7 @@ public class AppContext {
      * Never call on the FX thread.
      */
     public int learnAsasSlots() {
-        ProfileConfig.AsasConfig a = profile.asas();
+        ProfileConfig.AsasConfig a = meleeCombo();
         if (!a.barCalibrated()) return -1;
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return -2;
@@ -720,14 +754,14 @@ public class AppContext {
             CapturedFrame sample = SlotProbe.cropCentered(frame, c.x(), c.y(), size, size);
             if (sample == null) continue;
             try {
-                FrameSaver.save(sample, asasSlotTemplate(k));
+                FrameSaver.save(sample, slotTemplate(k));
             } catch (IOException e) {
                 Log.error("AppContext", "skill ikonu kaydedilemedi: " + e.getMessage(), e);
             }
-            asasSlotSamples.put(k, sample);
+            slotSamples().put(k, sample);
             n++;
         }
-        Log.info("AppContext", n + " Asas skill ikonu öğrenildi");
+        Log.info("AppContext", n + (warriorSelected() ? " Warrior" : " Asas") + " skill ikonu öğrenildi");
         notifyProfile(profile);
         return n;
     }
@@ -735,12 +769,13 @@ public class AppContext {
     /** Live similarity of each learned slot to its ready icon (slot key -> 0..1). Never call on the FX thread. */
     public Map<String, Double> previewAsasSlots() {
         Map<String, Double> out = new java.util.LinkedHashMap<>();
-        ProfileConfig.AsasConfig a = profile.asas();
-        if (!a.barCalibrated() || asasSlotSamples.isEmpty()) return out;
+        ProfileConfig.AsasConfig a = meleeCombo();
+        Map<String, CapturedFrame> samples = slotSamples();
+        if (!a.barCalibrated() || samples.isEmpty()) return out;
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return out;
         for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
-            CapturedFrame sample = asasSlotSamples.get(k);
+            CapturedFrame sample = samples.get(k);
             ProfileConfig.Point2D c = a.slotCenter(k);
             if (sample != null && c != null) out.put(k, SlotProbe.similarity(frame, c.x(), c.y(), sample));
         }
@@ -749,7 +784,7 @@ public class AppContext {
 
     /** Number of slot icons learned so far. */
     public int asasSlotsLearned() {
-        return asasSlotSamples.size();
+        return slotSamples().size();
     }
 
     /** One live probe reading for the UI: the sampled square, its value and whether setup is complete. */
@@ -1656,6 +1691,10 @@ public class AppContext {
             asasModule.setTargetPlate(this::targetPlate);
             asasModule.setHome(this::readPlayerCoord, newClickWalker());
             asasModule.setActiveBar(dryRunInput::lastBarKey);
+            warriorModule = new WarriorComboModule(inputProvider, () -> profile.farm(), () -> profile.warrior());
+            warriorModule.setTargetPlate(this::targetPlate);
+            warriorModule.setHome(this::readPlayerCoord, newClickWalker());
+            warriorModule.setActiveBar(dryRunInput::lastBarKey);
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);
@@ -1670,7 +1709,8 @@ public class AppContext {
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
             repairRouteModule = newRepairRouteModule();
-            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, tpModule, repairModule,
+            modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, warriorModule, tpModule,
+                    repairModule,
                     vipModule, weaponSwapModule, repairRouteModule));
         } else {
             modules.set(0, hpPotModule);
@@ -1794,7 +1834,8 @@ public class AppContext {
 
     private boolean profileEnabled(AutomationModule m) {
         // While the repair trip runs only the potions and the trip itself act.
-        if (repairRouteActive() && (m == farmModule || m == asasModule || m == tpModule || m == repairModule || m == vipModule
+        if (repairRouteActive() && (m == farmModule || m == asasModule || m == warriorModule || m == tpModule
+                || m == repairModule || m == vipModule
                 || m == weaponSwapModule)) {
             return false;
         }
@@ -1802,10 +1843,13 @@ public class AppContext {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == minorPotModule) return profile.supply().minor().enabled();
-        if ((m == farmModule || m == asasModule) && attackHeld) return false;
+        if ((m == farmModule || m == asasModule || m == warriorModule) && attackHeld) return false;
         // Farm is either mage or assassin: the Farm page's class choice picks which engine presses keys.
-        if (m == farmModule) return profile.farm().enabled() && !profile.asas().active();
+        if (m == farmModule) {
+            return profile.farm().enabled() && !profile.asas().active() && !profile.warrior().active();
+        }
         if (m == asasModule) return profile.farm().enabled() && profile.asas().active();
+        if (m == warriorModule) return profile.farm().enabled() && warriorSelected();
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();

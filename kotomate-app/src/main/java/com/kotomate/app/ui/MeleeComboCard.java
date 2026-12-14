@@ -1,0 +1,378 @@
+package com.kotomate.app.ui;
+
+import com.kotomate.app.AppContext;
+import com.kotomate.app.CalibrationDialog.PointPick;
+import com.kotomate.core.config.ProfileConfig.AsasConfig;
+import com.kotomate.core.config.ProfileConfig.Point2D;
+import com.kotomate.core.config.ProfileConfig.Profile;
+import com.kotomate.core.config.ProfileConfig.SkillSlot;
+import com.kotomate.core.config.ProfileConfig.WarriorConfig;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+import static com.kotomate.app.ui.UiKit.*;
+
+/**
+ * Farm page card of one melee class on the shared engine (Asas, Warrior): Z / R / timing, target search, defence,
+ * farm centre, skill bar icon reading and the cooldown priority skill list. The Warrior card adds R count / R gap /
+ * R while idle and the timed buff list, and hides the Asas "R after skill" box.
+ */
+final class MeleeComboCard {
+    private final AppContext ctx;
+    private final boolean warrior;
+    private final Function<Profile, AsasConfig> get;
+    private final BiFunction<Profile, AsasConfig, Profile> set;
+    private final Consumer<Profile> push;
+    private final Runnable commit;
+    private final BooleanSupplier refreshing;
+    private final Supplier<String> mainBar;
+    private final Supplier<List<SkillSlot>> defaultSkills;
+
+    private final VBox rows = new VBox(6);
+    private final List<SkillSlot> model = new ArrayList<>();
+    private final CheckBox z = new CheckBox("Skillden önce Z");
+    private final CheckBox r = new CheckBox("Skillden sonra R");
+    private final TextField gap = new TextField();
+    private final TextField wait = new TextField();
+    private final TextField search = new TextField();
+    private final CheckBox defend = new CheckBox("Canım azalırken saldırana karşılık ver");
+    private final TextField defendMs = new TextField();
+    private final TextField leash = new TextField();
+    private final Label center = new Label();
+    private final CheckBox read = new CheckBox("Cooldown'u skill barından oku");
+    private final ComboBox<String> readBar = combo(BAR_KEYS);
+    private final TextField threshold = new TextField();
+    private final CheckBox barOnChange = new CheckBox("F tuşuna sadece bar değişince bas");
+    private final Label barState = new Label();
+    private final Label live = muted("");
+    // Warrior only
+    private final TextField rCount = new TextField();
+    private final TextField rGap = new TextField();
+    private final CheckBox rIdle = new CheckBox("Hazır skill yokken R vur");
+    private final VBox buffRows = new VBox(6);
+    private final List<SkillSlot> buffModel = new ArrayList<>();
+    private final Node node;
+
+    MeleeComboCard(AppContext ctx, String titleText, String helpText, boolean warrior,
+                   Function<Profile, AsasConfig> get, BiFunction<Profile, AsasConfig, Profile> set,
+                   Consumer<Profile> push, Runnable commit, BooleanSupplier refreshing, Supplier<String> mainBar,
+                   Supplier<List<SkillSlot>> defaultSkills, Supplier<List<SkillSlot>> defaultBuffs,
+                   Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint) {
+        this.ctx = ctx;
+        this.warrior = warrior;
+        this.get = get;
+        this.set = set;
+        this.push = push;
+        this.commit = commit;
+        this.refreshing = refreshing;
+        this.mainBar = mainBar;
+        this.defaultSkills = defaultSkills;
+
+        z.setOnAction(e -> commit.run());
+        r.setOnAction(e -> commit.run());
+        onCommit(gap, commit);
+        onCommit(wait, commit);
+        onCommit(search, commit);
+        defend.setOnAction(e -> commit.run());
+        onCommit(defendMs, commit);
+        defendMs.setPrefColumnCount(5);
+        onCommit(leash, commit);
+        leash.setPrefColumnCount(4);
+        Button setCenter = tonal("Merkez Belirle (şu anki yer)", () -> {
+            var here = ctx.readPlayerCoord();
+            if (here.isEmpty()) {
+                String why = ctx.coordProblem();
+                center.setText(why != null ? why : "Koordinat okunamadı, tekrar dene");
+                return;
+            }
+            Profile p = ctx.profile();
+            push.accept(set.apply(p, get.apply(p).withCenter(new Point2D(here.get().x(), here.get().y()))));
+        });
+        Button clearCenter = danger("Merkezi Sil", () -> {
+            Profile p = ctx.profile();
+            push.accept(set.apply(p, get.apply(p).withCenter(null)));
+        });
+        search.setPrefColumnCount(5);
+        gap.setPrefColumnCount(5);
+        wait.setPrefColumnCount(5);
+        Button addSkill = tonal("+ Skill Ekle", () -> {
+            model.add(new SkillSlot("Yeni Skill", mainBar.get(), "DIGIT_1", warrior ? 3_100 : 5000, true));
+            rebuildRows();
+            commit.run();
+        });
+        Button reset = tonal("Varsayılan Skiller", () -> {
+            model.clear();
+            model.addAll(defaultSkills.get());
+            rebuildRows();
+            commit.run();
+        });
+        read.setOnAction(e -> commit.run());
+        readBar.setOnAction(e -> commit.run());
+        barOnChange.setOnAction(e -> commit.run());
+        onCommit(threshold, commit);
+        threshold.setPrefColumnCount(4);
+        Button pickSlot1 = tonal("Bar 1. Slotu Seç", () -> pickPoint.accept("Skill Barında 1. Slotun Ortası",
+                pick -> Thread.ofVirtual().start(() -> {
+                    String msg = ctx.onAsasSlotPicked(1, pick.screen());
+                    javafx.application.Platform.runLater(() -> barState.setText(msg));
+                })));
+        Button pickSlot2 = tonal("Bar 2. Slotu Seç", () -> pickPoint.accept("Skill Barında 2. Slotun Ortası",
+                pick -> Thread.ofVirtual().start(() -> {
+                    String msg = ctx.onAsasSlotPicked(2, pick.screen());
+                    javafx.application.Platform.runLater(() -> barState.setText(msg));
+                })));
+        Button learnIcons = tonal("Hazır İkonları Öğren", () -> {
+            barState.setText("Öğreniliyor...");
+            Thread.ofVirtual().start(() -> {
+                int n = ctx.learnAsasSlots();
+                String msg = n == -1 ? "Önce 1. ve 2. slotu seç"
+                        : n == -2 ? "Ekran yakalanamadı"
+                        : n == 0 ? "Hiç slot öğrenilemedi (slotlar ekranın dışında mı?)"
+                        : n + " slot öğrenildi";
+                javafx.application.Platform.runLater(() -> barState.setText(msg));
+            });
+        });
+        Label readHelp = muted("Bekleme süresini saatle tahmin etmek yerine skill ikonuna bakar. 1) Skill barında "
+                + "1. ve 2. slotun ortasını seç (yatay ya da dikey bar olur). 2) Bütün skiller hazırken (ikonlar "
+                + "parlak) \"Hazır İkonları Öğren\"e bas. Basılan ama ikonu kararmayan skill tekrar basılır, kararmış "
+                + "olan beklenir. Canlı değerlerde hazır skiller eşiğin üstünde, beklemedekiler altında olmalı. "
+                + "Sadece \"Okunacak bar\"daki skiller okunur, diğerleri süreyle devam eder.");
+        readHelp.setWrapText(true);
+        live.setWrapText(true);
+        VBox readBox = new VBox(6, row(10, read, new Label("Okunacak bar"), readBar, new Label("Eşik"),
+                threshold, barOnChange),
+                row(10, pickSlot1, pickSlot2, learnIcons), barState, live, readHelp);
+        Label help = muted(helpText);
+        help.setWrapText(true);
+
+        List<Node> parts = new ArrayList<>();
+        parts.add(title(titleText));
+        parts.add(help);
+        if (warrior) {
+            onCommit(rCount, commit);
+            onCommit(rGap, commit);
+            rIdle.setOnAction(e -> commit.run());
+            rCount.setPrefColumnCount(3);
+            rGap.setPrefColumnCount(5);
+            parts.add(row(10, z, new Label("Tuş arası ms"), gap, new Label("Skiller arası ms"), wait,
+                    muted("(en az " + WarriorConfig.MIN_SKILL_WAIT_MS + ")")));
+            parts.add(row(10, new Label("Skill sonrası R sayısı"), rCount, muted("(0-" + WarriorConfig.MAX_R + ")"),
+                    new Label("R arası ms"), rGap, rIdle));
+        } else {
+            parts.add(row(10, z, r, new Label("Tuş arası ms"), gap, new Label("Skill sonrası ms"), wait));
+        }
+        parts.add(row(10, new Label("Hedef arama Z aralığı ms"), search,
+                muted("(isim tutmazken Z ne sıklıkla basılsın; her Z karakteri o moba çevirir)")));
+        parts.add(row(10, defend, new Label("Darbe sonrası ms"), defendMs,
+                muted("(listede olmayan mob vuruyorsa Z ile seçer, ismi kaybolana / değişene kadar ona vurur; "
+                        + "hedef alanı seçili değilse can bu süre düşmeyince bırakır)")));
+        parts.add(row(10, tonal("Koordinat Alanı Seç", onPickCoordRegion), setCenter, clearCenter));
+        parts.add(center);
+        parts.add(row(10, new Label("Merkezden en fazla (birim)"), leash,
+                muted("(savaş yokken bundan uzaktaysa merkeze yürüyerek döner; koşarken ~4 birim/sn)")));
+        parts.add(readBox);
+        parts.add(rows);
+        parts.add(row(8, addSkill, reset));
+        if (warrior) {
+            Label buffHelp = muted("Buff: süre (sn) dolmadan ~0,5 sn önce tekrar basılır. Oyundaki buff süresini "
+                    + "yaz (Berserker 20 sn). Sadece \"Aktif\" olanlar basılır.");
+            buffHelp.setWrapText(true);
+            Button addBuff = tonal("+ Buff Ekle", () -> {
+                buffModel.add(new SkillSlot("Yeni Buff", mainBar.get(), "DIGIT_1", 20_000, true));
+                rebuildBuffRows();
+                commit.run();
+            });
+            Button resetBuffs = tonal("Varsayılan Bufflar", () -> {
+                buffModel.clear();
+                buffModel.addAll(defaultBuffs.get());
+                rebuildBuffRows();
+                commit.run();
+            });
+            parts.add(sectionLabel("Buff (süreli tekrar)"));
+            parts.add(buffHelp);
+            parts.add(buffRows);
+            parts.add(row(8, addBuff, resetBuffs));
+        }
+        node = card(parts.toArray(Node[]::new));
+    }
+
+    Node node() {
+        return node;
+    }
+
+    void showCoordNote(String msg) {
+        center.setText(msg);
+    }
+
+    /** Live similarity of each skill bar slot to its learned ready icon (FX thread). */
+    void showSlots(Map<String, Double> values, double th) {
+        if (values == null || values.isEmpty()) {
+            live.setText("");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Canlı:");
+        values.forEach((k, v) -> sb.append(' ').append(slotLabel(k)).append('=')
+                .append(String.format(java.util.Locale.ROOT, "%.2f", v)).append(v >= th ? "✓" : ""));
+        live.setText(sb.toString());
+    }
+
+    void setVisible(boolean v) {
+        node.setVisible(v);
+        node.setManaged(v);
+    }
+
+    /** Copies the class' settings into the controls (inside the page's refresh). */
+    void show(AsasConfig a) {
+        model.clear();
+        model.addAll(a.skills());
+        z.setSelected(a.zBeforeSkill());
+        r.setSelected(a.rAfterSkill());
+        gap.setText(Long.toString(a.keyGapMs()));
+        wait.setText(Long.toString(a.skillWaitMs()));
+        search.setText(Long.toString(a.searchZMs()));
+        defend.setSelected(a.defendWhenHit());
+        defendMs.setText(Long.toString(a.defendMs()));
+        leash.setText(Integer.toString(a.leashRadius()));
+        Point2D c = a.center();
+        center.setText(c == null ? "Merkez yok (geri dönme kapalı)" : "Merkez: " + c.x() + ", " + c.y());
+        read.setSelected(a.readCooldown());
+        readBar.setValue(a.readBar());
+        threshold.setText(String.format(java.util.Locale.ROOT, "%.2f", a.readyThreshold()));
+        barOnChange.setSelected(a.barKeyOnChange());
+        rebuildRows();
+    }
+
+    /** Bar calibration line; {@code learned} only counts when this card's class is the picked one. */
+    void showBarState(AsasConfig a, int learned) {
+        barState.setText(!a.barCalibrated() ? "Skill barı seçilmedi"
+                : "Bar: 1. slot " + a.barSlot1().x() + ", " + a.barSlot1().y() + " · aralık "
+                + (a.slotStep().x() != 0 ? a.slotStep().x() + " px yatay" : a.slotStep().y() + " px dikey")
+                + " · " + (learned == 0 ? "ikonlar öğrenilmedi" : learned + " ikon öğrenildi"));
+    }
+
+    void showWarrior(WarriorConfig w) {
+        show(w.combo());
+        rCount.setText(Integer.toString(w.rCount()));
+        rGap.setText(Long.toString(w.rGapMs()));
+        rIdle.setSelected(w.rSpamIdle());
+        buffModel.clear();
+        buffModel.addAll(w.buffs());
+        rebuildBuffRows();
+    }
+
+    /** The controls as the class' settings; {@code cur} gives what the card does not edit. */
+    AsasConfig read(AsasConfig cur, boolean active) {
+        int rc = warrior ? (int) parseD(rCount.getText(), 1) : -1;
+        boolean rAfter = warrior ? rc > 0 : r.isSelected();
+        return new AsasConfig(active, new ArrayList<>(model), z.isSelected(), rAfter,
+                (long) parseD(gap.getText(), cur.keyGapMs()),
+                (long) parseD(wait.getText(), cur.skillWaitMs()),
+                (long) parseD(search.getText(), cur.searchZMs()), defend.isSelected(),
+                (long) parseD(defendMs.getText(), cur.defendMs()), cur.center(),
+                (int) parseD(leash.getText(), cur.leashRadius()), read.isSelected(),
+                cur.barSlot1(), cur.slotStep(), valueOr(readBar, cur.readBar()),
+                parseD(threshold.getText().replace(',', '.'), cur.readyThreshold()),
+                barOnChange.isSelected());
+    }
+
+    WarriorConfig readWarrior(WarriorConfig cur, boolean active) {
+        return new WarriorConfig(read(cur.combo(), active), (int) parseD(rCount.getText(), cur.rCount()),
+                (long) parseD(rGap.getText(), cur.rGapMs()), rIdle.isSelected(), new ArrayList<>(buffModel));
+    }
+
+    private void rebuildRows() {
+        rows.getChildren().clear();
+        for (int i = 0; i < model.size(); i++) {
+            final int idx = i;
+            SkillSlot s = model.get(i);
+            Label no = new Label((i + 1) + ".");
+            no.setMinWidth(22);
+            Button up = new Button("↑");
+            Button down = new Button("↓");
+            up.setDisable(i == 0);
+            down.setDisable(i == model.size() - 1);
+            up.setOnAction(e -> move(model, idx, idx - 1, this::rebuildRows));
+            down.setOnAction(e -> move(model, idx, idx + 1, this::rebuildRows));
+            rows.getChildren().add(slotRow(model, idx, no, up, down, "CD ms", s.cooldownMs(), 1,
+                    this::rebuildRows));
+        }
+    }
+
+    private void rebuildBuffRows() {
+        buffRows.getChildren().clear();
+        for (int i = 0; i < buffModel.size(); i++) {
+            addBuffRow(buffModel, i);
+        }
+    }
+
+    private void addBuffRow(List<SkillSlot> list, int idx) {
+        SkillSlot s = list.get(idx);
+        buffRows.getChildren().add(slotRow(list, idx, new Label("•"), null, null, "Süre sn", s.cooldownMs() / 1000.0,
+                1000, this::rebuildBuffRows));
+    }
+
+    /**
+     * One editable row: name, bar, slot, a time field ({@code unit} ms per typed unit), Aktif, Sil. {@code up} and
+     * {@code down} may be null.
+     */
+    private Node slotRow(List<SkillSlot> list, int idx, Label no, Button up, Button down, String timeLabel,
+                         double timeValue, long unit, Runnable rebuild) {
+        SkillSlot s = list.get(idx);
+        TextField name = new TextField(s.name());
+        name.setPrefColumnCount(10);
+        ComboBox<String> bar = combo(BAR_KEYS);
+        bar.setValue(s.barKey());
+        ComboBox<String> slot = combo(SLOTS);
+        slot.setValue(slotLabel(s.slotKey()));
+        TextField time = new TextField(unit == 1 ? Long.toString((long) timeValue)
+                : String.format(java.util.Locale.ROOT, "%.1f", timeValue));
+        time.setPrefColumnCount(6);
+        CheckBox on = new CheckBox("Aktif");
+        on.setSelected(s.enabled());
+        Runnable update = () -> {
+            if (refreshing.getAsBoolean()) return;
+            SkillSlot cur = list.get(idx);
+            long ms = Math.round(parseD(time.getText().replace(',', '.'), (double) cur.cooldownMs() / unit) * unit);
+            list.set(idx, new SkillSlot(name.getText().isBlank() ? cur.name() : name.getText().trim(),
+                    valueOr(bar, cur.barKey()), slotKey(slot, cur.slotKey()), ms, on.isSelected()));
+            commit.run();
+        };
+        onCommit(name, update);
+        onCommit(time, update);
+        bar.setOnAction(e -> update.run());
+        slot.setOnAction(e -> update.run());
+        on.setOnAction(e -> update.run());
+        Button del = danger("Sil", () -> {
+            list.remove(idx);
+            rebuild.run();
+            commit.run();
+        });
+        List<Node> parts = new ArrayList<>(List.of(no));
+        if (up != null) parts.add(up);
+        if (down != null) parts.add(down);
+        parts.addAll(List.of(name, bar, slot, new Label(timeLabel), time, on, del));
+        return row(8, parts.toArray(Node[]::new));
+    }
+
+    private void move(List<SkillSlot> list, int from, int to, Runnable rebuild) {
+        Collections.swap(list, from, to);
+        rebuild.run();
+        commit.run();
+    }
+}

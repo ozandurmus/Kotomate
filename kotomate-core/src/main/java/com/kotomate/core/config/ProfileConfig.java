@@ -636,9 +636,11 @@ public final class ProfileConfig {
                           boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
-                          SessionConfig session, RouteConfig route, AsasConfig asas) {
+                          SessionConfig session, RouteConfig route, AsasConfig asas,
+                          WarriorConfig warrior) {
         public Profile {
             if (asas == null) asas = defaultAsasConfig();
+            if (warrior == null) warrior = defaultWarriorConfig();
             if (tp == null) tp = defaultTpConfig();
             if (repair == null) repair = defaultRepairConfig();
             if (vip == null) vip = defaultVipConfig();
@@ -647,6 +649,16 @@ public final class ProfileConfig {
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
             if (session == null) session = defaultSessionConfig();
             if (route == null) route = defaultRouteConfig();
+        }
+
+        /** Without a warrior section (older callers): the warrior combo stays off. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session, RouteConfig route, AsasConfig asas) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, null);
         }
 
         /** Without an assassin section (older callers): the mage farm stays the active class. */
@@ -721,76 +733,76 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas, warrior);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas, warrior);
         }
 
         public Profile withSession(SessionConfig v) {
@@ -800,12 +812,17 @@ public final class ProfileConfig {
 
         public Profile withAsas(AsasConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v, warrior);
+        }
+
+        public Profile withWarrior(WarriorConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, v);
         }
 
         public Profile withRoute(RouteConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas, warrior);
         }
     }
 
@@ -987,6 +1004,12 @@ public final class ProfileConfig {
                     readyThreshold, barKeyOnChange);
         }
 
+        public AsasConfig withSkillWaitMs(long v) {
+            return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, v, searchZMs,
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
+                    readyThreshold, barKeyOnChange);
+        }
+
         /** Slot 1 and the slot spacing are picked. */
         public boolean barCalibrated() {
             return barSlot1 != null && slotStep != null;
@@ -1029,6 +1052,95 @@ public final class ProfileConfig {
                 new SkillSlot("Stab2 (7)", "F2", "DIGIT_1", 5_200, true),
                 new SkillSlot("Stroke (1)", "F2", "DIGIT_2", 5_200, true)),
                 true, true, 300, 500);
+    }
+
+    /**
+     * Warrior farm / combo. Runs on the same engine as the assassin ({@code combo} holds the shared settings:
+     * skill priority list, Z, timing, target search, defence, farm centre, skill bar icon reading, bar key only on
+     * change), but a warrior turn is "skill, then R" (the "2rr" / "3rr" serial combos: a normal hit right after a
+     * skill cancels its animation) instead of the assassin's "R, skill, R".
+     *
+     * @param combo     shared engine settings; {@code combo.skillWaitMs()} is the time between skills (at least
+     *                  {@link #MIN_SKILL_WAIT_MS}) and {@code combo.active()} picks the warrior class
+     * @param rCount    R presses after each skill (0..{@link #MAX_R})
+     * @param rGapMs    wait before each of those R presses
+     * @param rSpamIdle with no skill ready, keep hitting R
+     * @param buffs     buffs re-cast on a timer; each one's {@code cooldownMs} is its re-cast interval (it is pressed
+     *                  {@link #BUFF_LEAD_MS} before that interval is over)
+     */
+    public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs) {
+        public static final int MAX_R = 3;
+        public static final long MIN_SKILL_WAIT_MS = 250;
+        public static final long BUFF_LEAD_MS = 500;
+
+        public WarriorConfig {
+            if (combo == null) combo = defaultWarriorCombo();
+            if (combo.skillWaitMs() < MIN_SKILL_WAIT_MS) combo = combo.withSkillWaitMs(MIN_SKILL_WAIT_MS);
+            rCount = Math.max(0, Math.min(MAX_R, rCount));
+            rGapMs = Math.max(0, rGapMs);
+            buffs = buffs == null ? List.of() : List.copyOf(buffs);
+        }
+
+        public boolean active() {
+            return combo.active();
+        }
+
+        public WarriorConfig withCombo(AsasConfig v) {
+            return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs);
+        }
+
+        public WarriorConfig withActive(boolean v) {
+            return withCombo(combo.withActive(v));
+        }
+
+        public WarriorConfig withBuffs(List<SkillSlot> v) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v);
+        }
+    }
+
+    /**
+     * Warrior starting point, off. Priority: the 3.1 s skills from the highest level down, then Howling Sword
+     * (0.8 s), then the 0.5 s fillers; Leg Cutting (5.1 s, a slow) is listed but off. Cooldowns are the game's
+     * ReCastTime values from the 1.298 MAGIC table in the open source OpenKO database (Hell Blade, Sword Aura and
+     * Blooding are not in it). One R 150 ms after each skill, 450 ms between skills (250 ms at least: faster gives
+     * "skill failed"), R keeps hitting while no skill is ready. F1 1..8 and F2 1..6 (F1 9 / F2 0 are the default
+     * pots). Buffs are listed off on F3: their durations are not published, so the re-cast intervals are guesses
+     * (Berserker lasts 20 s).
+     */
+    public static WarriorConfig defaultWarriorConfig() {
+        return new WarriorConfig(defaultWarriorCombo(), 1, 150, true, defaultWarriorBuffs());
+    }
+
+    static AsasConfig defaultWarriorCombo() {
+        return new AsasConfig(false, defaultWarriorSkills(), true, true, 200, 450, AsasConfig.DEFAULT_SEARCH_Z_MS,
+                true, AsasConfig.DEFAULT_DEFEND_MS, null, AsasConfig.DEFAULT_LEASH_RADIUS, false, null, null, "F1",
+                AsasConfig.DEFAULT_READY_THRESHOLD, true);
+    }
+
+    static List<SkillSlot> defaultWarriorSkills() {
+        return List.of(
+                new SkillSlot("Mangling (50)", "F1", "DIGIT_1", 3_100, true),
+                new SkillSlot("Multiple Shock (40)", "F1", "DIGIT_2", 3_100, true),
+                new SkillSlot("Sever (30)", "F1", "DIGIT_3", 3_100, true),
+                new SkillSlot("Shear (10)", "F1", "DIGIT_4", 3_100, true),
+                new SkillSlot("Hash (0)", "F1", "DIGIT_5", 3_100, true),
+                new SkillSlot("Howling Sword (70)", "F1", "DIGIT_6", 800, true),
+                new SkillSlot("Sword Dancing (60)", "F1", "DIGIT_7", 500, true),
+                new SkillSlot("Thrust (55)", "F1", "DIGIT_8", 500, true),
+                new SkillSlot("Cleave (45)", "F2", "DIGIT_1", 500, true),
+                new SkillSlot("Prick (35)", "F2", "DIGIT_2", 500, true),
+                new SkillSlot("Carving (25)", "F2", "DIGIT_3", 500, true),
+                new SkillSlot("Pierce (15)", "F2", "DIGIT_4", 500, true),
+                new SkillSlot("Hoodwink (5)", "F2", "DIGIT_5", 500, true),
+                new SkillSlot("Leg Cutting (20)", "F2", "DIGIT_6", 5_100, false));
+    }
+
+    static List<SkillSlot> defaultWarriorBuffs() {
+        return List.of(
+                new SkillSlot("Berserker", "F3", "DIGIT_1", 20_000, false),
+                new SkillSlot("Gain", "F3", "DIGIT_2", 60_000, false),
+                new SkillSlot("Defense", "F3", "DIGIT_3", 60_000, false),
+                new SkillSlot("Sprint", "F3", "DIGIT_4", 15_000, false));
     }
 
     private ProfileConfig() {
@@ -1176,7 +1288,8 @@ public final class ProfileConfig {
                 p.getProperty("crit.action", d.critAction()), farm, tp, readRepair(p, d.repair()), readVip(p, d.vip()),
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
-                readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()));
+                readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()),
+                readWarrior(p, d.warrior()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -1200,6 +1313,7 @@ public final class ProfileConfig {
         writeSession(p, profile.session());
         writeRoute(p, profile.route());
         writeAsas(p, profile.asas());
+        writeWarrior(p, profile.warrior());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -1368,26 +1482,30 @@ public final class ProfileConfig {
     }
 
     private static void writeAsas(Properties p, AsasConfig a) {
-        p.setProperty("asas.active", Boolean.toString(a.active()));
-        p.setProperty("asas.zBeforeSkill", Boolean.toString(a.zBeforeSkill()));
-        p.setProperty("asas.rAfterSkill", Boolean.toString(a.rAfterSkill()));
-        p.setProperty("asas.keyGapMs", Long.toString(a.keyGapMs()));
-        p.setProperty("asas.skillWaitMs", Long.toString(a.skillWaitMs()));
-        p.setProperty("asas.searchZMs", Long.toString(a.searchZMs()));
-        p.setProperty("asas.defendWhenHit", Boolean.toString(a.defendWhenHit()));
-        p.setProperty("asas.defendMs", Long.toString(a.defendMs()));
-        writePoint(p, "asas.center", a.center());
-        p.setProperty("asas.leashRadius", Integer.toString(a.leashRadius()));
-        p.setProperty("asas.readCooldown", Boolean.toString(a.readCooldown()));
-        writePointOrNone(p, "asas.barSlot1", a.barSlot1());
-        writePointOrNone(p, "asas.slotStep", a.slotStep());
-        p.setProperty("asas.readBar", a.readBar());
-        p.setProperty("asas.readyThreshold", Double.toString(a.readyThreshold()));
-        p.setProperty("asas.barKeyOnChange", Boolean.toString(a.barKeyOnChange()));
-        p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
+        writeCombo(p, "asas.", a);
+    }
+
+    private static void writeCombo(Properties p, String x, AsasConfig a) {
+        p.setProperty(x + "active", Boolean.toString(a.active()));
+        p.setProperty(x + "zBeforeSkill", Boolean.toString(a.zBeforeSkill()));
+        p.setProperty(x + "rAfterSkill", Boolean.toString(a.rAfterSkill()));
+        p.setProperty(x + "keyGapMs", Long.toString(a.keyGapMs()));
+        p.setProperty(x + "skillWaitMs", Long.toString(a.skillWaitMs()));
+        p.setProperty(x + "searchZMs", Long.toString(a.searchZMs()));
+        p.setProperty(x + "defendWhenHit", Boolean.toString(a.defendWhenHit()));
+        p.setProperty(x + "defendMs", Long.toString(a.defendMs()));
+        writePoint(p, x + "center", a.center());
+        p.setProperty(x + "leashRadius", Integer.toString(a.leashRadius()));
+        p.setProperty(x + "readCooldown", Boolean.toString(a.readCooldown()));
+        writePointOrNone(p, x + "barSlot1", a.barSlot1());
+        writePointOrNone(p, x + "slotStep", a.slotStep());
+        p.setProperty(x + "readBar", a.readBar());
+        p.setProperty(x + "readyThreshold", Double.toString(a.readyThreshold()));
+        p.setProperty(x + "barKeyOnChange", Boolean.toString(a.barKeyOnChange()));
+        p.setProperty(x + "skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
-            String k = "asas.skill." + i + ".";
+            String k = x + "skill." + i + ".";
             p.setProperty(k + "name", s.name());
             p.setProperty(k + "bar", s.barKey());
             p.setProperty(k + "slot", s.slotKey());
@@ -1397,28 +1515,66 @@ public final class ProfileConfig {
     }
 
     private static AsasConfig readAsas(Properties p, AsasConfig d) {
-        int count = getInt(p, "asas.skills.count", -1);
+        return readCombo(p, "asas.", d);
+    }
+
+    private static AsasConfig readCombo(Properties p, String x, AsasConfig d) {
+        int count = getInt(p, x + "skills.count", -1);
         List<SkillSlot> skills = new ArrayList<>();
         if (count < 0) {
             skills.addAll(d.skills());
         } else {
             for (int i = 0; i < count; i++) {
-                String k = "asas.skill." + i + ".";
+                String k = x + "skill." + i + ".";
                 skills.add(new SkillSlot(p.getProperty(k + "name", "skill" + i), p.getProperty(k + "bar", "F1"),
                         p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "cooldownMs", 5000),
                         getBool(p, k + "enabled", true)));
             }
         }
-        return new AsasConfig(getBool(p, "asas.active", d.active()), skills,
-                getBool(p, "asas.zBeforeSkill", d.zBeforeSkill()), getBool(p, "asas.rAfterSkill", d.rAfterSkill()),
-                getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
-                getLong(p, "asas.searchZMs", d.searchZMs()), getBool(p, "asas.defendWhenHit", d.defendWhenHit()),
-                getLong(p, "asas.defendMs", d.defendMs()), readPoint(p, "asas.center"),
-                getInt(p, "asas.leashRadius", d.leashRadius()), getBool(p, "asas.readCooldown", d.readCooldown()),
-                readPointOr(p, "asas.barSlot1", d.barSlot1()), readPointOr(p, "asas.slotStep", d.slotStep()),
-                p.getProperty("asas.readBar", d.readBar()),
-                getDouble(p, "asas.readyThreshold", d.readyThreshold()),
-                getBool(p, "asas.barKeyOnChange", d.barKeyOnChange()));
+        return new AsasConfig(getBool(p, x + "active", d.active()), skills,
+                getBool(p, x + "zBeforeSkill", d.zBeforeSkill()), getBool(p, x + "rAfterSkill", d.rAfterSkill()),
+                getLong(p, x + "keyGapMs", d.keyGapMs()), getLong(p, x + "skillWaitMs", d.skillWaitMs()),
+                getLong(p, x + "searchZMs", d.searchZMs()), getBool(p, x + "defendWhenHit", d.defendWhenHit()),
+                getLong(p, x + "defendMs", d.defendMs()), readPoint(p, x + "center"),
+                getInt(p, x + "leashRadius", d.leashRadius()), getBool(p, x + "readCooldown", d.readCooldown()),
+                readPointOr(p, x + "barSlot1", d.barSlot1()), readPointOr(p, x + "slotStep", d.slotStep()),
+                p.getProperty(x + "readBar", d.readBar()),
+                getDouble(p, x + "readyThreshold", d.readyThreshold()),
+                getBool(p, x + "barKeyOnChange", d.barKeyOnChange()));
+    }
+
+    private static void writeWarrior(Properties p, WarriorConfig w) {
+        writeCombo(p, "warrior.", w.combo());
+        p.setProperty("warrior.rCount", Integer.toString(w.rCount()));
+        p.setProperty("warrior.rGapMs", Long.toString(w.rGapMs()));
+        p.setProperty("warrior.rSpamIdle", Boolean.toString(w.rSpamIdle()));
+        p.setProperty("warrior.buffs.count", Integer.toString(w.buffs().size()));
+        for (int i = 0; i < w.buffs().size(); i++) {
+            SkillSlot s = w.buffs().get(i);
+            String k = "warrior.buff." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "intervalMs", Long.toString(s.cooldownMs()));
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+        }
+    }
+
+    private static WarriorConfig readWarrior(Properties p, WarriorConfig d) {
+        int count = getInt(p, "warrior.buffs.count", -1);
+        List<SkillSlot> buffs = new ArrayList<>();
+        if (count < 0) {
+            buffs.addAll(d.buffs());
+        } else {
+            for (int i = 0; i < count; i++) {
+                String k = "warrior.buff." + i + ".";
+                buffs.add(new SkillSlot(p.getProperty(k + "name", "buff" + i), p.getProperty(k + "bar", "F1"),
+                        p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "intervalMs", 20_000),
+                        getBool(p, k + "enabled", false)));
+            }
+        }
+        return new WarriorConfig(readCombo(p, "warrior.", d.combo()), getInt(p, "warrior.rCount", d.rCount()),
+                getLong(p, "warrior.rGapMs", d.rGapMs()), getBool(p, "warrior.rSpamIdle", d.rSpamIdle()), buffs);
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {
