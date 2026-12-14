@@ -143,6 +143,8 @@ public class AppContext {
     private final Map<String, CapturedFrame> warriorSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
     /** Learned icon of each Warrior buff as shown in the buff area, by buff name (warrior_buff_NAME). */
     private final Map<String, CapturedFrame> warriorBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Learned icon of each Asas buff as shown in the buff area, by buff name (asas_buff_NAME). */
+    private final Map<String, CapturedFrame> asasBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
     /** Side of the square cut from the middle of a buff icon when it is learned. */
     static final int BUFF_ICON_SIZE = 16;
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
@@ -234,8 +236,12 @@ public class AppContext {
             if (w != null) warriorSlotSamples.put(k, w);
         }
         for (ProfileConfig.SkillSlot b : loaded.warrior().buffs()) {
-            CapturedFrame icon = loadSample(warriorBuffTemplate(b.name()));
+            CapturedFrame icon = loadSample(buffTemplate(true, b.name()));
             if (icon != null) warriorBuffSamples.put(b.name(), icon);
+        }
+        for (ProfileConfig.SkillSlot b : loaded.asasBuffs().buffs()) {
+            CapturedFrame icon = loadSample(buffTemplate(false, b.name()));
+            if (icon != null) asasBuffSamples.put(b.name(), icon);
         }
         rebuildModules(true);
 
@@ -691,29 +697,45 @@ public class AppContext {
                 out.put(MeleeComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
             }
         }
-        out.putAll(warriorBuffProbes(frame));
+        out.putAll(buffProbes(frame));
         return out;
     }
 
-    // ---- Warrior buff detection ---------------------------------------------------------------
+    // ---- Buff detection (Asas and Warrior) -------------------------------------------------------
 
-    static String warriorBuffTemplate(String buffName) {
-        return "warrior_buff_" + buffName.replaceAll("[^A-Za-z0-9]", "_");
+    static String buffTemplate(boolean warrior, String buffName) {
+        return (warrior ? "warrior_buff_" : "asas_buff_") + buffName.replaceAll("[^A-Za-z0-9]", "_");
     }
 
-    /** Similarity of each enabled, learned Warrior buff icon to its best place in the buff area (probe per index). */
-    private Map<String, Double> warriorBuffProbes(CapturedFrame frame) {
+    private ProfileConfig.BuffConfig buffConfig(boolean warrior) {
+        return warrior ? profile.warrior().buffConfig() : profile.asasBuffs();
+    }
+
+    private Map<String, CapturedFrame> buffSamples(boolean warrior) {
+        return warrior ? warriorBuffSamples : asasBuffSamples;
+    }
+
+    /**
+     * Similarity of each enabled, learned buff icon of the running melee class (Asas or Warrior) to its best place
+     * in that class' buff area (one probe per buff index).
+     */
+    private Map<String, Double> buffProbes(CapturedFrame frame) {
         Map<String, Double> out = new HashMap<>();
-        ProfileConfig.WarriorConfig w = profile.warrior();
-        Rect area = w.detect().area();
-        if (!warriorSelected() || area == null || warriorBuffSamples.isEmpty()) return out;
+        boolean warrior = warriorSelected();
+        if (!warrior && !profile.asas().active()) return out;
+        ProfileConfig.BuffConfig bc = buffConfig(warrior);
+        Map<String, CapturedFrame> samples = buffSamples(warrior);
+        Rect area = bc.detect().area();
+        if (area == null || samples.isEmpty()) return out;
         CapturedFrame shot = crop(frame, area);
         if (shot == null) return out;
-        for (int i = 0; i < w.buffs().size(); i++) {
-            ProfileConfig.SkillSlot b = w.buffs().get(i);
-            CapturedFrame sample = warriorBuffSamples.get(b.name());
+        String prefix = warrior ? com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE
+                : com.kotomate.modules.ComboStyle.ASAS_BUFF_PROBE;
+        for (int i = 0; i < bc.buffs().size(); i++) {
+            ProfileConfig.SkillSlot b = bc.buffs().get(i);
+            CapturedFrame sample = samples.get(b.name());
             if (!b.enabled() || sample == null) continue;
-            out.put(com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE + i, buffScore(shot, sample));
+            out.put(prefix + i, buffScore(shot, sample));
         }
         return out;
     }
@@ -728,50 +750,52 @@ public class AppContext {
         }
     }
 
-    /** Buff area from two picked corners (screen coordinates). */
-    public synchronized String setWarriorBuffArea(ProfileConfig.Point2D a, ProfileConfig.Point2D b) {
+    /** Buff area of the class ({@code warrior} or Asas) from two picked corners (screen coordinates). */
+    public synchronized String setBuffArea(boolean warrior, ProfileConfig.Point2D a, ProfileConfig.Point2D b) {
         if (a == null || b == null) return "Seçim iptal";
         Rect r = new Rect(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.abs(a.x() - b.x()),
                 Math.abs(a.y() - b.y()));
         if (r.width() < BUFF_ICON_SIZE || r.height() < BUFF_ICON_SIZE) return "Alan çok küçük, tekrar seç";
-        ProfileConfig.WarriorConfig w = profile.warrior();
-        updateProfile(profile.withWarrior(w.withDetect(w.detect().withArea(r))));
+        ProfileConfig.BuffConfig bc = buffConfig(warrior);
+        ProfileConfig.BuffConfig n = bc.withDetect(bc.detect().withArea(r));
+        updateProfile(warrior ? profile.withWarrior(profile.warrior().withBuffConfig(n)) : profile.withAsasBuffs(n));
         return "Buff alanı: " + r.x() + ", " + r.y() + " " + r.width() + "x" + r.height();
     }
 
     /** Learns buff {@code name}'s icon from the middle of the icon at {@code pt} (buff active). Not on FX thread. */
-    public String learnWarriorBuff(String name, ProfileConfig.Point2D pt) {
+    public String learnBuff(boolean warrior, String name, ProfileConfig.Point2D pt) {
         if (pt == null) return "Seçim iptal";
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return "Ekran yakalanamadı";
         CapturedFrame icon = SlotProbe.cropCentered(frame, pt.x(), pt.y(), BUFF_ICON_SIZE, BUFF_ICON_SIZE);
         if (icon == null) return "İkon ekranın dışında";
         try {
-            FrameSaver.save(icon, warriorBuffTemplate(name));
+            FrameSaver.save(icon, buffTemplate(warrior, name));
         } catch (IOException e) {
             Log.error("AppContext", "buff ikonu kaydedilemedi: " + e.getMessage(), e);
         }
-        warriorBuffSamples.put(name, icon);
+        buffSamples(warrior).put(name, icon);
         Log.info("AppContext", "Buff ikonu öğrenildi: " + name);
         notifyProfile(profile);
         return name + " ikonu öğrenildi";
     }
 
-    /** True when buff {@code name}'s icon was learned. */
-    public boolean warriorBuffLearned(String name) {
-        return warriorBuffSamples.containsKey(name);
+    /** True when buff {@code name}'s icon was learned for the class. */
+    public boolean buffLearned(boolean warrior, String name) {
+        return buffSamples(warrior).containsKey(name);
     }
 
-    /** One reading of every learned buff (name -> similarity in the buff area). Not on the FX thread. */
-    public Map<String, Double> checkWarriorBuffs() {
+    /** One reading of every learned buff of the class (name -> similarity in its buff area). Not on FX thread. */
+    public Map<String, Double> checkBuffs(boolean warrior) {
         Map<String, Double> out = new java.util.LinkedHashMap<>();
-        Rect area = profile.warrior().detect().area();
+        ProfileConfig.BuffConfig bc = buffConfig(warrior);
+        Rect area = bc.detect().area();
         if (area == null) return out;
         CapturedFrame frame = captureSource.capture();
         CapturedFrame shot = frame == null ? null : crop(frame, area);
         if (shot == null) return out;
-        for (ProfileConfig.SkillSlot b : profile.warrior().buffs()) {
-            CapturedFrame sample = warriorBuffSamples.get(b.name());
+        for (ProfileConfig.SkillSlot b : bc.buffs()) {
+            CapturedFrame sample = buffSamples(warrior).get(b.name());
             if (sample != null) out.put(b.name(), buffScore(shot, sample));
         }
         return out;
@@ -1779,7 +1803,8 @@ public class AppContext {
             farmModule = new MageFarmComboModule(inputProvider, () -> profile.farm(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             farmModule.setNovaJitter(() -> profile.session().novaJitterPx());
-            asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
+            asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas(),
+                    () -> profile.asasBuffs());
             asasModule.setTargetPlate(this::targetPlate);
             asasModule.setHome(this::readPlayerCoord, newClickWalker());
             asasModule.setActiveBar(dryRunInput::lastBarKey);

@@ -1,6 +1,7 @@
 package com.kotomate.modules;
 
 import com.kotomate.core.config.ProfileConfig.AsasConfig;
+import com.kotomate.core.config.ProfileConfig.BuffConfig;
 import com.kotomate.core.config.ProfileConfig.SkillSlot;
 import com.kotomate.core.config.ProfileConfig.WarriorConfig;
 
@@ -67,7 +68,18 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
 
     /** Assassin: (Z,) R, skill, R if {@code rAfterSkill} (key gap between all), Z/R when nothing is ready. */
     public static ComboStyle assassin(AsasConfig a) {
-        return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0);
+        return assassin(a, null);
+    }
+
+    /** Snapshot probe prefix of the assassin buff icons: asas.buff.0, asas.buff.1 ... */
+    public static final String ASAS_BUFF_PROBE = "asas.buff.";
+
+    /** Assassin turn plus its buffs (icon detection or re-cast interval); null buffs: none. */
+    public static ComboStyle assassin(AsasConfig a, BuffConfig buffs) {
+        if (buffs == null) return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0);
+        return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, buffs.buffs(),
+                WarriorConfig.BUFF_LEAD_MS, null, List.of(), 0, 0, buffs.detect().groups(), ASAS_BUFF_PROBE,
+                buffs.detect().threshold());
     }
 
     /** Snapshot probe prefix of the warrior buff icons: warrior.buff.0, warrior.buff.1 ... */

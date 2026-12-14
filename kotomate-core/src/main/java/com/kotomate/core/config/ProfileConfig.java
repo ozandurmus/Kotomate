@@ -637,8 +637,9 @@ public final class ProfileConfig {
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
                           SessionConfig session, RouteConfig route, AsasConfig asas,
-                          WarriorConfig warrior) {
+                          WarriorConfig warrior, BuffConfig asasBuffs) {
         public Profile {
+            if (asasBuffs == null) asasBuffs = defaultAsasBuffs();
             if (asas == null) asas = defaultAsasConfig();
             if (warrior == null) warrior = defaultWarriorConfig();
             if (tp == null) tp = defaultTpConfig();
@@ -658,7 +659,17 @@ public final class ProfileConfig {
                        SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
                        SessionConfig session, RouteConfig route, AsasConfig asas) {
             this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
-                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, null);
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, null, null);
+        }
+
+        /** Without assassin buffs (older callers): the default, all off. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session, RouteConfig route, AsasConfig asas, WarriorConfig warrior) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, null);
         }
 
         /** Without an assassin section (older callers): the mage farm stays the active class. */
@@ -733,76 +744,76 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas, warrior, asasBuffs);
         }
 
         public Profile withSession(SessionConfig v) {
@@ -812,17 +823,22 @@ public final class ProfileConfig {
 
         public Profile withAsas(AsasConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v, warrior, asasBuffs);
+        }
+
+        public Profile withAsasBuffs(BuffConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, v);
         }
 
         public Profile withWarrior(WarriorConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, v, asasBuffs);
         }
 
         public Profile withRoute(RouteConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas, warrior);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas, warrior, asasBuffs);
         }
     }
 
@@ -1150,6 +1166,15 @@ public final class ProfileConfig {
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, v);
         }
 
+        /** The buff list and its detection as one value (same type as the assassin's). */
+        public BuffConfig buffConfig() {
+            return new BuffConfig(buffs, detect);
+        }
+
+        public WarriorConfig withBuffConfig(BuffConfig v) {
+            return withBuffs(v.buffs()).withDetect(v.detect());
+        }
+
         /** Buffs and their groups together (a buff and its group are removed / added as one). */
         public WarriorConfig withBuffs(List<SkillSlot> v, List<String> groups) {
             return withBuffs(v).withDetect(new BuffDetect(detect.area(), detect.threshold(), groups));
@@ -1204,6 +1229,31 @@ public final class ProfileConfig {
         public String group(int i) {
             return i < groups.size() ? groups.get(i) : "";
         }
+    }
+
+    /**
+     * One class' buffs with their detection (Asas; the Warrior keeps the same two parts in its own config, see
+     * {@link WarriorConfig#buffConfig()}). Each buff's {@code cooldownMs} is its re-cast interval, used when its icon
+     * is not read.
+     */
+    public record BuffConfig(List<SkillSlot> buffs, BuffDetect detect) {
+        public BuffConfig {
+            buffs = buffs == null ? List.of() : List.copyOf(buffs);
+            if (detect == null) detect = new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of());
+            detect = detect.alignedTo(buffs.size());
+        }
+
+        public BuffConfig withDetect(BuffDetect v) {
+            return new BuffConfig(buffs, v);
+        }
+    }
+
+    /** Assassin buffs, all off: Wolf and Light Feet; with no icon learned they are re-cast on these intervals. */
+    public static BuffConfig defaultAsasBuffs() {
+        return new BuffConfig(List.of(
+                new SkillSlot("Wolf", "F3", "DIGIT_1", 120_000, false),
+                new SkillSlot("Light Feet", "F3", "DIGIT_2", 10_200, false)),
+                new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of()));
     }
 
     /**
@@ -1413,7 +1463,7 @@ public final class ProfileConfig {
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
                 readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()),
-                readWarrior(p, d.warrior()));
+                readWarrior(p, d.warrior()), readBuffs(p, "asas.", d.asasBuffs()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -1438,6 +1488,7 @@ public final class ProfileConfig {
         writeRoute(p, profile.route());
         writeAsas(p, profile.asas());
         writeWarrior(p, profile.warrior());
+        writeBuffs(p, "asas.", profile.asasBuffs());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -1672,16 +1723,7 @@ public final class ProfileConfig {
         p.setProperty("warrior.rCount", Integer.toString(w.rCount()));
         p.setProperty("warrior.rGapMs", Long.toString(w.rGapMs()));
         p.setProperty("warrior.rSpamIdle", Boolean.toString(w.rSpamIdle()));
-        p.setProperty("warrior.buffs.count", Integer.toString(w.buffs().size()));
-        for (int i = 0; i < w.buffs().size(); i++) {
-            SkillSlot s = w.buffs().get(i);
-            String k = "warrior.buff." + i + ".";
-            p.setProperty(k + "name", s.name());
-            p.setProperty(k + "bar", s.barKey());
-            p.setProperty(k + "slot", s.slotKey());
-            p.setProperty(k + "intervalMs", Long.toString(s.cooldownMs()));
-            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
-        }
+        writeBuffs(p, "warrior.", w.buffConfig());
         p.setProperty("warrior.spamMode", Boolean.toString(w.spamMode()));
         p.setProperty("warrior.attackBar", w.attackBar());
         p.setProperty("warrior.attackSlot", w.attackSlot());
@@ -1692,11 +1734,6 @@ public final class ProfileConfig {
         p.setProperty("warrior.yereVurKey", w.yereVurKey());
         p.setProperty("warrior.yereVurEveryS", Integer.toString(w.yereVurEveryS()));
         p.setProperty("warrior.toggleKey", w.toggleKey());
-        writeRect(p, "warrior.buffArea", w.detect().area());
-        p.setProperty("warrior.buffThreshold", Double.toString(w.detect().threshold()));
-        for (int i = 0; i < w.buffs().size(); i++) {
-            p.setProperty("warrior.buff." + i + ".group", w.detect().group(i));
-        }
         p.setProperty("warrior.yereVur.count", Integer.toString(w.yereVur().size()));
         for (int i = 0; i < w.yereVur().size(); i++) {
             SkillSlot s = w.yereVur().get(i);
@@ -1708,23 +1745,46 @@ public final class ProfileConfig {
         }
     }
 
-    private static WarriorConfig readWarrior(Properties p, WarriorConfig d) {
-        int count = getInt(p, "warrior.buffs.count", -1);
+    /** A class' buffs under {@code x}: x.buffs.count, x.buff.N.*, x.buffArea, x.buffThreshold. */
+    private static void writeBuffs(Properties p, String x, BuffConfig b) {
+        p.setProperty(x + "buffs.count", Integer.toString(b.buffs().size()));
+        for (int i = 0; i < b.buffs().size(); i++) {
+            SkillSlot s = b.buffs().get(i);
+            String k = x + "buff." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "intervalMs", Long.toString(s.cooldownMs()));
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+            p.setProperty(k + "group", b.detect().group(i));
+        }
+        writeRect(p, x + "buffArea", b.detect().area());
+        p.setProperty(x + "buffThreshold", Double.toString(b.detect().threshold()));
+    }
+
+    private static BuffConfig readBuffs(Properties p, String x, BuffConfig d) {
+        int count = getInt(p, x + "buffs.count", -1);
         List<SkillSlot> buffs = new ArrayList<>();
+        List<String> groups = new ArrayList<>();
         if (count < 0) {
             buffs.addAll(d.buffs());
+            groups.addAll(d.detect().groups());
         } else {
             for (int i = 0; i < count; i++) {
-                String k = "warrior.buff." + i + ".";
+                String k = x + "buff." + i + ".";
                 buffs.add(new SkillSlot(p.getProperty(k + "name", "buff" + i), p.getProperty(k + "bar", "F1"),
                         p.getProperty(k + "slot", "DIGIT_1"), getLong(p, k + "intervalMs", 20_000),
                         getBool(p, k + "enabled", false)));
+                groups.add(p.getProperty(k + "group", ""));
             }
         }
-        List<String> groups = new ArrayList<>();
-        for (int i = 0; i < buffs.size(); i++) {
-            groups.add(count < 0 ? d.detect().group(i) : p.getProperty("warrior.buff." + i + ".group", ""));
-        }
+        return new BuffConfig(buffs, new BuffDetect(readRect(p, x + "buffArea"),
+                getDouble(p, x + "buffThreshold", d.detect().threshold()), groups));
+    }
+
+    private static WarriorConfig readWarrior(Properties p, WarriorConfig d) {
+        BuffConfig bc = readBuffs(p, "warrior.", d.buffConfig());
+        List<SkillSlot> buffs = bc.buffs();
         int n = getInt(p, "warrior.yereVur.count", -1);
         List<SkillSlot> seq = new ArrayList<>();
         if (n < 0) {
@@ -1744,8 +1804,7 @@ public final class ProfileConfig {
                 getLong(p, "warrior.spamZMs", d.spamZMs()), seq, getLong(p, "warrior.yereVurGapMs", d.yereVurGapMs()),
                 p.getProperty("warrior.yereVurKey", d.yereVurKey()),
                 getInt(p, "warrior.yereVurEveryS", d.yereVurEveryS()),
-                new BuffDetect(p.containsKey("warrior.buffArea.width") ? readRect(p, "warrior.buffArea") : null,
-                        getDouble(p, "warrior.buffThreshold", d.detect().threshold()), groups),
+                bc.detect(),
                 p.getProperty("warrior.toggleKey", d.toggleKey()));
     }
 

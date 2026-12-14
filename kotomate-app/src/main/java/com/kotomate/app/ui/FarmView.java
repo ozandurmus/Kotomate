@@ -114,8 +114,8 @@ public final class FarmView extends ProfileView {
                         + "kendi CD'si dolana kadar atlanır, sıradaki hazır olan basılır; hiçbiri hazır değilse sadece Z+R. "
                         + "CD ms: skillin oyundaki bekleme süresi. Güçlü / uzun CD'li skilleri üste koy.",
                 false, Profile::asas, Profile::withAsas, this::push, this::commit, this::refreshing,
-                () -> valueOr(mainBar, "F1"), () -> ProfileConfig.defaultAsasConfig().skills(), List::of,
-                List::of,
+                () -> valueOr(mainBar, "F1"), () -> ProfileConfig.defaultAsasConfig().skills(),
+                ProfileConfig::defaultAsasBuffs, List::of,
                 onPickCoordRegion, pickPoint);
         warriorCard = new MeleeComboCard(ctx, "Warrior Kombo",
                 "Öncelik listesi modunda her tur: (Z), cooldown'u bitmiş ilk skill (listedeki sırayla), "
@@ -125,7 +125,7 @@ public final class FarmView extends ProfileView {
                 true, p -> p.warrior().combo(), (p, c) -> p.withWarrior(p.warrior().withCombo(c)), this::push,
                 this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultWarriorConfig().combo().skills(),
-                () -> ProfileConfig.defaultWarriorConfig().buffs(),
+                () -> ProfileConfig.defaultWarriorConfig().buffConfig(),
                 () -> ProfileConfig.defaultWarriorConfig().yereVur(), onPickCoordRegion, pickPoint);
         node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node()));
         applyClassVisibility();
@@ -153,6 +153,7 @@ public final class FarmView extends ProfileView {
         rebuildNovaChips(f.novaPoints());
         charClass.setValue(p.asas().active() ? ASAS : p.warrior().active() ? WARRIOR : MAGE);
         asasCard.show(p.asas());
+        asasCard.showBuffs(p.asasBuffs());
         warriorCard.showWarrior(p.warrior());
         int learned = ctx.asasSlotsLearned();
         boolean w = p.warrior().active() && !p.asas().active();
@@ -192,6 +193,7 @@ public final class FarmView extends ProfileView {
                         .withSkills(new ArrayList<>(skillModel))
                         .withNovaSwCancel(novaSwBox.isSelected()))
                 .withAsas(asasCard.read(p.asas(), asasSelected()))
+                .withAsasBuffs(asasCard.readBuffs(p.asasBuffs()))
                 .withWarrior(warriorCard.readWarrior(p.warrior(), warriorSelected())));
     }
 
