@@ -1892,6 +1892,14 @@ public class AppContext {
         }
     }
 
+    /** One line for the live label: "Koordinat: 817, 575" or why it cannot be read. Never call on the FX thread. */
+    public String coordStatus() {
+        var c = readPlayerCoord();
+        if (c.isPresent()) return "Koordinat: " + c.get().x() + ", " + c.get().y();
+        String why = coordProblem();
+        return why != null ? "Koordinat: " + why : "Koordinat okunamadı, tekrar deneniyor";
+    }
+
     /** Why the coordinate cannot be read right now, or null when it reads fine. Turkish, for the UI. */
     public String coordProblem() {
         int[] client = gameClient();

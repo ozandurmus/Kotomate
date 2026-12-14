@@ -282,7 +282,17 @@ public class MainWindow {
         Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
         hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
-        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, routeBox, routeState, regionsBox, hint);
+        Button coordPick = new Button("Koordinat Alanı Seç");
+        coordPick.getStyleClass().addAll("km-pill", "km-pill-tonal");
+        coordPick.setMaxWidth(Double.MAX_VALUE);
+        coordPick.setOnAction(e -> run(onPickCoordRegion));
+        coordLive.setWrapText(true);
+        coordLive.getStyleClass().add("km-hint");
+        Timeline coordTicker = new Timeline(new KeyFrame(Duration.millis(1000), e -> requestCoordLive()));
+        coordTicker.setCycleCount(Timeline.INDEFINITE);
+        coordTicker.play();
+        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, routeBox, routeState, coordPick, coordLive, regionsBox,
+                hint);
         viewBox.setPadding(new Insets(0, 6, 0, 10));
         sidebar.getChildren().addAll(grow, viewBox);
         return sidebar;
@@ -308,6 +318,29 @@ public class MainWindow {
             navButtons.get(i).getStyleClass().remove("km-nav-selected");
             if (i == index) navButtons.get(i).getStyleClass().add("km-nav-selected");
         }
+    }
+
+    // ---- live coordinate ------------------------------------------------------------------------
+
+    private final Label coordLive = new Label("Koordinat: -");
+    private final AtomicBoolean coordBusy = new AtomicBoolean();
+
+    /** Reads the player's coordinate about once a second while the window is visible, or shows why it fails. */
+    private void requestCoordLive() {
+        if (root.getScene() == null || root.getScene().getWindow() == null
+                || !root.getScene().getWindow().isShowing()) return;
+        if (root.getScene().getWindow() instanceof javafx.stage.Stage st && st.isIconified()) return;
+        if (!coordBusy.compareAndSet(false, true)) return;
+        Thread.ofVirtual().name("CoordPreview").start(() -> {
+            try {
+                String text = ctx.coordStatus();
+                Platform.runLater(() -> coordLive.setText(text));
+            } catch (RuntimeException ex) {
+                // preview is best effort
+            } finally {
+                coordBusy.set(false);
+            }
+        });
     }
 
     // ---- live bar preview ---------------------------------------------------------------------
@@ -604,6 +637,7 @@ public class MainWindow {
     /** Shows the result of a coordinate-region pick under the Asas centre buttons (FX thread). */
     public void showCoordNote(String msg) {
         if (farmView != null) farmView.showCoordNote(msg);
+        coordLive.setText(msg);
     }
 
     public void setOnPickCoordRegion(Runnable onPickCoordRegion) {
