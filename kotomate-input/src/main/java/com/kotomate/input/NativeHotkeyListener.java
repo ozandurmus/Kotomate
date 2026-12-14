@@ -4,15 +4,19 @@ import com.github.kwhat.jnativehook.GlobalScreen;
 import com.github.kwhat.jnativehook.NativeHookException;
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent;
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener;
+import com.github.kwhat.jnativehook.mouse.NativeMouseEvent;
+import com.github.kwhat.jnativehook.mouse.NativeMouseListener;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Listen-only global hotkey listener (never posts native events). Safe no-op if the hook is unavailable. */
-public final class NativeHotkeyListener implements HotkeyListener, NativeKeyListener {
+public final class NativeHotkeyListener implements HotkeyListener, NativeKeyListener, NativeMouseListener {
     private static final int ALT_MASK = NativeKeyEvent.ALT_L_MASK | NativeKeyEvent.ALT_R_MASK;
     private final Map<Integer, Runnable> callbacks = new ConcurrentHashMap<>();
     private final Map<Integer, Runnable> altCallbacks = new ConcurrentHashMap<>();
+    private final Map<Integer, Runnable> mouseCallbacks = new ConcurrentHashMap<>();
+    private boolean listeningMouse;
     private boolean registeredHook;
     private boolean listening;
     private boolean closed;
@@ -53,6 +57,30 @@ public final class NativeHotkeyListener implements HotkeyListener, NativeKeyList
     }
 
     @Override
+    public synchronized void registerMouse(int button, Runnable callback) {
+        if (callback == null) throw new IllegalArgumentException("callback must not be null");
+        if (button != NativeMouseEvent.BUTTON4 && button != NativeMouseEvent.BUTTON5) {
+            throw new IllegalArgumentException("only the side buttons (4, 5) can be hotkeys");
+        }
+        mouseCallbacks.put(button, callback);
+        // The mouse hook is added only when a mouse hotkey is used, so plain clicks cost nothing otherwise.
+        if (listening && !listeningMouse && !closed) {
+            try {
+                GlobalScreen.addNativeMouseListener(this);
+                listeningMouse = true;
+            } catch (RuntimeException e) {
+                System.err.println("WARN: mouse hotkey unavailable: " + e);
+            }
+        }
+    }
+
+    @Override
+    public void nativeMousePressed(NativeMouseEvent event) {
+        Runnable callback = mouseCallbacks.get(event.getButton());
+        if (callback != null) Thread.ofVirtual().name("HotkeyCallback").start(callback);
+    }
+
+    @Override
     public void nativeKeyPressed(NativeKeyEvent event) {
         if ((event.getModifiers() & ALT_MASK) != 0) {
             Runnable alt = altCallbacks.get(event.getKeyCode());
@@ -73,7 +101,9 @@ public final class NativeHotkeyListener implements HotkeyListener, NativeKeyList
         closed = true;
         callbacks.clear();
         altCallbacks.clear();
+        mouseCallbacks.clear();
         try {
+            if (listeningMouse) GlobalScreen.removeNativeMouseListener(this);
             if (listening) GlobalScreen.removeNativeKeyListener(this);
             if (registeredHook) GlobalScreen.unregisterNativeHook();
         } catch (NativeHookException | UnsatisfiedLinkError | RuntimeException e) {

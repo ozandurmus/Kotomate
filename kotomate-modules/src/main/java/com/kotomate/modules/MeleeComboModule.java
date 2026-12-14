@@ -64,6 +64,8 @@ public class MeleeComboModule implements AutomationModule {
     static final long SPAM_TURN_MS = 300;
     /** At most this many skill / R presses in one spam turn (very short gaps). */
     static final int SPAM_MAX_KEYS = 60;
+    /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
+    static final long BUFF_RETRY_MS = 1_500;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -73,6 +75,7 @@ public class MeleeComboModule implements AutomationModule {
     private final String tag;
     private final Supplier<ComboStyle> styleSupplier;
     private final Map<String, Long> buffLastAt = new HashMap<>();
+    private final Map<String, Long> groupLastAt = new HashMap<>();
     /** Set by the hotkey / button: the next turn is the style's key sequence ("Yere Vur"). */
     private volatile boolean sequenceRequested;
     private Long sequenceAt;
@@ -296,7 +299,7 @@ public class MeleeComboModule implements AutomationModule {
             if (sequenceAt == null) sequenceAt = now; // the period counts from the first attack
             else if (now - sequenceAt >= st.sequenceEveryMs() && sequenceTurn(asas, st, now, queue)) return;
         }
-        if (buffTurn(asas, st, now, queue)) return;
+        if (buffTurn(asas, st, snapshot, now, queue)) return;
         if (st.spam() != null) {
             spamTurn(asas, st.spam(), now, queue, z);
             return;
@@ -424,14 +427,39 @@ public class MeleeComboModule implements AutomationModule {
     }
 
     /**
-     * Presses the first enabled buff whose re-cast interval (its {@code cooldownMs}) is over, less the style's lead
-     * time, as a turn of its own. Returns true when a buff was due (queued or not), so the turn ends there.
+     * Presses one buff that is due, as a turn of its own; returns true when one was due (queued or not), so the turn
+     * ends there. A buff whose icon is read (style's buff probe) is due when its icon is missing from the buff area,
+     * at most every {@link #BUFF_RETRY_MS}; while one buff of its group is showing (or one of the group was just
+     * pressed) none of the group is pressed. Other buffs are due when their re-cast interval (their
+     * {@code cooldownMs}) is over, less the style's lead time.
      */
-    private boolean buffTurn(AsasConfig asas, ComboStyle st, long now, ActionQueue queue) {
-        for (SkillSlot b : st.buffs()) {
+    private boolean buffTurn(AsasConfig asas, ComboStyle st, Snapshot snapshot, long now, ActionQueue queue) {
+        List<SkillSlot> buffs = st.buffs();
+        java.util.Set<String> shownGroups = new java.util.HashSet<>();
+        double[] icon = new double[buffs.size()];
+        for (int i = 0; i < buffs.size(); i++) {
+            java.util.OptionalDouble v = st.buffProbe() == null || !buffs.get(i).enabled()
+                    ? java.util.OptionalDouble.empty() : snapshot.bar(st.buffProbe() + i);
+            icon[i] = v.isPresent() ? v.getAsDouble() : Double.NaN;
+            String g = st.buffGroup(i);
+            if (!g.isEmpty() && v.isPresent() && icon[i] >= st.buffThreshold()) shownGroups.add(g);
+        }
+        for (int i = 0; i < buffs.size(); i++) {
+            SkillSlot b = buffs.get(i);
             if (!b.enabled()) continue;
             Long last = buffLastAt.get(id(b));
-            if (last != null && now - last < Math.max(0, b.cooldownMs() - st.buffLeadMs())) continue;
+            String group = st.buffGroup(i);
+            if (!Double.isNaN(icon[i])) {
+                if (icon[i] >= st.buffThreshold()) continue; // showing
+                if (last != null && now - last < BUFF_RETRY_MS) continue;
+                if (!group.isEmpty()) {
+                    if (shownGroups.contains(group)) continue;
+                    Long g = groupLastAt.get(group);
+                    if (g != null && now - g < BUFF_RETRY_MS) continue;
+                }
+            } else if (last != null && now - last < Math.max(0, b.cooldownMs() - st.buffLeadMs())) {
+                continue;
+            }
             KeyCode slot = KeyCode.valueOf(b.slotKey());
             boolean barOnChange = asas.barKeyOnChange();
             long wait = asas.skillWaitMs();
@@ -442,6 +470,7 @@ public class MeleeComboModule implements AutomationModule {
                 steps.pause(wait);
             }, now)) {
                 buffLastAt.put(id(b), now);
+                if (!group.isEmpty()) groupLastAt.put(group, now);
             }
             return true;
         }

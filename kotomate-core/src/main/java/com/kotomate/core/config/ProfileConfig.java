@@ -1079,11 +1079,14 @@ public final class ProfileConfig {
      * @param yereVurGapMs wait after each key of the sequence
      * @param yereVurKey global hotkey that starts the sequence ("Alt+8"; empty: none)
      * @param yereVurEveryS start the sequence on its own this often while attacking (0: never)
+     * @param detect    buff detection: a buff whose icon was learned is pressed when its icon is missing from the
+     *                  buff area (instead of on its timer); groups as in {@link BuffDetect}
+     * @param toggleKey global hotkey that switches "Farm Aktif" (e.g. "X1" = mouse side button; empty: none)
      */
     public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
                                 boolean spamMode, String attackBar, String attackSlot, long spamSkillMs,
                                 long spamRMs, long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs,
-                                String yereVurKey, int yereVurEveryS) {
+                                String yereVurKey, int yereVurEveryS, BuffDetect detect, String toggleKey) {
         public static final int MAX_R = 3;
         public static final long MIN_SKILL_WAIT_MS = 250;
         public static final long BUFF_LEAD_MS = 500;
@@ -1104,6 +1107,17 @@ public final class ProfileConfig {
             yereVurGapMs = Math.max(0, yereVurGapMs);
             yereVurKey = yereVurKey == null ? "" : yereVurKey.strip();
             yereVurEveryS = Math.max(0, yereVurEveryS);
+            if (detect == null) detect = new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of());
+            detect = detect.alignedTo(buffs.size());
+            toggleKey = toggleKey == null ? "" : toggleKey.strip();
+        }
+
+        public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
+                             boolean spamMode, String attackBar, String attackSlot, long spamSkillMs, long spamRMs,
+                             long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs, String yereVurKey,
+                             int yereVurEveryS) {
+            this(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot, spamSkillMs, spamRMs,
+                    spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, null, "");
         }
 
         /** Cooldown priority list mode (the spam settings keep their defaults). */
@@ -1114,21 +1128,37 @@ public final class ProfileConfig {
 
         public WarriorConfig withSpam(boolean mode, String bar, String slot, long skillMs, long rMs, long zMs) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, mode, bar, slot, skillMs, rMs, zMs,
-                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
+                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey);
         }
 
         public WarriorConfig withYereVur(List<SkillSlot> seq, long gapMs, String key, int everyS) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS);
+                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS, detect, toggleKey);
         }
 
         public boolean active() {
             return combo.active();
         }
 
+        public WarriorConfig withDetect(BuffDetect v) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, v, toggleKey);
+        }
+
+        public WarriorConfig withToggleKey(String v) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, v);
+        }
+
+        /** Buffs and their groups together (a buff and its group are removed / added as one). */
+        public WarriorConfig withBuffs(List<SkillSlot> v, List<String> groups) {
+            return withBuffs(v).withDetect(new BuffDetect(detect.area(), detect.threshold(), groups));
+        }
+
         public WarriorConfig withCombo(AsasConfig v) {
             return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
+                    toggleKey);
         }
 
         public WarriorConfig withActive(boolean v) {
@@ -1137,7 +1167,42 @@ public final class ProfileConfig {
 
         public WarriorConfig withBuffs(List<SkillSlot> v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
+                    toggleKey);
+        }
+    }
+
+    /**
+     * Buff detection (as in ADSE Macro): the buff icons shown on screen are looked for in {@code area}; a buff whose
+     * icon was learned ("İkonu Öğren") is pressed when its icon is not found there (similarity below
+     * {@code threshold}), not on its timer. Buffs sharing a non-empty group name (Frenzy / Outrage) are one
+     * effect: none is pressed while one of them is showing, and only the first missing one is pressed.
+     *
+     * @param groups group name of each buff, by index ("" = none)
+     */
+    public record BuffDetect(Rect area, double threshold, List<String> groups) {
+        public static final double DEFAULT_THRESHOLD = 0.80;
+
+        public BuffDetect {
+            if (area != null && (area.width() < 4 || area.height() < 4)) area = null;
+            if (!(threshold > 0 && threshold <= 1)) threshold = DEFAULT_THRESHOLD;
+            groups = groups == null ? List.of() : groups.stream().map(g -> g == null ? "" : g.strip()).toList();
+        }
+
+        /** Same settings with exactly {@code n} groups (missing ones empty). */
+        public BuffDetect alignedTo(int n) {
+            if (groups.size() == n) return this;
+            List<String> g = new ArrayList<>(groups.subList(0, Math.min(n, groups.size())));
+            while (g.size() < n) g.add("");
+            return new BuffDetect(area, threshold, g);
+        }
+
+        public BuffDetect withArea(Rect v) {
+            return new BuffDetect(v, threshold, groups);
+        }
+
+        public String group(int i) {
+            return i < groups.size() ? groups.get(i) : "";
         }
     }
 
@@ -1148,13 +1213,14 @@ public final class ProfileConfig {
      * Blooding are not in it). One R 150 ms after each skill, 450 ms between skills (250 ms at least: faster gives
      * "skill failed"), R keeps hitting while no skill is ready. F1 1..8 and F2 1..6 (F1 9 / F2 0 are the default
      * pots). Buffs are listed off on F3: their durations are not published, so the re-cast intervals are guesses
-     * (Berserker lasts 20 s). The default mode is "Tek skill spam" as in the ADSE Macro warrior guide: F1 slot 3
-     * every 10 ms and R every 30 ms; "Yere Vur" presses F2 0, 9, 8, 7 (HP Booster / Return to Life listed off)
-     * 300 ms apart on Alt+8.
+     * (Berserker lasts 20 s); Frenzy and Outrage share group "1". The default mode is "Tek skill spam" with the
+     * values shown in the ADSE Macro warrior guide: F1 slot 3 every 1 ms and R every 10 ms; "Yere Vur" presses F2 0,
+     * 9, 8, 7 (HP Booster F2 7 / Return to Life F2 8 listed off) 580 ms apart on Alt+8.
      */
     public static WarriorConfig defaultWarriorConfig() {
         return new WarriorConfig(defaultWarriorCombo(), 1, 150, true, defaultWarriorBuffs(), true, "F1", "DIGIT_3",
-                10, 30, 1_500, defaultYereVur(), 300, WarriorConfig.DEFAULT_YERE_VUR_KEY, 0);
+                1, 10, 1_500, defaultYereVur(), 580, WarriorConfig.DEFAULT_YERE_VUR_KEY, 0,
+                new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of("", "", "", "", "1", "1")), "");
     }
 
     static List<SkillSlot> defaultYereVur() {
@@ -1163,8 +1229,8 @@ public final class ProfileConfig {
                 new SkillSlot("F2 9", "F2", "DIGIT_9", 0, true),
                 new SkillSlot("F2 8", "F2", "DIGIT_8", 0, true),
                 new SkillSlot("F2 7", "F2", "DIGIT_7", 0, true),
-                new SkillSlot("HP Booster", "F2", "DIGIT_6", 0, false),
-                new SkillSlot("Return to Life", "F2", "DIGIT_5", 0, false));
+                new SkillSlot("HP Booster", "F2", "DIGIT_7", 0, false),
+                new SkillSlot("Return to Life", "F2", "DIGIT_8", 0, false));
     }
 
     static AsasConfig defaultWarriorCombo() {
@@ -1196,7 +1262,9 @@ public final class ProfileConfig {
                 new SkillSlot("Berserker", "F3", "DIGIT_1", 20_000, false),
                 new SkillSlot("Gain", "F3", "DIGIT_2", 60_000, false),
                 new SkillSlot("Defense", "F3", "DIGIT_3", 60_000, false),
-                new SkillSlot("Sprint", "F3", "DIGIT_4", 15_000, false));
+                new SkillSlot("Sprint", "F3", "DIGIT_4", 15_000, false),
+                new SkillSlot("Frenzy", "F3", "DIGIT_5", 60_000, false),
+                new SkillSlot("Outrage", "F3", "DIGIT_6", 60_000, false));
     }
 
     private ProfileConfig() {
@@ -1623,6 +1691,12 @@ public final class ProfileConfig {
         p.setProperty("warrior.yereVurGapMs", Long.toString(w.yereVurGapMs()));
         p.setProperty("warrior.yereVurKey", w.yereVurKey());
         p.setProperty("warrior.yereVurEveryS", Integer.toString(w.yereVurEveryS()));
+        p.setProperty("warrior.toggleKey", w.toggleKey());
+        writeRect(p, "warrior.buffArea", w.detect().area());
+        p.setProperty("warrior.buffThreshold", Double.toString(w.detect().threshold()));
+        for (int i = 0; i < w.buffs().size(); i++) {
+            p.setProperty("warrior.buff." + i + ".group", w.detect().group(i));
+        }
         p.setProperty("warrior.yereVur.count", Integer.toString(w.yereVur().size()));
         for (int i = 0; i < w.yereVur().size(); i++) {
             SkillSlot s = w.yereVur().get(i);
@@ -1647,6 +1721,10 @@ public final class ProfileConfig {
                         getBool(p, k + "enabled", false)));
             }
         }
+        List<String> groups = new ArrayList<>();
+        for (int i = 0; i < buffs.size(); i++) {
+            groups.add(count < 0 ? d.detect().group(i) : p.getProperty("warrior.buff." + i + ".group", ""));
+        }
         int n = getInt(p, "warrior.yereVur.count", -1);
         List<SkillSlot> seq = new ArrayList<>();
         if (n < 0) {
@@ -1665,7 +1743,10 @@ public final class ProfileConfig {
                 getLong(p, "warrior.spamSkillMs", d.spamSkillMs()), getLong(p, "warrior.spamRMs", d.spamRMs()),
                 getLong(p, "warrior.spamZMs", d.spamZMs()), seq, getLong(p, "warrior.yereVurGapMs", d.yereVurGapMs()),
                 p.getProperty("warrior.yereVurKey", d.yereVurKey()),
-                getInt(p, "warrior.yereVurEveryS", d.yereVurEveryS()));
+                getInt(p, "warrior.yereVurEveryS", d.yereVurEveryS()),
+                new BuffDetect(p.containsKey("warrior.buffArea.width") ? readRect(p, "warrior.buffArea") : null,
+                        getDouble(p, "warrior.buffThreshold", d.detect().threshold()), groups),
+                p.getProperty("warrior.toggleKey", d.toggleKey()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

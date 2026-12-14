@@ -19,10 +19,16 @@ import java.util.List;
  * @param sequence     keys pressed one after the other on request ("Yere Vur"); enabled ones only
  * @param sequenceGapMs wait after each key of the sequence
  * @param sequenceEveryMs the sequence also starts on its own this often while attacking (0: never)
+ * @param buffGroups   group of each buff by index ("" none): buffs of one group are one effect
+ * @param buffProbe    snapshot probe prefix of the buff icons (prefix + index = similarity of that buff's icon in
+ *                     the buff area); a buff with such a reading is pressed when its icon is missing, not on its
+ *                     timer. Null: timers only
+ * @param buffThreshold similarity from which a buff icon counts as shown
  */
 public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle,
                          List<SkillSlot> buffs, long buffLeadMs, Spam spam, List<SkillSlot> sequence,
-                         long sequenceGapMs, long sequenceEveryMs) {
+                         long sequenceGapMs, long sequenceEveryMs, List<String> buffGroups, String buffProbe,
+                         double buffThreshold) {
     /** One attack skill pressed every {@code skillMs}, R every {@code rMs}, Z (when on) every {@code zMs}. */
     public record Spam(SkillSlot attack, long skillMs, long rMs, long zMs) {
         public Spam {
@@ -40,6 +46,18 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
         sequence = sequence == null ? List.of() : List.copyOf(sequence);
         sequenceGapMs = Math.max(0, sequenceGapMs);
         sequenceEveryMs = Math.max(0, sequenceEveryMs);
+        buffGroups = buffGroups == null ? List.of() : List.copyOf(buffGroups);
+    }
+
+    public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
+                      long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs) {
+        this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
+                sequenceEveryMs, List.of(), null, 1.0);
+    }
+
+    /** Group of buff {@code i} ("" = none). */
+    public String buffGroup(int i) {
+        return i < buffGroups.size() ? buffGroups.get(i) : "";
     }
 
     public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
@@ -52,6 +70,9 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
         return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0);
     }
 
+    /** Snapshot probe prefix of the warrior buff icons: warrior.buff.0, warrior.buff.1 ... */
+    public static final String WARRIOR_BUFF_PROBE = "warrior.buff.";
+
     /**
      * Warrior: either the attack skill and R spammed at their own rates, or (Z,) skill then R {@code rCount} times
      * {@code rGapMs} apart; timed buffs and the "Yere Vur" sequence in both modes.
@@ -60,6 +81,7 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
         Spam spam = w.spamMode() ? new Spam(new SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true),
                 w.spamSkillMs(), w.spamRMs(), w.spamZMs()) : null;
         return new ComboStyle(false, w.rCount(), w.rGapMs(), w.rSpamIdle(), w.buffs(), WarriorConfig.BUFF_LEAD_MS,
-                spam, w.yereVur(), w.yereVurGapMs(), w.yereVurEveryS() * 1_000L);
+                spam, w.yereVur(), w.yereVurGapMs(), w.yereVurEveryS() * 1_000L, w.detect().groups(),
+                WARRIOR_BUFF_PROBE, w.detect().threshold());
     }
 }

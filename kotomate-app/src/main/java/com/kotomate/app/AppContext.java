@@ -141,6 +141,10 @@ public class AppContext {
     private final Map<String, CapturedFrame> asasSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
     /** Learned "ready" icon of each Warrior skill bar slot, by slot key (warrior_slot_DIGIT_1 ...). */
     private final Map<String, CapturedFrame> warriorSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Learned icon of each Warrior buff as shown in the buff area, by buff name (warrior_buff_NAME). */
+    private final Map<String, CapturedFrame> warriorBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Side of the square cut from the middle of a buff icon when it is learned. */
+    static final int BUFF_ICON_SIZE = 16;
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
     private volatile CapturedFrame inventoryAnchorSample;
     static final String INVENTORY_ANCHOR_TEMPLATE = "inv_anchor";
@@ -229,17 +233,19 @@ public class AppContext {
             CapturedFrame w = loadSample(warriorSlotTemplate(k));
             if (w != null) warriorSlotSamples.put(k, w);
         }
+        for (ProfileConfig.SkillSlot b : loaded.warrior().buffs()) {
+            CapturedFrame icon = loadSample(warriorBuffTemplate(b.name()));
+            if (icon != null) warriorBuffSamples.put(b.name(), icon);
+        }
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
         this.hotkeyListener.register(KeyCode.F11, this::resume);
-        featureHotkeys().forEach((f, hk) -> {
-            if (hk.alt()) this.hotkeyListener.registerAlt(hk.key(), () -> toggleFeature(f));
-            else this.hotkeyListener.register(hk.key(), () -> toggleFeature(f));
-        });
+        featureHotkeys().forEach((f, hk) -> registerHotkey(hk, () -> toggleFeature(f)));
         syncYereVurHotkey();
+        syncToggleHotkey();
         this.snapshotPublisher.subscribe(this::onSnapshot);
         this.telegramRemote = new TelegramRemote(() -> profile.safety(), () -> profile.session().telegramCommands(),
                 notifier, this::onRemoteCommand);
@@ -369,6 +375,7 @@ public class AppContext {
                 || old.supply().minorMinMp() != updated.supply().minorMinMp();
         if (potsChanged) rebuildModules(false);
         if (!old.warrior().yereVurKey().equals(updated.warrior().yereVurKey())) syncYereVurHotkey();
+        if (!old.warrior().toggleKey().equals(updated.warrior().toggleKey())) syncToggleHotkey();
         notifyProfile(updated);
     }
 
@@ -683,6 +690,89 @@ public class AppContext {
                 if (sample == null || c == null) continue;
                 out.put(MeleeComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
             }
+        }
+        out.putAll(warriorBuffProbes(frame));
+        return out;
+    }
+
+    // ---- Warrior buff detection ---------------------------------------------------------------
+
+    static String warriorBuffTemplate(String buffName) {
+        return "warrior_buff_" + buffName.replaceAll("[^A-Za-z0-9]", "_");
+    }
+
+    /** Similarity of each enabled, learned Warrior buff icon to its best place in the buff area (probe per index). */
+    private Map<String, Double> warriorBuffProbes(CapturedFrame frame) {
+        Map<String, Double> out = new HashMap<>();
+        ProfileConfig.WarriorConfig w = profile.warrior();
+        Rect area = w.detect().area();
+        if (!warriorSelected() || area == null || warriorBuffSamples.isEmpty()) return out;
+        CapturedFrame shot = crop(frame, area);
+        if (shot == null) return out;
+        for (int i = 0; i < w.buffs().size(); i++) {
+            ProfileConfig.SkillSlot b = w.buffs().get(i);
+            CapturedFrame sample = warriorBuffSamples.get(b.name());
+            if (!b.enabled() || sample == null) continue;
+            out.put(com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE + i, buffScore(shot, sample));
+        }
+        return out;
+    }
+
+    private static double buffScore(CapturedFrame area, CapturedFrame sample) {
+        try {
+            var m = new com.kotomate.vision.TemplateMatcher(0.0).match(area, sample, "buff");
+            double c = m == null ? 0.0 : m.confidence();
+            return Double.isNaN(c) ? 0.0 : Math.max(0.0, c);
+        } catch (RuntimeException e) {
+            return 0.0;
+        }
+    }
+
+    /** Buff area from two picked corners (screen coordinates). */
+    public synchronized String setWarriorBuffArea(ProfileConfig.Point2D a, ProfileConfig.Point2D b) {
+        if (a == null || b == null) return "Seçim iptal";
+        Rect r = new Rect(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.abs(a.x() - b.x()),
+                Math.abs(a.y() - b.y()));
+        if (r.width() < BUFF_ICON_SIZE || r.height() < BUFF_ICON_SIZE) return "Alan çok küçük, tekrar seç";
+        ProfileConfig.WarriorConfig w = profile.warrior();
+        updateProfile(profile.withWarrior(w.withDetect(w.detect().withArea(r))));
+        return "Buff alanı: " + r.x() + ", " + r.y() + " " + r.width() + "x" + r.height();
+    }
+
+    /** Learns buff {@code name}'s icon from the middle of the icon at {@code pt} (buff active). Not on FX thread. */
+    public String learnWarriorBuff(String name, ProfileConfig.Point2D pt) {
+        if (pt == null) return "Seçim iptal";
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return "Ekran yakalanamadı";
+        CapturedFrame icon = SlotProbe.cropCentered(frame, pt.x(), pt.y(), BUFF_ICON_SIZE, BUFF_ICON_SIZE);
+        if (icon == null) return "İkon ekranın dışında";
+        try {
+            FrameSaver.save(icon, warriorBuffTemplate(name));
+        } catch (IOException e) {
+            Log.error("AppContext", "buff ikonu kaydedilemedi: " + e.getMessage(), e);
+        }
+        warriorBuffSamples.put(name, icon);
+        Log.info("AppContext", "Buff ikonu öğrenildi: " + name);
+        notifyProfile(profile);
+        return name + " ikonu öğrenildi";
+    }
+
+    /** True when buff {@code name}'s icon was learned. */
+    public boolean warriorBuffLearned(String name) {
+        return warriorBuffSamples.containsKey(name);
+    }
+
+    /** One reading of every learned buff (name -> similarity in the buff area). Not on the FX thread. */
+    public Map<String, Double> checkWarriorBuffs() {
+        Map<String, Double> out = new java.util.LinkedHashMap<>();
+        Rect area = profile.warrior().detect().area();
+        if (area == null) return out;
+        CapturedFrame frame = captureSource.capture();
+        CapturedFrame shot = frame == null ? null : crop(frame, area);
+        if (shot == null) return out;
+        for (ProfileConfig.SkillSlot b : profile.warrior().buffs()) {
+            CapturedFrame sample = warriorBuffSamples.get(b.name());
+            if (sample != null) out.put(b.name(), buffScore(shot, sample));
         }
         return out;
     }
@@ -1736,18 +1826,25 @@ public class AppContext {
         }
     }
 
-    /** A feature hotkey: a key, optionally with Alt. */
-    public record Hotkey(boolean alt, KeyCode key) {
+    /** A feature hotkey: a key, optionally with Alt, or a mouse side button ({@code mouse} 4 = X1, 5 = X2). */
+    public record Hotkey(boolean alt, KeyCode key, int mouse) {
+        public Hotkey(boolean alt, KeyCode key) {
+            this(alt, key, 0);
+        }
+
         @Override
         public String toString() {
+            if (mouse > 0) return mouse == 4 ? "X1" : "X2";
             String k = key.name().startsWith("DIGIT_") ? key.name().substring(6) : key.name();
             return alt ? "Alt+" + k : k;
         }
 
-        /** "ALT+DIGIT_1", "Alt+1", "F5" → hotkey; null when it cannot be read. */
+        /** "ALT+DIGIT_1", "Alt+1", "F5", "X1" / "Mouse X2" (side buttons) → hotkey; null when it cannot be read. */
         static Hotkey parse(String s) {
             if (s == null || s.isBlank()) return null;
             String t = s.strip().toUpperCase(java.util.Locale.ROOT).replace(" ", "");
+            if (t.equals("X1") || t.equals("MOUSEX1") || t.equals("MOUSE4")) return new Hotkey(false, null, 4);
+            if (t.equals("X2") || t.equals("MOUSEX2") || t.equals("MOUSE5")) return new Hotkey(false, null, 5);
             boolean alt = t.startsWith("ALT+");
             if (alt) t = t.substring(4);
             if (t.length() == 1 && Character.isDigit(t.charAt(0))) t = "DIGIT_" + t;
@@ -2249,12 +2346,34 @@ public class AppContext {
             }
             return;
         }
-        if (hotkeyListener == null || !yereVurKeys.add(hk)) return;
-        Runnable fire = () -> {
+        if (!yereVurKeys.add(hk)) return;
+        registerHotkey(hk, () -> {
             if (hk.equals(Hotkey.parse(profile.warrior().yereVurKey()))) requestYereVur();
-        };
-        if (hk.alt()) hotkeyListener.registerAlt(hk.key(), fire);
-        else hotkeyListener.register(hk.key(), fire);
+        });
+    }
+
+    /** Warrior card start / stop hotkeys registered so far (a changed key stays registered but inert). */
+    private final java.util.Set<Hotkey> toggleKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Registers the Warrior card's "Farm Aktif" hotkey (e.g. X1); it acts only while it is the profile's key. */
+    private void syncToggleHotkey() {
+        Hotkey hk = Hotkey.parse(profile.warrior().toggleKey());
+        if (hk == null) {
+            if (!profile.warrior().toggleKey().isBlank()) {
+                Log.warn("AppContext", "Başlat/Durdur kısayolu anlaşılamadı: " + profile.warrior().toggleKey());
+            }
+            return;
+        }
+        if (!toggleKeys.add(hk)) return;
+        registerHotkey(hk, () -> {
+            if (hk.equals(Hotkey.parse(profile.warrior().toggleKey()))) toggleFeature(Feature.FARM);
+        });
+    }
+
+    private void registerHotkey(Hotkey hk, Runnable callback) {
+        if (hk.mouse() > 0) hotkeyListener.registerMouse(hk.mouse(), callback);
+        else if (hk.alt()) hotkeyListener.registerAlt(hk.key(), callback);
+        else hotkeyListener.register(hk.key(), callback);
     }
 
     /**

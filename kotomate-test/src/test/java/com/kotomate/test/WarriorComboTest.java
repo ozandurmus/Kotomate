@@ -249,10 +249,16 @@ class WarriorComboTest {
         assertTrue(d.spamMode());
         assertEquals("F1", d.attackBar());
         assertEquals("DIGIT_3", d.attackSlot());
-        assertEquals(10, d.spamSkillMs());
-        assertEquals(30, d.spamRMs());
+        assertEquals(1, d.spamSkillMs());
+        assertEquals(10, d.spamRMs());
         assertEquals("Alt+8", d.yereVurKey());
-        assertEquals(300, d.yereVurGapMs());
+        assertEquals(580, d.yereVurGapMs());
+        assertTrue(d.yereVur().stream().anyMatch(e -> e.name().equals("HP Booster") && e.slotKey().equals("DIGIT_7")
+                && !e.enabled()));
+        assertTrue(d.yereVur().stream().anyMatch(e -> e.name().equals("Return to Life")
+                && e.slotKey().equals("DIGIT_8") && !e.enabled()));
+        assertEquals(d.buffs().size(), d.detect().groups().size());
+        assertEquals("", d.toggleKey());
         assertEquals(List.of("DIGIT_0", "DIGIT_9", "DIGIT_8", "DIGIT_7"), d.yereVur().stream()
                 .filter(SkillSlot::enabled).map(SkillSlot::slotKey).toList());
         WarriorConfig c = spam(false, 0, -3, -1);
@@ -340,5 +346,68 @@ class WarriorComboTest {
         WarriorConfig list = w.withSpam(false, "F1", "DIGIT_1", 10, 30, 1_500).withYereVur(List.of(), 0, "", 0);
         ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(list), file);
         assertEquals(list, ProfileConfig.load(file).warrior());
+    }
+    private static WarriorConfig buffWarrior(List<SkillSlot> buffs, List<String> groups) {
+        return new WarriorConfig(combo(List.of(), false, 100, 450, false), 1, 150, true, buffs, true, "F1",
+                "DIGIT_3", 100, 150, 1_500, List.of(), 300, "", 0,
+                new ProfileConfig.BuffDetect(new ProfileConfig.Rect(0, 0, 200, 40), 0.80, groups), "");
+    }
+
+    private static Snapshot buffs(long ts, double... icons) {
+        Map<String, Double> bars = new HashMap<>();
+        bars.put("hp", 1.0);
+        for (int i = 0; i < icons.length; i++) {
+            if (!Double.isNaN(icons[i])) bars.put(com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE + i, icons[i]);
+        }
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, bars, null, null, 0);
+    }
+
+    @Test
+    void aDetectedBuffIsPressedOnlyWhileItsIconIsMissing() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = buffWarrior(List.of(new SkillSlot("Gain", "F3", "DIGIT_2", 600_000, true)), List.of(""));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        // Icon showing: no buff even though its timer was never started.
+        assertFalse(turn(m, in, q, buffs(0, 0.95)).contains(KeyCode.F3));
+        // Missing: pressed (whatever its 600 s interval says).
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(500, 0.30)));
+        // Still missing 1 s later: not again yet (the icon may take a moment); after 1.5 s it is.
+        assertFalse(turn(m, in, q, buffs(1_500, 0.30)).contains(KeyCode.DIGIT_2));
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(2_100, 0.30)));
+        // Without a reading (area not set / icon not learned) the timer decides.
+        assertFalse(turn(m, in, q, buffs(3_000, Double.NaN)).contains(KeyCode.DIGIT_2));
+    }
+
+    @Test
+    void buffsOfOneGroupAreOneEffect() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = buffWarrior(List.of(new SkillSlot("Frenzy", "F3", "DIGIT_5", 60_000, true),
+                new SkillSlot("Outrage", "F3", "DIGIT_6", 60_000, true)), List.of("1", "1"));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        // Both missing: only the first of the group.
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_5), turn(m, in, q, buffs(0, 0.2, 0.2)));
+        // Frenzy not showing yet: Outrage is not pressed meanwhile.
+        assertFalse(turn(m, in, q, buffs(500, 0.2, 0.2)).contains(KeyCode.DIGIT_6));
+        // Frenzy showing: Outrage stays off even though its icon is missing.
+        assertFalse(turn(m, in, q, buffs(3_000, 0.9, 0.2)).contains(KeyCode.DIGIT_6));
+        // Outrage showing (e.g. cast by hand): Frenzy is not pressed either.
+        assertFalse(turn(m, in, q, buffs(5_000, 0.2, 0.9)).contains(KeyCode.DIGIT_5));
+        // Both gone again: Frenzy first.
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_5), turn(m, in, q, buffs(7_000, 0.2, 0.2)));
+    }
+
+    @Test
+    void buffDetectionAndToggleKeySurviveSaveAndLoad(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        WarriorConfig w = buffWarrior(List.of(new SkillSlot("Frenzy", "F3", "DIGIT_5", 60_000, true),
+                new SkillSlot("Outrage", "F3", "DIGIT_6", 60_000, false)), List.of("1", "1")).withToggleKey("X1");
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(w), file);
+        assertEquals(w, ProfileConfig.load(file).warrior());
+        // Groups follow the buff list: a removed buff takes its group with it, a new one gets none.
+        WarriorConfig one = w.withBuffs(List.of(w.buffs().get(0)));
+        assertEquals(List.of("1"), one.detect().groups());
+        assertEquals(List.of("1", ""), one.withBuffs(w.buffs()).detect().groups());
     }
 }

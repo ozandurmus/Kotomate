@@ -67,6 +67,11 @@ final class MeleeComboCard {
     private final CheckBox rIdle = new CheckBox("Hazır skill yokken R vur");
     private final VBox buffRows = new VBox(6);
     private final List<SkillSlot> buffModel = new ArrayList<>();
+    private final List<String> groupModel = new ArrayList<>();
+    private final TextField buffThreshold = new TextField();
+    private final Label buffState = muted("");
+    private final TextField toggleKey = new TextField();
+    private final BiConsumer<String, Consumer<PointPick>> pickPoint;
     private static final String MODE_SPAM = "Tek skill spam (ADSE tarzı)";
     private static final String MODE_LIST = "Öncelik listesi";
     private final ComboBox<String> mode = combo(List.of(MODE_SPAM, MODE_LIST));
@@ -100,6 +105,7 @@ final class MeleeComboCard {
         this.refreshing = refreshing;
         this.mainBar = mainBar;
         this.defaultSkills = defaultSkills;
+        this.pickPoint = pickPoint;
 
         z.setOnAction(e -> commit.run());
         r.setOnAction(e -> commit.run());
@@ -197,7 +203,10 @@ final class MeleeComboCard {
                 onCommit(t, commit);
                 t.setPrefColumnCount(5);
             }
-            parts.add(row(10, new Label("Mod"), mode));
+            onCommit(toggleKey, commit);
+            toggleKey.setPrefColumnCount(6);
+            parts.add(row(10, new Label("Mod"), mode, new Label("Başlat/Durdur kısayolu"), toggleKey,
+                    muted("(ör. X1 / X2 = mouse yan tuşları, F9, Alt+9; boş: sadece Alt+2)")));
             Label spamHelp = muted("Tek skill spam: seçilen atak skilline ve R'ye kendi hızlarında sürekli basar "
                     + "(ADSE: skill 1-10 ms, R 10-30 ms). Bar değişirse (pot vb.) atak barına geri döner.");
             spamHelp.setWrapText(true);
@@ -230,22 +239,50 @@ final class MeleeComboCard {
         parts.add(skillButtons);
         if (warrior) listOnly.addAll(List.of(readBox, rows, skillButtons));
         if (warrior) {
+            Label detectHelp = muted("Buff algılama (ADSE gibi): \"Buff Alanı Seç\" ile ekranın buff ikonlarının "
+                    + "çıktığı yeri seç (sol üst, sonra sağ alt köşe). Buff açıkken satırındaki \"İkonu Öğren\" ile "
+                    + "ikonun ortasına tıkla. İkonu öğrenilmiş buff süreye bakılmadan, ikonu alanda yoksa basılır "
+                    + "(1,5 sn'de bir en fazla). Aynı \"Grup\" yazılı bufflar (Frenzy / Outrage) tek sayılır: "
+                    + "biri açıkken hiçbiri basılmaz. İkonu öğrenilmemiş buff süreyle devam eder.");
+            detectHelp.setWrapText(true);
+            onCommit(buffThreshold, commit);
+            buffThreshold.setPrefColumnCount(4);
+            Button pickArea = tonal("Buff Alanı Seç", () -> pickPoint.accept("Buff alanının SOL ÜST köşesi",
+                    a -> pickPoint.accept("Buff alanının SAĞ ALT köşesi", b -> Thread.ofVirtual().start(() -> {
+                        String msg = ctx.setWarriorBuffArea(a.screen(), b.screen());
+                        javafx.application.Platform.runLater(() -> buffState.setText(msg));
+                    }))));
+            Button check = tonal("Kontrol Et", () -> Thread.ofVirtual().start(() -> {
+                Map<String, Double> v = ctx.checkWarriorBuffs();
+                double th = parseD(buffThreshold.getText().replace(',', '.'), 0.8);
+                StringBuilder sb = new StringBuilder(v.isEmpty() ? "Alan seçilmedi ya da ikon öğrenilmedi" : "Şimdi:");
+                v.forEach((k, x) -> sb.append(' ').append(k).append('=')
+                        .append(String.format(java.util.Locale.ROOT, "%.2f", x)).append(x >= th ? " açık" : " yok"));
+                javafx.application.Platform.runLater(() -> buffState.setText(sb.toString()));
+            }));
+            buffState.setWrapText(true);
             Label buffHelp = muted("Buff: süre (sn) dolmadan ~0,5 sn önce tekrar basılır. Oyundaki buff süresini "
                     + "yaz (Berserker 20 sn). Sadece \"Aktif\" olanlar basılır.");
             buffHelp.setWrapText(true);
             Button addBuff = tonal("+ Buff Ekle", () -> {
                 buffModel.add(new SkillSlot("Yeni Buff", mainBar.get(), "DIGIT_1", 20_000, true));
+                groupModel.add("");
                 rebuildBuffRows();
                 commit.run();
             });
             Button resetBuffs = tonal("Varsayılan Bufflar", () -> {
                 buffModel.clear();
                 buffModel.addAll(defaultBuffs.get());
+                groupModel.clear();
+                groupModel.addAll(com.kotomate.core.config.ProfileConfig.defaultWarriorConfig().detect().groups());
                 rebuildBuffRows();
                 commit.run();
             });
-            parts.add(sectionLabel("Buff (süreli tekrar)"));
+            parts.add(sectionLabel("Buff (ikon algılama / süreli tekrar)"));
             parts.add(buffHelp);
+            parts.add(detectHelp);
+            parts.add(row(10, pickArea, new Label("Eşik"), buffThreshold, check));
+            parts.add(buffState);
             parts.add(buffRows);
             parts.add(row(8, addBuff, resetBuffs));
 
@@ -382,6 +419,15 @@ final class MeleeComboCard {
         rIdle.setSelected(w.rSpamIdle());
         buffModel.clear();
         buffModel.addAll(w.buffs());
+        groupModel.clear();
+        groupModel.addAll(w.detect().groups());
+        buffThreshold.setText(String.format(java.util.Locale.ROOT, "%.2f", w.detect().threshold()));
+        toggleKey.setText(w.toggleKey());
+        var area = w.detect().area();
+        if (buffState.getText().isEmpty() || buffState.getText().startsWith("Buff alanı")) {
+            buffState.setText(area == null ? "Buff alanı seçilmedi (bufflar süreyle)"
+                    : "Buff alanı: " + area.x() + ", " + area.y() + " " + area.width() + "x" + area.height());
+        }
         rebuildBuffRows();
     }
 
@@ -408,7 +454,11 @@ final class MeleeComboCard {
                 (long) parseD(spamR.getText(), cur.spamRMs()), (long) parseD(spamZ.getText(), cur.spamZMs()),
                 new ArrayList<>(seqModel), (long) parseD(seqGap.getText(), cur.yereVurGapMs()),
                 seqKey.getText() == null ? cur.yereVurKey() : seqKey.getText().strip(),
-                (int) parseD(seqEvery.getText(), cur.yereVurEveryS()));
+                (int) parseD(seqEvery.getText(), cur.yereVurEveryS()),
+                new com.kotomate.core.config.ProfileConfig.BuffDetect(cur.detect().area(),
+                        parseD(buffThreshold.getText().replace(',', '.'), cur.detect().threshold()),
+                        new ArrayList<>(groupModel)),
+                toggleKey.getText() == null ? cur.toggleKey() : toggleKey.getText().strip());
     }
 
     private void rebuildRows() {
@@ -438,16 +488,33 @@ final class MeleeComboCard {
 
     private void addBuffRow(List<SkillSlot> list, int idx) {
         SkillSlot s = list.get(idx);
-        buffRows.getChildren().add(slotRow(list, idx, new Label("•"), null, null, "Süre sn", s.cooldownMs() / 1000.0,
-                1000, this::rebuildBuffRows));
+        javafx.scene.layout.HBox r = slotRow(list, idx, new Label("•"), null, null, "Süre sn",
+                s.cooldownMs() / 1000.0, 1000, this::rebuildBuffRows);
+        while (groupModel.size() < list.size()) groupModel.add("");
+        TextField group = new TextField(groupModel.get(idx));
+        group.setPrefColumnCount(3);
+        onCommit(group, () -> {
+            if (refreshing.getAsBoolean()) return;
+            groupModel.set(idx, group.getText() == null ? "" : group.getText().strip());
+            commit.run();
+        });
+        Button learn = tonal(ctx.warriorBuffLearned(s.name()) ? "İkon ✓ (yeniden öğren)" : "İkonu Öğren",
+                () -> pickPoint.accept("\"" + s.name() + "\" buff ikonunun ortası (buff açıkken)",
+                        pick -> Thread.ofVirtual().start(() -> {
+                            String msg = ctx.learnWarriorBuff(s.name(), pick.screen());
+                            javafx.application.Platform.runLater(() -> buffState.setText(msg));
+                        })));
+        int at = r.getChildren().size() - 2; // before Aktif, Sil
+        r.getChildren().addAll(at, List.of(new Label("Grup"), group, learn));
+        buffRows.getChildren().add(r);
     }
 
     /**
      * One editable row: name, bar, slot, a time field ({@code unit} ms per typed unit), Aktif, Sil. {@code up} and
      * {@code down} may be null.
      */
-    private Node slotRow(List<SkillSlot> list, int idx, Label no, Button up, Button down, String timeLabel,
-                         double timeValue, long unit, Runnable rebuild) {
+    private javafx.scene.layout.HBox slotRow(List<SkillSlot> list, int idx, Label no, Button up, Button down,
+                                             String timeLabel, double timeValue, long unit, Runnable rebuild) {
         SkillSlot s = list.get(idx);
         TextField name = new TextField(s.name());
         name.setPrefColumnCount(10);
@@ -476,6 +543,7 @@ final class MeleeComboCard {
         on.setOnAction(e -> update.run());
         Button del = danger("Sil", () -> {
             list.remove(idx);
+            if (list == buffModel && idx < groupModel.size()) groupModel.remove(idx);
             rebuild.run();
             commit.run();
         });

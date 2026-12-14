@@ -7,6 +7,10 @@ public interface HotkeyListener extends AutoCloseable {
     default void registerAlt(KeyCode key, Runnable callback) {
     }
 
+    /** Registers a mouse side button: 4 = X1 (back), 5 = X2 (forward). Listeners without mouse support ignore it. */
+    default void registerMouse(int button, Runnable callback) {
+    }
+
     @Override
     void close();
 }
