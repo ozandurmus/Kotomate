@@ -1,5 +1,6 @@
 package com.kotomate.modules;
 
+import com.kotomate.core.config.ProfileConfig.ArcherConfig;
 import com.kotomate.core.config.ProfileConfig.AsasConfig;
 import com.kotomate.core.config.ProfileConfig.BuffConfig;
 import com.kotomate.core.config.ProfileConfig.SkillSlot;
@@ -29,11 +30,13 @@ import java.util.List;
  * @param mrx          non-null: MRX rhythm for the priority list (skill, then R repeated until the next skill)
  * @param perPageIcons skill icons are learned per bar page (F1, F2 ...) and read for the page that is showing;
  *                     false: one learned bar, read only for skills on the "read bar"
+ * @param archer       non-null: archer turns (Z, skill, W+S animation cancel); wins over every other mode
  */
 public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle,
                          List<SkillSlot> buffs, long buffLeadMs, Spam spam, List<SkillSlot> sequence,
                          long sequenceGapMs, long sequenceEveryMs, List<String> buffGroups, String buffProbe,
-                         double buffThreshold, Cancel cancel, Mrx mrx, boolean perPageIcons) {
+                         double buffThreshold, Cancel cancel, Mrx mrx, boolean perPageIcons,
+                         Archer archer) {
     /**
      * MRX rhythm: (Z,) R, skill, {@code gapMs} apart, then the next turn {@code attackMs} after the skill press;
      * meanwhile R every {@code rMs} with {@code rSpam}. With no skill ready: (Z,) R and the same wait.
@@ -43,6 +46,21 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
             attackMs = Math.max(100, attackMs);
             rMs = Math.max(1, rMs);
             gapMs = Math.max(0, gapMs);
+        }
+    }
+
+    /**
+     * Archer turn: (Z,) the first ready skill, {@code gapMs} apart; with {@code cancel}, {@code wsDelayMs} after the
+     * skill W held {@code holdMs}, {@code wsGapMs} later S held the same {@code holdMs} (ends in place); the next
+     * turn {@code attackMs} after the skill press.
+     */
+    public record Archer(long gapMs, boolean cancel, long wsDelayMs, long holdMs, long wsGapMs, long attackMs) {
+        public Archer {
+            gapMs = Math.max(0, gapMs);
+            wsDelayMs = Math.max(0, wsDelayMs);
+            holdMs = Math.max(1, holdMs);
+            wsGapMs = Math.max(0, wsGapMs);
+            attackMs = Math.max(100, attackMs);
         }
     }
 
@@ -68,7 +86,7 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
                       long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs,
                       List<String> buffGroups, String buffProbe, double buffThreshold, Cancel cancel) {
         this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
-                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, null, false);
+                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, null, false, null);
     }
 
     public ComboStyle {
@@ -124,11 +142,11 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
     public static ComboStyle assassin(AsasConfig a, BuffConfig buffs) {
         if (buffs == null) {
             return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0, null, List.of(),
-                    0, 0, List.of(), null, 1.0, null, mrx(a), true);
+                    0, 0, List.of(), null, 1.0, null, mrx(a), true, null);
         }
         return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, buffs.buffs(),
                 WarriorConfig.BUFF_LEAD_MS, null, List.of(), 0, 0, buffs.detect().groups(), ASAS_BUFF_PROBE,
-                buffs.detect().threshold(), null, mrx(a), true);
+                buffs.detect().threshold(), null, mrx(a), true, null);
     }
 
     /** Snapshot probe prefix of the warrior buff icons: warrior.buff.0, warrior.buff.1 ... */
@@ -149,5 +167,17 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
         return new ComboStyle(false, w.rCount(), w.rGapMs(), w.rSpamIdle(), w.buffs(), WarriorConfig.BUFF_LEAD_MS,
                 spam, w.yereVur(), w.yereVurGapMs(), w.yereVurEveryS() * 1_000L, w.detect().groups(),
                 WARRIOR_BUFF_PROBE, w.detect().threshold(), cancel);
+    }
+
+    /** Snapshot probe prefix of the archer buff icons: archer.buff.0, archer.buff.1 ... */
+    public static final String ARCHER_BUFF_PROBE = "archer.buff.";
+
+    /** Archer: Z (option), skill, W+S cancel (option), Atak hızı from the skill; icons per bar page; its buffs. */
+    public static ComboStyle archer(ArcherConfig a) {
+        AsasConfig c = a.combo();
+        Archer ar = new Archer(c.mrxGapMs(), a.cancel(), a.wsDelayMs(), a.holdMs(), a.wsGapMs(), c.attackMs());
+        return new ComboStyle(false, 0, c.mrxGapMs(), false, a.buffs().buffs(), WarriorConfig.BUFF_LEAD_MS, null,
+                List.of(), 0, 0, a.buffs().detect().groups(), ARCHER_BUFF_PROBE, a.buffs().detect().threshold(),
+                null, null, true, ar);
     }
 }

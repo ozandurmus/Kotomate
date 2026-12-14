@@ -25,7 +25,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Melee farm engine shared by the assassin ({@link AsasComboModule}) and the warrior ({@link WarriorComboModule}).
+ * Melee farm engine shared by the assassin ({@link AsasComboModule}), the warrior ({@link WarriorComboModule}) and
+ * the archer ({@link ArcherComboModule}).
  * How a turn hits (R before the skill, how many R after it, R while nothing is ready, timed buffs) comes from a
  * {@link ComboStyle}; without one the assassin's turn is used. Assassin farm: every turn is one action: Z (optional), R, the first skill in priority order whose own cooldown is
  * over, R again (optional), then the skill wait. Skills used up wait for their cooldown while the next ready one is
@@ -320,6 +321,10 @@ public class MeleeComboModule implements AutomationModule {
             else if (now - sequenceAt >= st.sequenceEveryMs() && sequenceTurn(asas, st, now, queue)) return;
         }
         if (buffTurn(asas, st, snapshot, now, queue)) return;
+        if (st.archer() != null) {
+            archerTurn(asas, st, st.archer(), snapshot, now, queue, z, gate);
+            return;
+        }
         if (st.cancel() != null) {
             cancelTurn(asas, st.cancel(), snapshot, now, queue, z);
             return;
@@ -414,6 +419,55 @@ public class MeleeComboModule implements AutomationModule {
             }
         }, now);
         if (queued && skill != null) skillLastAt.put(id(skill), now + (z ? g : 0) + g);
+    }
+
+    /**
+     * Archer turn: (Z,) the first ready skill's page key (only on change) and skill key, {@code gapMs} apart; with
+     * the cancel on, {@code wsDelayMs} after the skill press W is held {@code holdMs}, then {@code wsGapMs} later S
+     * is held the same time, so the character ends where it stood and the cast animation is cut. Then the wait until
+     * {@code attackMs} after the skill press (ended early with {@code gate} when the wanted nameplate is gone). With
+     * no skill ready nothing is pressed.
+     */
+    private void archerTurn(AsasConfig asas, ComboStyle st, ComboStyle.Archer a, Snapshot snapshot, long now,
+                            ActionQueue queue, boolean z, boolean gate) {
+        SkillSlot skill = nextReady(asas, st, snapshot, now);
+        if (skill == null) return;
+        long g = a.gapMs();
+        boolean barOnChange = asas.barKeyOnChange();
+        LongSupplier clk = clock;
+        KeyCode slot = KeyCode.valueOf(skill.slotKey());
+        boolean queued = offer(tag + "-" + skill.name(), queue, steps -> {
+            if (z) {
+                input.tap(KeyCode.Z);
+                steps.pause(g);
+            }
+            selectBar(skill, barOnChange);
+            ActionSteps.abortIfInterrupted();
+            input.tap(slot);
+            long from = clk.getAsLong();
+            if (a.cancel()) {
+                steps.pause(a.wsDelayMs());
+                hold(KeyCode.W, a.holdMs(), steps);
+                steps.pause(a.wsGapMs());
+                hold(KeyCode.S, a.holdMs(), steps);
+            }
+            for (int i = 0; i < MRX_MAX_R; i++) {
+                long left = a.attackMs() - (clk.getAsLong() - from);
+                if (left <= 0 || (gate && !targetOk)) break;
+                steps.pause(Math.min(MRX_WAIT_STEP_MS, left));
+            }
+        }, now);
+        if (queued) skillLastAt.put(id(skill), now + (z ? g : 0));
+    }
+
+    /** Holds {@code key} down for {@code ms}; released even when the turn is aborted meanwhile (F11 / F12). */
+    private void hold(KeyCode key, long ms, ActionSteps steps) {
+        input.pressKey(key);
+        try {
+            steps.pause(ms);
+        } finally {
+            input.releaseKey(key);
+        }
     }
 
     /** Time source of the MRX interval (tests use a clock moved by the pauses). */

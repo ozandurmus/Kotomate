@@ -617,9 +617,10 @@ public final class ProfileConfig {
                           TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
                           SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
                           SessionConfig session, RouteConfig route, AsasConfig asas,
-                          WarriorConfig warrior, BuffConfig asasBuffs) {
+                          WarriorConfig warrior, BuffConfig asasBuffs, ArcherConfig archer) {
         public Profile {
             if (asasBuffs == null) asasBuffs = defaultAsasBuffs();
+            if (archer == null) archer = defaultArcherConfig();
             if (asas == null) asas = defaultAsasConfig();
             if (warrior == null) warrior = defaultWarriorConfig();
             if (tp == null) tp = defaultTpConfig();
@@ -630,6 +631,18 @@ public final class ProfileConfig {
             if (weaponSwap == null) weaponSwap = defaultWeaponSwapConfig();
             if (session == null) session = defaultSessionConfig();
             if (route == null) route = defaultRouteConfig();
+        }
+
+        /** Without an archer section (older callers): the archer combo stays off. */
+        public Profile(String mainSkillBar, BarSpec hpBar, BarSpec mpBar, PotConfig hpPot, PotConfig mpPot,
+                       boolean critGuardEnabled, double critThreshold, String critAction, FarmConfig farm,
+                       TpConfig tp, RepairConfig repair, VipConfig vip, Point2D inventoryAnchor,
+                       SafetyConfig safety, SupplyConfig supply, WeaponSwapConfig weaponSwap,
+                       SessionConfig session, RouteConfig route, AsasConfig asas, WarriorConfig warrior,
+                       BuffConfig asasBuffs) {
+            this(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp,
+                    repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs,
+                    null);
         }
 
         /** Without a warrior section (older callers): the warrior combo stays off. */
@@ -724,101 +737,108 @@ public final class ProfileConfig {
         }
 
         public Profile withMainSkillBar(String v) {
-            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+            return new Profile(v, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withHpBar(BarSpec v) {
             return new Profile(mainSkillBar, v, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withMpBar(BarSpec v) {
             return new Profile(mainSkillBar, hpBar, v, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withHpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, v, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withMpPot(PotConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, v, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withCritGuardEnabled(boolean v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, v, critThreshold, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withCritThreshold(double v) {
-            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, v, critAction, farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withFarm(FarmConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    v, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withTp(TpConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, v, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withRepair(RepairConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, v, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withVip(VipConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, v, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         /** Point on the inventory window whose learned sample proves the inventory is open (null: unset). */
         public Profile withInventoryAnchor(Point2D v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, v, safety, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withSafety(SafetyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, v, supply, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withSupply(SupplyConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, v, weaponSwap, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withWeaponSwap(WeaponSwapConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, v, session, route, asas, warrior, asasBuffs, archer);
         }
 
         public Profile withSession(SessionConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route, asas);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, v, route, asas, warrior, asasBuffs,
+                    archer);
         }
 
         public Profile withAsas(AsasConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, v, warrior, asasBuffs, archer);
         }
 
         public Profile withAsasBuffs(BuffConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, v);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior, v, archer);
         }
 
         public Profile withWarrior(WarriorConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, v, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, v, asasBuffs, archer);
+        }
+
+        public Profile withArcher(ArcherConfig v) {
+            return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, route, asas, warrior,
+                    asasBuffs, v);
         }
 
         public Profile withRoute(RouteConfig v) {
             return new Profile(mainSkillBar, hpBar, mpBar, hpPot, mpPot, critGuardEnabled, critThreshold, critAction,
-                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas, warrior, asasBuffs);
+                    farm, tp, repair, vip, inventoryAnchor, safety, supply, weaponSwap, session, v, asas, warrior, asasBuffs, archer);
         }
     }
 
@@ -1369,6 +1389,81 @@ public final class ProfileConfig {
                 new SkillSlot("Outrage", "F3", "DIGIT_6", 60_000, false));
     }
 
+    /**
+     * Archer ("Okçu") farm / combo on the shared melee engine. A turn is (Z,) the first ready skill (bar key only on
+     * change), {@code combo.mrxGapMs()} ("Tuş arası") apart; with {@code cancel} on, {@code wsDelayMs} after the
+     * skill press W is held {@code holdMs}, then {@code wsGapMs} later S is held the same {@code holdMs}, so the
+     * character steps forward and back, ends in place and the cast animation is cut while the arrow still flies.
+     * The next turn starts {@code combo.attackMs()} ("Atak hızı") after the skill press.
+     *
+     * @param combo shared engine settings (skill list, Z, Tuş arası, Atak hızı, icon reading, target search,
+     *              defence, farm centre); {@code combo.active()} picks the archer class
+     * @param buffs the archer's buffs and their detection (same type as the assassin's)
+     */
+    public record ArcherConfig(AsasConfig combo, BuffConfig buffs, boolean cancel, long wsDelayMs, long holdMs,
+                               long wsGapMs) {
+        public static final long DEFAULT_GAP_MS = 30;
+        public static final long DEFAULT_WS_DELAY_MS = 60;
+        public static final long DEFAULT_HOLD_MS = 40;
+        public static final long DEFAULT_WS_GAP_MS = 20;
+        public static final long DEFAULT_ATTACK_MS = 700;
+
+        public ArcherConfig {
+            if (combo == null) combo = defaultArcherCombo();
+            if (buffs == null) buffs = defaultArcherBuffs();
+            wsDelayMs = Math.max(0, wsDelayMs);
+            holdMs = Math.max(1, holdMs);
+            wsGapMs = Math.max(0, wsGapMs);
+        }
+
+        public boolean active() {
+            return combo.active();
+        }
+
+        public ArcherConfig withCombo(AsasConfig v) {
+            return new ArcherConfig(v, buffs, cancel, wsDelayMs, holdMs, wsGapMs);
+        }
+
+        public ArcherConfig withBuffs(BuffConfig v) {
+            return new ArcherConfig(combo, v, cancel, wsDelayMs, holdMs, wsGapMs);
+        }
+
+        public ArcherConfig withActive(boolean v) {
+            return withCombo(combo.withActive(v));
+        }
+    }
+
+    /** Archer starting point, off: Z on, Tuş arası 30, W+S cancel on (60 / 40 / 20 ms), Atak hızı 700. */
+    public static ArcherConfig defaultArcherConfig() {
+        return new ArcherConfig(defaultArcherCombo(), defaultArcherBuffs(), true,
+                ArcherConfig.DEFAULT_WS_DELAY_MS, ArcherConfig.DEFAULT_HOLD_MS, ArcherConfig.DEFAULT_WS_GAP_MS);
+    }
+
+    static AsasConfig defaultArcherCombo() {
+        return new AsasConfig(false, defaultArcherSkills(), true, false, 200, 500, AsasConfig.DEFAULT_SEARCH_Z_MS,
+                true, AsasConfig.DEFAULT_DEFEND_MS, null, AsasConfig.DEFAULT_LEASH_RADIUS, false, null, null, "F1",
+                AsasConfig.DEFAULT_READY_THRESHOLD, true).withMrx(false, ArcherConfig.DEFAULT_ATTACK_MS,
+                AsasConfig.DEFAULT_R_REPEAT_MS, false, ArcherConfig.DEFAULT_GAP_MS);
+    }
+
+    /**
+     * Placeholder list: a long-cooldown skill first (off), then the main arrow skill on F1 1 with no cooldown of its
+     * own, so it goes every turn and "Atak hızı" sets the rhythm. Rename / re-slot them on the card.
+     */
+    static List<SkillSlot> defaultArcherSkills() {
+        return List.of(
+                new SkillSlot("Uzun CD ok skili", "F1", "DIGIT_2", 10_000, false),
+                new SkillSlot("Ana ok skili", "F1", "DIGIT_1", 0, true));
+    }
+
+    /** Archer buffs, all off (re-cast intervals are guesses until an icon is learned). */
+    static BuffConfig defaultArcherBuffs() {
+        return new BuffConfig(List.of(
+                new SkillSlot("Swift", "F3", "DIGIT_1", 300_000, false),
+                new SkillSlot("Light Feet", "F3", "DIGIT_2", 10_200, false)),
+                new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of()));
+    }
+
     private ProfileConfig() {
     }
 
@@ -1514,7 +1609,7 @@ public final class ProfileConfig {
                 readPoint(p, "inventory.anchor"), readSafety(p, d.safety()),
                 readSupply(p, d.supply()), readWeaponSwap(p, d.weaponSwap()),
                 readSession(p, d.session()), readRoute(p, d.route()), readAsas(p, d.asas()),
-                readWarrior(p, d.warrior()), readBuffs(p, "asas.", d.asasBuffs()));
+                readWarrior(p, d.warrior()), readBuffs(p, "asas.", d.asasBuffs()), readArcher(p, d.archer()));
     }
 
     public static void save(Profile profile) throws IOException {
@@ -1540,6 +1635,7 @@ public final class ProfileConfig {
         writeAsas(p, profile.asas());
         writeWarrior(p, profile.warrior());
         writeBuffs(p, "asas.", profile.asasBuffs());
+        writeArcher(p, profile.archer());
         FarmConfig f = profile.farm();
         p.setProperty("farm.enabled", Boolean.toString(f.enabled()));
         p.setProperty("farm.zEnabled", Boolean.toString(f.zEnabled()));
@@ -1892,6 +1988,21 @@ public final class ProfileConfig {
                         getLong(p, "warrior.cancel.rGapMs", d.cancel().rGapMs()),
                         getLong(p, "warrior.cancel.cycleMs", d.cancel().cycleMs()),
                         getBool(p, "warrior.cancel.rWhileWaiting", d.cancel().rWhileWaiting())));
+    }
+
+    private static void writeArcher(Properties p, ArcherConfig a) {
+        writeCombo(p, "archer.", a.combo());
+        writeBuffs(p, "archer.", a.buffs());
+        p.setProperty("archer.cancel", Boolean.toString(a.cancel()));
+        p.setProperty("archer.wsDelayMs", Long.toString(a.wsDelayMs()));
+        p.setProperty("archer.holdMs", Long.toString(a.holdMs()));
+        p.setProperty("archer.wsGapMs", Long.toString(a.wsGapMs()));
+    }
+
+    private static ArcherConfig readArcher(Properties p, ArcherConfig d) {
+        return new ArcherConfig(readCombo(p, "archer.", d.combo()), readBuffs(p, "archer.", d.buffs()),
+                getBool(p, "archer.cancel", d.cancel()), getLong(p, "archer.wsDelayMs", d.wsDelayMs()),
+                getLong(p, "archer.holdMs", d.holdMs()), getLong(p, "archer.wsGapMs", d.wsGapMs()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

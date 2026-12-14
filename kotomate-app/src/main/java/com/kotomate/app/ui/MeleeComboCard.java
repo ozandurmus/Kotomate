@@ -2,6 +2,7 @@ package com.kotomate.app.ui;
 
 import com.kotomate.app.AppContext;
 import com.kotomate.app.CalibrationDialog.PointPick;
+import com.kotomate.core.config.ProfileConfig.ArcherConfig;
 import com.kotomate.core.config.ProfileConfig.AsasConfig;
 import com.kotomate.core.config.ProfileConfig.BuffConfig;
 import com.kotomate.core.config.ProfileConfig.Point2D;
@@ -30,13 +31,16 @@ import java.util.function.Supplier;
 import static com.kotomate.app.ui.UiKit.*;
 
 /**
- * Farm page card of one melee class on the shared engine (Asas, Warrior): Z / R / timing, target search, defence,
- * farm centre, skill bar icon reading and the cooldown priority skill list. The Warrior card adds R count / R gap /
- * R while idle and the timed buff list, and hides the Asas "R after skill" box.
+ * Farm page card of one melee class on the shared engine (Asas, Warrior, Archer): Z / R / timing, target search,
+ * defence, farm centre, skill bar icon reading and the cooldown priority skill list. The Warrior card adds R count /
+ * R gap / R while idle and the timed buff list, and hides the Asas "R after skill" box. The Archer card has Z, Atak
+ * hızı, Tuş arası and the W+S animation cancel instead of the R settings.
  */
 final class MeleeComboCard {
     private final AppContext ctx;
+    private final AppContext.Melee cls;
     private final boolean warrior;
+    private final boolean asas;
     private final Function<Profile, AsasConfig> get;
     private final BiFunction<Profile, AsasConfig, Profile> set;
     private final Consumer<Profile> push;
@@ -69,6 +73,11 @@ final class MeleeComboCard {
     private final CheckBox rSpam = new CheckBox("Arada R spam");
     private final TextField rRepeat = new TextField();
     private final List<Node> mrxOnly = new ArrayList<>();
+    // Archer only: W+S animation cancel
+    private final CheckBox wsCancel = new CheckBox("Animasyon iptali (W+S)");
+    private final TextField wsDelay = new TextField();
+    private final TextField wsHold = new TextField();
+    private final TextField wsGap = new TextField();
     private final List<Node> oldTurnOnly = new ArrayList<>();
     // Warrior only
     private final TextField rCount = new TextField();
@@ -111,14 +120,16 @@ final class MeleeComboCard {
     private final List<Node> listOnly = new ArrayList<>();
     private final Node node;
 
-    MeleeComboCard(AppContext ctx, String titleText, String helpText, boolean warrior,
+    MeleeComboCard(AppContext ctx, String titleText, String helpText, AppContext.Melee cls,
                    Function<Profile, AsasConfig> get, BiFunction<Profile, AsasConfig, Profile> set,
                    Consumer<Profile> push, Runnable commit, BooleanSupplier refreshing, Supplier<String> mainBar,
                    Supplier<List<SkillSlot>> defaultSkills, Supplier<BuffConfig> defaultBuffs,
                    Supplier<List<SkillSlot>> defaultSequence,
                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         this.ctx = ctx;
-        this.warrior = warrior;
+        this.cls = cls;
+        this.warrior = cls == AppContext.Melee.WARRIOR;
+        this.asas = cls == AppContext.Melee.ASAS;
         this.get = get;
         this.set = set;
         this.push = push;
@@ -268,6 +279,22 @@ final class MeleeComboCard {
                     new Label("R arası ms"), rGap, rIdle);
             listOnly.addAll(List.of(timing, rRow));
             parts.addAll(List.of(timing, rRow));
+        } else if (cls == AppContext.Melee.ARCHER) {
+            z.setText("Z bas");
+            wsCancel.setOnAction(e -> commit.run());
+            for (TextField t : List.of(attackMs, mrxGap, wsDelay, wsHold, wsGap)) {
+                onCommit(t, commit);
+                t.setPrefColumnCount(5);
+            }
+            Label archerHelp = muted("Okçu turu: Z, skill (aralarında \"Tuş arası\"), sonra \"Skill→W+S gecikmesi\" "
+                    + "kadar beklenip W ve S aynı süre basılı tutulur: karakter ileri-geri gidip yerinde kalır, "
+                    + "animasyon kesilir, ok yine gider. Bir sonraki tur skillden \"Atak hızı\" sonra. Ok çıkmıyorsa "
+                    + "gecikmeyi artır; karakter kayıyorsa W/S süresini kısalt.");
+            archerHelp.setWrapText(true);
+            parts.add(archerHelp);
+            parts.add(row(10, z, new Label("Atak hızı ms"), attackMs, new Label("Tuş arası ms"), mrxGap));
+            parts.add(row(10, wsCancel, new Label("Skill→W+S gecikmesi ms"), wsDelay,
+                    new Label("W/S basılı tutma ms"), wsHold, new Label("W ile S arası ms"), wsGap));
         } else {
             mrx.setOnAction(e -> {
                 applyMrx();
@@ -318,11 +345,11 @@ final class MeleeComboCard {
             buffThreshold.setPrefColumnCount(4);
             Button pickArea = tonal("Buff Alanı Seç", () -> pickPoint.accept("Buff alanının SOL ÜST köşesi",
                     a -> pickPoint.accept("Buff alanının SAĞ ALT köşesi", b -> Thread.ofVirtual().start(() -> {
-                        String msg = ctx.setBuffArea(warrior, a.screen(), b.screen());
+                        String msg = ctx.setBuffArea(cls, a.screen(), b.screen());
                         javafx.application.Platform.runLater(() -> buffState.setText(msg));
                     }))));
             Button check = tonal("Kontrol Et", () -> Thread.ofVirtual().start(() -> {
-                Map<String, Double> v = ctx.checkBuffs(warrior);
+                Map<String, Double> v = ctx.checkBuffs(cls);
                 double th = parseD(buffThreshold.getText().replace(',', '.'), 0.8);
                 StringBuilder sb = new StringBuilder(v.isEmpty() ? "Alan seçilmedi ya da ikon öğrenilmedi" : "Şimdi:");
                 v.forEach((k, x) -> sb.append(' ').append(k).append('=')
@@ -549,11 +576,26 @@ final class MeleeComboCard {
                 (int) parseD(leash.getText(), cur.leashRadius()), read.isSelected(),
                 cur.barSlot1(), cur.slotStep(), valueOr(readBar, cur.readBar()),
                 parseD(threshold.getText().replace(',', '.'), cur.readyThreshold()),
-                barOnChange.isSelected(), warrior ? cur.mrx() : mrx.isSelected(),
+                barOnChange.isSelected(), asas ? mrx.isSelected() : cur.mrx(),
                 warrior ? cur.attackMs() : (long) parseD(attackMs.getText(), cur.attackMs()),
-                warrior ? cur.rRepeatMs() : (long) parseD(rRepeat.getText(), cur.rRepeatMs()),
-                warrior ? cur.rSpam() : rSpam.isSelected(),
+                asas ? (long) parseD(rRepeat.getText(), cur.rRepeatMs()) : cur.rRepeatMs(),
+                asas ? rSpam.isSelected() : cur.rSpam(),
                 warrior ? cur.mrxGapMs() : (long) parseD(mrxGap.getText(), cur.mrxGapMs()));
+    }
+
+    void showArcher(ArcherConfig a) {
+        show(a.combo());
+        wsCancel.setSelected(a.cancel());
+        wsDelay.setText(Long.toString(a.wsDelayMs()));
+        wsHold.setText(Long.toString(a.holdMs()));
+        wsGap.setText(Long.toString(a.wsGapMs()));
+        showBuffs(a.buffs());
+    }
+
+    ArcherConfig readArcher(ArcherConfig cur, boolean active) {
+        return new ArcherConfig(read(cur.combo(), active), readBuffs(cur.buffs()), wsCancel.isSelected(),
+                (long) parseD(wsDelay.getText(), cur.wsDelayMs()), (long) parseD(wsHold.getText(), cur.holdMs()),
+                (long) parseD(wsGap.getText(), cur.wsGapMs()));
     }
 
     WarriorConfig readWarrior(WarriorConfig cur, boolean active) {
@@ -619,10 +661,10 @@ final class MeleeComboCard {
             groupModel.set(idx, group.getText() == null ? "" : group.getText().strip());
             commit.run();
         });
-        Button learn = tonal(ctx.buffLearned(warrior, s.name()) ? "İkon ✓ (yeniden öğren)" : "İkonu Öğren",
+        Button learn = tonal(ctx.buffLearned(cls, s.name()) ? "İkon ✓ (yeniden öğren)" : "İkonu Öğren",
                 () -> pickPoint.accept("\"" + s.name() + "\" buff ikonunun ortası (buff açıkken)",
                         pick -> Thread.ofVirtual().start(() -> {
-                            String msg = ctx.learnBuff(warrior, s.name(), pick.screen());
+                            String msg = ctx.learnBuff(cls, s.name(), pick.screen());
                             javafx.application.Platform.runLater(() -> buffState.setText(msg));
                         })));
         int at = r.getChildren().size() - 2; // before Aktif, Sil

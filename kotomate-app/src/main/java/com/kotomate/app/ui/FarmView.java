@@ -30,7 +30,7 @@ import static com.kotomate.app.ui.UiKit.*;
 /**
  * Farm page, split by class. Mage: Z targeting, ordered skill combo and Nova points. Asas: Z+R+skill+R turns that
  * always press the first skill (in priority order) whose own cooldown is over. Warrior: skill+R turns on the same
- * engine ({@link MeleeComboCard}). All share "Farm Aktif" and the target nameplates.
+ * engine ({@link MeleeComboCard}); Archer: Z, skill, W+S animation cancel on it too. All share "Farm Aktif" and the target nameplates.
  */
 public final class FarmView extends ProfileView {
     private final CheckBox farmEnabled = new CheckBox("Farm Aktif");
@@ -46,10 +46,12 @@ public final class FarmView extends ProfileView {
     private final List<SkillSlot> skillModel = new ArrayList<>();
     private static final String MAGE = "Mage";
     private static final String ASAS = "Asas";
-    private final ComboBox<String> charClass = combo(List.of(MAGE, ASAS, WARRIOR));
+    private final ComboBox<String> charClass = combo(List.of(MAGE, ASAS, WARRIOR, ARCHER));
     private static final String WARRIOR = "Warrior";
+    private static final String ARCHER = "Okçu";
     private final MeleeComboCard asasCard;
     private final MeleeComboCard warriorCard;
+    private final MeleeComboCard archerCard;
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -59,18 +61,20 @@ public final class FarmView extends ProfileView {
     public void showCoordNote(String msg) {
         asasCard.showCoordNote(msg);
         warriorCard.showCoordNote(msg);
+        archerCard.showCoordNote(msg);
     }
 
     /** Live similarity of each skill bar slot to its learned ready icon, on the card shown (FX thread). */
     public void showAsasSlots(Map<String, Double> values) {
         Profile p = ctx.profile();
         if (warriorSelected()) warriorCard.showSlots(values, p.warrior().combo().readyThreshold());
+        else if (archerSelected()) archerCard.showSlots(values, p.archer().combo().readyThreshold());
         else asasCard.showSlots(values, p.asas().readyThreshold());
     }
 
-    /** True while the Asas or Warrior card is on screen (the live icon preview runs only then). */
+    /** True while a melee card (Asas, Warrior, Okçu) is on screen (the live icon preview runs only then). */
     public boolean asasShown() {
-        return asasSelected() || warriorSelected();
+        return asasSelected() || warriorSelected() || archerSelected();
     }
 
     public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint,
@@ -113,7 +117,7 @@ public final class FarmView extends ProfileView {
                 "Her tur: Z, R, cooldown'u bitmiş ilk skill (listedeki sırayla), R. Kullanılan skill "
                         + "kendi CD'si dolana kadar atlanır, sıradaki hazır olan basılır; hiçbiri hazır değilse sadece Z+R. "
                         + "CD ms: skillin oyundaki bekleme süresi. Güçlü / uzun CD'li skilleri üste koy.",
-                false, Profile::asas, Profile::withAsas, this::push, this::commit, this::refreshing,
+                AppContext.Melee.ASAS, Profile::asas, Profile::withAsas, this::push, this::commit, this::refreshing,
                 () -> valueOr(mainBar, "F1"), () -> ProfileConfig.defaultAsasConfig().skills(),
                 ProfileConfig::defaultAsasBuffs, List::of,
                 onPickCoordRegion, pickPoint);
@@ -122,12 +126,20 @@ public final class FarmView extends ProfileView {
                         + "sonra R (\"2rr\" gibi: R skill animasyonunu keser). Hiçbir skill hazır değilse R vurmaya devam eder. CD ms: skillin "
                         + "oyundaki bekleme süresi (ikon okunamazsa bu kullanılır). 3,1 sn'lik güçlü skilleri üste, "
                         + "0,5 sn'likleri alta koy. Çok hızlı basmak \"skill failed\" verir.",
-                true, p -> p.warrior().combo(), (p, c) -> p.withWarrior(p.warrior().withCombo(c)), this::push,
+                AppContext.Melee.WARRIOR, p -> p.warrior().combo(), (p, c) -> p.withWarrior(p.warrior().withCombo(c)), this::push,
                 this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultWarriorConfig().combo().skills(),
                 () -> ProfileConfig.defaultWarriorConfig().buffConfig(),
                 () -> ProfileConfig.defaultWarriorConfig().yereVur(), onPickCoordRegion, pickPoint);
-        node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node()));
+        archerCard = new MeleeComboCard(ctx, "Okçu Kombo",
+                "Her tur: Z, cooldown'u bitmiş ilk skill (listedeki sırayla), sonra W+S ile animasyon iptali. "
+                        + "Hiçbir skill hazır değilse beklenir. CD ms: skillin oyundaki bekleme süresi (ikon "
+                        + "okunamazsa bu kullanılır); 0 = her tur basılır, ritmi \"Atak hızı\" belirler.",
+                AppContext.Melee.ARCHER, p -> p.archer().combo(), (p, c) -> p.withArcher(p.archer().withCombo(c)),
+                this::push, this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
+                () -> ProfileConfig.defaultArcherConfig().combo().skills(),
+                () -> ProfileConfig.defaultArcherConfig().buffs(), List::of, onPickCoordRegion, pickPoint);
+        node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node(), archerCard.node()));
         applyClassVisibility();
     }
 
@@ -151,16 +163,20 @@ public final class FarmView extends ProfileView {
         rebuildMobList(f.mobs());
         novaSwBox.setSelected(f.novaSwCancel());
         rebuildNovaChips(f.novaPoints());
-        charClass.setValue(p.asas().active() ? ASAS : p.warrior().active() ? WARRIOR : MAGE);
+        charClass.setValue(p.asas().active() ? ASAS : p.warrior().active() ? WARRIOR
+                : p.archer().active() ? ARCHER : MAGE);
         asasCard.show(p.asas());
         asasCard.showBuffs(p.asasBuffs());
         warriorCard.showWarrior(p.warrior());
+        archerCard.showArcher(p.archer());
         asasCard.showMinorLink(p.supply().minorWithFarm());
         warriorCard.showMinorLink(p.supply().minorWithFarm());
+        archerCard.showMinorLink(p.supply().minorWithFarm());
         int learned = ctx.asasSlotsLearned();
-        boolean w = p.warrior().active() && !p.asas().active();
-        asasCard.showBarState(p.asas(), w ? 0 : learned);
-        warriorCard.showBarState(p.warrior().combo(), w ? learned : 0);
+        AppContext.Melee cls = ctx.meleeSelected();
+        asasCard.showBarState(p.asas(), cls == AppContext.Melee.ASAS || cls == null ? learned : 0);
+        warriorCard.showBarState(p.warrior().combo(), cls == AppContext.Melee.WARRIOR ? learned : 0);
+        archerCard.showBarState(p.archer().combo(), cls == AppContext.Melee.ARCHER ? learned : 0);
         applyClassVisibility();
     }
 
@@ -172,14 +188,19 @@ public final class FarmView extends ProfileView {
         return WARRIOR.equals(charClass.getValue());
     }
 
+    private boolean archerSelected() {
+        return ARCHER.equals(charClass.getValue());
+    }
+
     private void applyClassVisibility() {
-        boolean melee = asasSelected() || warriorSelected();
+        boolean melee = asasSelected() || warriorSelected() || archerSelected();
         for (Node n : List.of(mageRow1, mageRow2, mageCombo)) {
             n.setVisible(!melee);
             n.setManaged(!melee);
         }
         asasCard.setVisible(asasSelected());
         warriorCard.setVisible(warriorSelected());
+        archerCard.setVisible(archerSelected());
     }
 
     private void commit() {
@@ -196,7 +217,8 @@ public final class FarmView extends ProfileView {
                         .withNovaSwCancel(novaSwBox.isSelected()))
                 .withAsas(asasCard.read(p.asas(), asasSelected()))
                 .withAsasBuffs(asasCard.readBuffs(p.asasBuffs()))
-                .withWarrior(warriorCard.readWarrior(p.warrior(), warriorSelected())));
+                .withWarrior(warriorCard.readWarrior(p.warrior(), warriorSelected()))
+                .withArcher(archerCard.readArcher(p.archer(), archerSelected())));
     }
 
     private void rebuildSkillRows() {

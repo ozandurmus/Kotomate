@@ -26,6 +26,7 @@ import com.kotomate.modules.InventoryGate;
 import com.kotomate.modules.AsasComboModule;
 import com.kotomate.modules.MeleeComboModule;
 import com.kotomate.modules.WarriorComboModule;
+import com.kotomate.modules.ArcherComboModule;
 import com.kotomate.modules.MageFarmComboModule;
 import com.kotomate.modules.MageTpModule;
 import com.kotomate.modules.PartyNameMatcher;
@@ -128,6 +129,7 @@ public class AppContext {
     private volatile MageFarmComboModule farmModule;
     private volatile AsasComboModule asasModule;
     private volatile WarriorComboModule warriorModule;
+    private volatile ArcherComboModule archerModule;
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
@@ -145,6 +147,10 @@ public class AppContext {
     private final Map<String, CapturedFrame> warriorBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
     /** Learned icon of each Asas buff as shown in the buff area, by buff name (asas_buff_NAME). */
     private final Map<String, CapturedFrame> asasBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Learned "ready" icon of each Archer skill bar slot, by "page.slot" (archer_slot_F1_DIGIT_1 ...). */
+    private final Map<String, CapturedFrame> archerSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Learned icon of each Archer buff as shown in the buff area, by buff name (archer_buff_NAME). */
+    private final Map<String, CapturedFrame> archerBuffSamples = new java.util.concurrent.ConcurrentHashMap<>();
     /** Side of the square cut from the middle of a buff icon when it is learned. */
     static final int BUFF_ICON_SIZE = 16;
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
@@ -233,6 +239,8 @@ public class AppContext {
             for (String page : BAR_PAGES) {
                 CapturedFrame s = loadSample(asasSlotTemplate(page, k));
                 if (s != null) asasSlotSamples.put(page + "." + k, s);
+                CapturedFrame ar = loadSample(archerSlotTemplate(page, k));
+                if (ar != null) archerSlotSamples.put(page + "." + k, ar);
             }
             // Icons learned before pages existed belong to the page that was read then.
             String readPage = loaded.asas().readBar();
@@ -244,12 +252,16 @@ public class AppContext {
             if (w != null) warriorSlotSamples.put(k, w);
         }
         for (ProfileConfig.SkillSlot b : loaded.warrior().buffs()) {
-            CapturedFrame icon = loadSample(buffTemplate(true, b.name()));
+            CapturedFrame icon = loadSample(buffTemplate(Melee.WARRIOR, b.name()));
             if (icon != null) warriorBuffSamples.put(b.name(), icon);
         }
         for (ProfileConfig.SkillSlot b : loaded.asasBuffs().buffs()) {
-            CapturedFrame icon = loadSample(buffTemplate(false, b.name()));
+            CapturedFrame icon = loadSample(buffTemplate(Melee.ASAS, b.name()));
             if (icon != null) asasBuffSamples.put(b.name(), icon);
+        }
+        for (ProfileConfig.SkillSlot b : loaded.archer().buffs().buffs()) {
+            CapturedFrame icon = loadSample(buffTemplate(Melee.ARCHER, b.name()));
+            if (icon != null) archerBuffSamples.put(b.name(), icon);
         }
         rebuildModules(true);
 
@@ -396,12 +408,12 @@ public class AppContext {
     }
 
     /**
-     * "Minör ile birlikte başlat/durdur": while a melee class (Asas, Warrior) is picked and the option is on, switching
+     * "Minör ile birlikte başlat/durdur": while a melee class (Asas, Warrior, Archer) is picked and the option is on, switching
      * "Farm Aktif" on or off switches the minor potion the same way.
      */
     public static ProfileConfig.Profile linkMinor(ProfileConfig.Profile old, ProfileConfig.Profile updated) {
         ProfileConfig.SupplyConfig s = updated.supply();
-        boolean melee = updated.asas().active() || updated.warrior().active();
+        boolean melee = updated.asas().active() || updated.warrior().active() || updated.archer().active();
         boolean farmOn = updated.farm().enabled();
         if (!s.minorWithFarm() || !melee || old.farm().enabled() == farmOn || s.minor().enabled() == farmOn) {
             return updated;
@@ -720,7 +732,7 @@ public class AppContext {
             if (warriorSelected() && w.cancel().on()) {
                 read.add(new ProfileConfig.SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true));
             }
-            boolean pages = !warriorSelected(); // Asas: icons per bar page, the module reads the page showing
+            boolean pages = !warriorSelected(); // Asas, Archer: icons per bar page, the module reads the page showing
             for (ProfileConfig.SkillSlot s : read) {
                 if (!s.enabled() || (!pages && !s.barKey().equals(a.readBar()))) continue;
                 CapturedFrame sample = samples.get(pages ? s.barKey() + "." + s.slotKey() : s.slotKey());
@@ -734,36 +746,65 @@ public class AppContext {
         return out;
     }
 
-    // ---- Buff detection (Asas and Warrior) -------------------------------------------------------
+    // ---- Buff detection (Asas, Warrior and Archer) ----------------------------------------------
 
-    static String buffTemplate(boolean warrior, String buffName) {
-        return (warrior ? "warrior_buff_" : "asas_buff_") + buffName.replaceAll("[^A-Za-z0-9]", "_");
+    /** The melee classes on the shared combo engine. */
+    public enum Melee {
+        ASAS, WARRIOR, ARCHER
     }
 
-    private ProfileConfig.BuffConfig buffConfig(boolean warrior) {
-        return warrior ? profile.warrior().buffConfig() : profile.asasBuffs();
+    static String buffTemplate(Melee c, String buffName) {
+        String prefix = switch (c) {
+            case WARRIOR -> "warrior_buff_";
+            case ARCHER -> "archer_buff_";
+            case ASAS -> "asas_buff_";
+        };
+        return prefix + buffName.replaceAll("[^A-Za-z0-9]", "_");
     }
 
-    private Map<String, CapturedFrame> buffSamples(boolean warrior) {
-        return warrior ? warriorBuffSamples : asasBuffSamples;
+    private ProfileConfig.BuffConfig buffConfig(Melee c) {
+        return switch (c) {
+            case WARRIOR -> profile.warrior().buffConfig();
+            case ARCHER -> profile.archer().buffs();
+            case ASAS -> profile.asasBuffs();
+        };
+    }
+
+    private Map<String, CapturedFrame> buffSamples(Melee c) {
+        return switch (c) {
+            case WARRIOR -> warriorBuffSamples;
+            case ARCHER -> archerBuffSamples;
+            case ASAS -> asasBuffSamples;
+        };
+    }
+
+    /** The melee class picked on the Farm page, or null (Mage). */
+    public Melee meleeSelected() {
+        if (profile.asas().active()) return Melee.ASAS;
+        if (profile.warrior().active()) return Melee.WARRIOR;
+        if (profile.archer().active()) return Melee.ARCHER;
+        return null;
     }
 
     /**
-     * Similarity of each enabled, learned buff icon of the running melee class (Asas or Warrior) to its best place
+     * Similarity of each enabled, learned buff icon of the running melee class (Asas, Warrior, Archer) to its best place
      * in that class' buff area (one probe per buff index).
      */
     private Map<String, Double> buffProbes(CapturedFrame frame) {
         Map<String, Double> out = new HashMap<>();
-        boolean warrior = warriorSelected();
-        if (!warrior && !profile.asas().active()) return out;
-        ProfileConfig.BuffConfig bc = buffConfig(warrior);
-        Map<String, CapturedFrame> samples = buffSamples(warrior);
+        Melee cls = meleeSelected();
+        if (cls == null) return out;
+        ProfileConfig.BuffConfig bc = buffConfig(cls);
+        Map<String, CapturedFrame> samples = buffSamples(cls);
         Rect area = bc.detect().area();
         if (area == null || samples.isEmpty()) return out;
         CapturedFrame shot = crop(frame, area);
         if (shot == null) return out;
-        String prefix = warrior ? com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE
-                : com.kotomate.modules.ComboStyle.ASAS_BUFF_PROBE;
+        String prefix = switch (cls) {
+            case WARRIOR -> com.kotomate.modules.ComboStyle.WARRIOR_BUFF_PROBE;
+            case ARCHER -> com.kotomate.modules.ComboStyle.ARCHER_BUFF_PROBE;
+            case ASAS -> com.kotomate.modules.ComboStyle.ASAS_BUFF_PROBE;
+        };
         for (int i = 0; i < bc.buffs().size(); i++) {
             ProfileConfig.SkillSlot b = bc.buffs().get(i);
             CapturedFrame sample = samples.get(b.name());
@@ -783,52 +824,56 @@ public class AppContext {
         }
     }
 
-    /** Buff area of the class ({@code warrior} or Asas) from two picked corners (screen coordinates). */
-    public synchronized String setBuffArea(boolean warrior, ProfileConfig.Point2D a, ProfileConfig.Point2D b) {
+    /** Buff area of the class from two picked corners (screen coordinates). */
+    public synchronized String setBuffArea(Melee cls, ProfileConfig.Point2D a, ProfileConfig.Point2D b) {
         if (a == null || b == null) return "Seçim iptal";
         Rect r = new Rect(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.abs(a.x() - b.x()),
                 Math.abs(a.y() - b.y()));
         if (r.width() < BUFF_ICON_SIZE || r.height() < BUFF_ICON_SIZE) return "Alan çok küçük, tekrar seç";
-        ProfileConfig.BuffConfig bc = buffConfig(warrior);
+        ProfileConfig.BuffConfig bc = buffConfig(cls);
         ProfileConfig.BuffConfig n = bc.withDetect(bc.detect().withArea(r));
-        updateProfile(warrior ? profile.withWarrior(profile.warrior().withBuffConfig(n)) : profile.withAsasBuffs(n));
+        updateProfile(switch (cls) {
+            case WARRIOR -> profile.withWarrior(profile.warrior().withBuffConfig(n));
+            case ARCHER -> profile.withArcher(profile.archer().withBuffs(n));
+            case ASAS -> profile.withAsasBuffs(n);
+        });
         return "Buff alanı: " + r.x() + ", " + r.y() + " " + r.width() + "x" + r.height();
     }
 
     /** Learns buff {@code name}'s icon from the middle of the icon at {@code pt} (buff active). Not on FX thread. */
-    public String learnBuff(boolean warrior, String name, ProfileConfig.Point2D pt) {
+    public String learnBuff(Melee cls, String name, ProfileConfig.Point2D pt) {
         if (pt == null) return "Seçim iptal";
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return "Ekran yakalanamadı";
         CapturedFrame icon = SlotProbe.cropCentered(frame, pt.x(), pt.y(), BUFF_ICON_SIZE, BUFF_ICON_SIZE);
         if (icon == null) return "İkon ekranın dışında";
         try {
-            FrameSaver.save(icon, buffTemplate(warrior, name));
+            FrameSaver.save(icon, buffTemplate(cls, name));
         } catch (IOException e) {
             Log.error("AppContext", "buff ikonu kaydedilemedi: " + e.getMessage(), e);
         }
-        buffSamples(warrior).put(name, icon);
+        buffSamples(cls).put(name, icon);
         Log.info("AppContext", "Buff ikonu öğrenildi: " + name);
         notifyProfile(profile);
         return name + " ikonu öğrenildi";
     }
 
     /** True when buff {@code name}'s icon was learned for the class. */
-    public boolean buffLearned(boolean warrior, String name) {
-        return buffSamples(warrior).containsKey(name);
+    public boolean buffLearned(Melee cls, String name) {
+        return buffSamples(cls).containsKey(name);
     }
 
     /** One reading of every learned buff of the class (name -> similarity in its buff area). Not on FX thread. */
-    public Map<String, Double> checkBuffs(boolean warrior) {
+    public Map<String, Double> checkBuffs(Melee cls) {
         Map<String, Double> out = new java.util.LinkedHashMap<>();
-        ProfileConfig.BuffConfig bc = buffConfig(warrior);
+        ProfileConfig.BuffConfig bc = buffConfig(cls);
         Rect area = bc.detect().area();
         if (area == null) return out;
         CapturedFrame frame = captureSource.capture();
         CapturedFrame shot = frame == null ? null : crop(frame, area);
         if (shot == null) return out;
         for (ProfileConfig.SkillSlot b : bc.buffs()) {
-            CapturedFrame sample = buffSamples(warrior).get(b.name());
+            CapturedFrame sample = buffSamples(cls).get(b.name());
             if (sample != null) out.put(b.name(), buffScore(shot, sample));
         }
         return out;
@@ -844,7 +889,12 @@ public class AppContext {
         return "asas_slot_" + page + "_" + slotKey;
     }
 
-    /** Key of a learned slot icon: the slot for Warrior, "page.slot" for Asas (the page being learned / read). */
+    /** Archer icons are learned per bar page too: archer_slot_F1_DIGIT_1 ... */
+    static String archerSlotTemplate(String page, String slotKey) {
+        return "archer_slot_" + page + "_" + slotKey;
+    }
+
+    /** Key of a learned slot icon: the slot for Warrior, "page.slot" for Asas / Archer (the page learned / read). */
     private String sampleKey(String slotKey) {
         return warriorSelected() ? slotKey : meleeCombo().readBar() + "." + slotKey;
     }
@@ -853,8 +903,9 @@ public class AppContext {
     public String learnedPages() {
         if (warriorSelected()) return "";
         StringBuilder sb = new StringBuilder();
+        Map<String, CapturedFrame> samples = slotSamples();
         for (String page : BAR_PAGES) {
-            long n = asasSlotSamples.keySet().stream().filter(k -> k.startsWith(page + ".")).count();
+            long n = samples.keySet().stream().filter(k -> k.startsWith(page + ".")).count();
             if (n > 0) sb.append(sb.isEmpty() ? "" : ", ").append(page).append(": ").append(n);
         }
         return sb.toString();
@@ -869,21 +920,30 @@ public class AppContext {
         return profile.warrior().active() && !profile.asas().active();
     }
 
-    /** Shared melee settings of the picked class: Warrior's when it is picked, else Asas'. */
+    /** The Archer class is picked on the Farm page (the skill bar tools then work on its settings). */
+    public boolean archerSelected() {
+        return meleeSelected() == Melee.ARCHER;
+    }
+
+    /** Shared melee settings of the picked class: Warrior's or Archer's when picked, else Asas'. */
     private ProfileConfig.AsasConfig meleeCombo() {
-        return warriorSelected() ? profile.warrior().combo() : profile.asas();
+        return warriorSelected() ? profile.warrior().combo() : archerSelected() ? profile.archer().combo()
+                : profile.asas();
     }
 
     private ProfileConfig.Profile withMeleeCombo(ProfileConfig.AsasConfig c) {
-        return warriorSelected() ? profile.withWarrior(profile.warrior().withCombo(c)) : profile.withAsas(c);
+        return warriorSelected() ? profile.withWarrior(profile.warrior().withCombo(c))
+                : archerSelected() ? profile.withArcher(profile.archer().withCombo(c)) : profile.withAsas(c);
     }
 
     private Map<String, CapturedFrame> slotSamples() {
-        return warriorSelected() ? warriorSlotSamples : asasSlotSamples;
+        return warriorSelected() ? warriorSlotSamples : archerSelected() ? archerSlotSamples : asasSlotSamples;
     }
 
     private String slotTemplate(String slotKey) {
-        return warriorSelected() ? warriorSlotTemplate(slotKey) : asasSlotTemplate(meleeCombo().readBar(), slotKey);
+        if (warriorSelected()) return warriorSlotTemplate(slotKey);
+        String page = meleeCombo().readBar();
+        return archerSelected() ? archerSlotTemplate(page, slotKey) : asasSlotTemplate(page, slotKey);
     }
 
     /** Skill bar calibration: {@code which} 1 sets slot 1's centre, 2 sets the spacing from slot 1 to slot 2. */
@@ -930,7 +990,8 @@ public class AppContext {
             slotSamples().put(sampleKey(k), sample);
             n++;
         }
-        Log.info("AppContext", n + (warriorSelected() ? " Warrior" : " Asas " + a.readBar()) + " skill ikonu öğrenildi");
+        Log.info("AppContext", n + (warriorSelected() ? " Warrior" : (archerSelected() ? " Archer " : " Asas ")
+                + a.readBar()) + " skill ikonu öğrenildi");
         notifyProfile(profile);
         return n;
     }
@@ -955,7 +1016,7 @@ public class AppContext {
     public int asasSlotsLearned() {
         if (warriorSelected()) return slotSamples().size();
         String page = meleeCombo().readBar() + ".";
-        return (int) asasSlotSamples.keySet().stream().filter(k -> k.startsWith(page)).count();
+        return (int) slotSamples().keySet().stream().filter(k -> k.startsWith(page)).count();
     }
 
     /** One live probe reading for the UI: the sampled square, its value and whether setup is complete. */
@@ -1872,6 +1933,10 @@ public class AppContext {
             warriorModule.setTargetPlate(this::targetPlate);
             warriorModule.setHome(this::readPlayerCoord, newClickWalker());
             warriorModule.setActiveBar(dryRunInput::lastBarKey);
+            archerModule = new ArcherComboModule(inputProvider, () -> profile.farm(), () -> profile.archer());
+            archerModule.setTargetPlate(this::targetPlate);
+            archerModule.setHome(this::readPlayerCoord, newClickWalker());
+            archerModule.setActiveBar(dryRunInput::lastBarKey);
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);
@@ -1887,7 +1952,7 @@ public class AppContext {
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
             repairRouteModule = newRepairRouteModule();
             modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, warriorModule, tpModule,
-                    repairModule,
+                    repairModule, archerModule,
                     vipModule, weaponSwapModule, repairRouteModule));
         } else {
             modules.set(0, hpPotModule);
@@ -2054,7 +2119,8 @@ public class AppContext {
 
     private boolean profileEnabled(AutomationModule m) {
         // While the repair trip runs only the potions and the trip itself act.
-        if (repairRouteActive() && (m == farmModule || m == asasModule || m == warriorModule || m == tpModule
+        if (repairRouteActive() && (m == farmModule || m == asasModule || m == warriorModule || m == archerModule
+                || m == tpModule
                 || m == repairModule || m == vipModule
                 || m == weaponSwapModule)) {
             return false;
@@ -2063,13 +2129,16 @@ public class AppContext {
         if (m == hpPotModule) return profile.hpPot().enabled();
         if (m == mpPotModule) return profile.mpPot().enabled();
         if (m == minorPotModule) return profile.supply().minor().enabled();
-        if ((m == farmModule || m == asasModule || m == warriorModule) && attackHeld) return false;
+        if ((m == farmModule || m == asasModule || m == warriorModule || m == archerModule) && attackHeld) {
+            return false;
+        }
         // Farm is either mage or assassin: the Farm page's class choice picks which engine presses keys.
         if (m == farmModule) {
-            return profile.farm().enabled() && !profile.asas().active() && !profile.warrior().active();
+            return profile.farm().enabled() && meleeSelected() == null;
         }
         if (m == asasModule) return profile.farm().enabled() && profile.asas().active();
         if (m == warriorModule) return profile.farm().enabled() && warriorSelected();
+        if (m == archerModule) return profile.farm().enabled() && archerSelected();
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();
