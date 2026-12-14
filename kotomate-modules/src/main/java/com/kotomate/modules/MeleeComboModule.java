@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -73,6 +74,10 @@ public class MeleeComboModule implements AutomationModule {
     static final int CANCEL_ICON_MAX_CYCLES = 3;
     /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
     static final long BUFF_RETRY_MS = 1_500;
+    /** Safety cap on the R presses of one MRX turn. */
+    static final int MRX_MAX_R = 400;
+    /** Without "Arada R spam" the MRX wait is slept in steps this long, so a lost target ends it quickly. */
+    static final long MRX_WAIT_STEP_MS = 50;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -94,6 +99,11 @@ public class MeleeComboModule implements AutomationModule {
     /** Bar key (F1..) this module pressed last; null: unknown, press it on the next skill. */
     private volatile String lastBar;
     private volatile Supplier<String> activeBar;
+    /** Bar page (F1..) last pressed by this module: the page whose icons are read; null: unknown. */
+    private volatile String pageShown;
+    /** False while "only selected mobs" is on and the frame shows no wanted nameplate (MRX R stops at once). */
+    private volatile boolean targetOk = true;
+    private volatile LongSupplier clock = System::currentTimeMillis;
     private volatile boolean busy;
     private long busySince;
     private Long lastSearchZ;
@@ -145,6 +155,11 @@ public class MeleeComboModule implements AutomationModule {
         if (farm == null || asas == null || !farm.enabled() || !asas.active()) return;
         long now = snapshot.timestampMs();
         trackHits(snapshot, now);
+        List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
+        boolean gated = farm.requireTargetMatch() && !mobs.isEmpty();
+        String seen = snapshot.lastTemplate();
+        boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
+        targetOk = !gated || matched;
         if (busy) {
             if (now - busySince < STUCK_MS) return;
             busy = false;
@@ -154,21 +169,17 @@ public class MeleeComboModule implements AutomationModule {
             if (sequenceTurn(asas, style(asas), now, queue)) return;
         }
 
-        List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
-        boolean gated = farm.requireTargetMatch() && !mobs.isEmpty();
         if (!gated) {
             endDefence();
-            attackTurn(asas, snapshot, now, queue, asas.zBeforeSkill());
+            attackTurn(asas, snapshot, now, queue, asas.zBeforeSkill(), false);
             return;
         }
-        String seen = snapshot.lastTemplate();
-        boolean matched = seen != null && mobs.stream().anyMatch(m -> seen.equals(m.templateName()));
         if (matched) {
             endDefence();
             // The match may still be the previous target's nameplate: wait for a frame taken after the Z.
             if (lastSearchZ != null && now - lastSearchZ < TARGET_SETTLE_MS) return;
             // With the name check on, Z inside a turn would switch to an unchecked mob and R would hit it.
-            attackTurn(asas, snapshot, now, queue, false);
+            attackTurn(asas, snapshot, now, queue, false, true);
             return;
         }
         boolean hitRecently = lastHitAt != null && now - lastHitAt < asas.defendMs();
@@ -194,7 +205,7 @@ public class MeleeComboModule implements AutomationModule {
                 endDefence();
                 return false;
             }
-            attackTurn(asas, snapshot, now, queue, true);
+            attackTurn(asas, snapshot, now, queue, true, false);
             return true;
         }
         if (lock == null) {
@@ -222,7 +233,7 @@ public class MeleeComboModule implements AutomationModule {
                 return false;
             }
         }
-        attackTurn(asas, snapshot, now, queue, false);
+        attackTurn(asas, snapshot, now, queue, false, false);
         return true;
     }
 
@@ -301,7 +312,8 @@ public class MeleeComboModule implements AutomationModule {
      * One attack turn: a buff that is due, else (Z,) (R,) the first ready skill, R x n, skill wait; with no skill
      * ready (Z,) R (or nothing when the style does not hit while idle).
      */
-    private void attackTurn(AsasConfig asas, Snapshot snapshot, long now, ActionQueue queue, boolean z) {
+    private void attackTurn(AsasConfig asas, Snapshot snapshot, long now, ActionQueue queue, boolean z,
+                            boolean gate) {
         ComboStyle st = style(asas);
         if (st.sequenceEveryMs() > 0) {
             if (sequenceAt == null) sequenceAt = now; // the period counts from the first attack
@@ -316,7 +328,11 @@ public class MeleeComboModule implements AutomationModule {
             spamTurn(asas, st.spam(), now, queue, z);
             return;
         }
-        SkillSlot skill = nextReady(asas, snapshot, now);
+        if (st.mrx() != null) {
+            mrxTurn(asas, st, st.mrx(), snapshot, now, queue, z, gate);
+            return;
+        }
+        SkillSlot skill = nextReady(asas, st, snapshot, now);
         long gap = asas.keyGapMs();
         if (skill == null) {
             if (!st.rWhenIdle()) return;
@@ -357,6 +373,52 @@ public class MeleeComboModule implements AutomationModule {
         // The cooldown starts only when the turn was really queued, so a full queue does not eat the skill; it is
         // counted from when the skill key goes out (after Z and R), so the skill is never pressed a little early.
         if (queued) skillLastAt.put(id(skill), now + (z ? gap : 0) + (rBefore ? gap : 0));
+    }
+
+    /**
+     * MRX rhythm: (Z,) R, then the first ready skill's page key (only on change) and skill key, {@code gapMs} apart
+     * so they never go at the same instant; then the wait until {@code attackMs} after the skill press, the only
+     * delay that matters (too short and the next skill is skipped). With "Arada R spam" R is pressed every
+     * {@code rMs} meanwhile. With no skill ready: (Z,) R and the same wait. With {@code gate} (name check on) the
+     * wait and the R presses end as soon as a frame no longer shows a wanted nameplate.
+     */
+    private void mrxTurn(AsasConfig asas, ComboStyle st, ComboStyle.Mrx m, Snapshot snapshot, long now,
+                         ActionQueue queue, boolean z, boolean gate) {
+        SkillSlot skill = nextReady(asas, st, snapshot, now);
+        long g = m.gapMs();
+        boolean barOnChange = asas.barKeyOnChange();
+        LongSupplier clk = clock;
+        boolean queued = offer(tag + (skill == null ? "-r" : "-" + skill.name()), queue, steps -> {
+            if (z) {
+                input.tap(KeyCode.Z);
+                steps.pause(g);
+            }
+            input.tap(KeyCode.R);
+            if (skill != null) {
+                steps.pause(g);
+                selectBar(skill, barOnChange);
+                ActionSteps.abortIfInterrupted();
+                input.tap(KeyCode.valueOf(skill.slotKey()));
+            }
+            long from = clk.getAsLong();
+            for (int i = 0; i < MRX_MAX_R; i++) {
+                long left = m.attackMs() - (clk.getAsLong() - from);
+                if (left <= 0 || (gate && !targetOk)) break;
+                if (m.rSpam()) {
+                    steps.pause(Math.min(m.rMs(), left));
+                    if (clk.getAsLong() - from >= m.attackMs() || (gate && !targetOk)) break;
+                    input.tap(KeyCode.R);
+                } else {
+                    steps.pause(Math.min(MRX_WAIT_STEP_MS, left));
+                }
+            }
+        }, now);
+        if (queued && skill != null) skillLastAt.put(id(skill), now + (z ? g : 0) + g);
+    }
+
+    /** Time source of the MRX interval (tests use a clock moved by the pauses). */
+    public void setClock(LongSupplier clock) {
+        this.clock = clock != null ? clock : System::currentTimeMillis;
     }
 
     /**
@@ -487,6 +549,7 @@ public class MeleeComboModule implements AutomationModule {
         if (!barOnChange || !barKey.equals(shownBar())) {
             input.tap(KeyCode.valueOf(barKey));
             lastBar = barKey;
+            pageShown = barKey;
         }
     }
 
@@ -584,7 +647,7 @@ public class MeleeComboModule implements AutomationModule {
      * {@link #RECHECK_MS}), and not while it is dark even if the timer says so, unless it stays dark past its
      * cooldown plus {@link #READ_GRACE_MS} (another bar is probably showing). Other skills use the timer.
      */
-    SkillSlot nextReady(AsasConfig asas, Snapshot snapshot, long now) {
+    SkillSlot nextReady(AsasConfig asas, ComboStyle st, Snapshot snapshot, long now) {
         SkillSlot pick = null;
         boolean anyRead = false;
         boolean anyReadReady = false;
@@ -593,8 +656,12 @@ public class MeleeComboModule implements AutomationModule {
             if (!s.enabled()) continue;
             boolean timer = timerReady(s, now);
             boolean ready = timer;
-            java.util.OptionalDouble icon = readable(asas, s) ? snapshot.bar(SLOT_PROBE + s.slotKey())
-                    : java.util.OptionalDouble.empty();
+            java.util.OptionalDouble icon;
+            if (st.perPageIcons()) {
+                icon = readableOnPage(asas, s) ? snapshot.bar(pageProbe(s)) : java.util.OptionalDouble.empty();
+            } else {
+                icon = readable(asas, s) ? snapshot.bar(SLOT_PROBE + s.slotKey()) : java.util.OptionalDouble.empty();
+            }
             if (icon.isPresent()) {
                 ready = readReady(s, icon.getAsDouble() >= asas.readyThreshold(), timer, now);
                 anyRead = true;
@@ -626,6 +693,23 @@ public class MeleeComboModule implements AutomationModule {
         }
         long since = darkSince.computeIfAbsent(id, k -> now);
         return now - since >= s.cooldownMs() + READ_GRACE_MS && timer;
+    }
+
+    /** Probe of a skill's icon learned for its own page: asas.slot.F1.DIGIT_3 ... */
+    public static String pageProbe(SkillSlot s) {
+        return SLOT_PROBE + s.barKey() + "." + s.slotKey();
+    }
+
+    /** Per-page reading: only the page showing now is on screen; skills on other pages use their timers. */
+    private boolean readableOnPage(AsasConfig asas, SkillSlot s) {
+        return asas.readCooldown() && asas.barCalibrated() && s.barKey().equals(visiblePage());
+    }
+
+    /** The page showing: the last bar key pressed by anything when known, else by this module; null: unknown. */
+    private String visiblePage() {
+        Supplier<String> a = activeBar;
+        String v = a == null ? null : a.get();
+        return v != null ? v : pageShown;
     }
 
     private static boolean readable(AsasConfig asas, SkillSlot s) {

@@ -230,8 +230,16 @@ public class AppContext {
         weaponMainSample = loadSample(WEAPON_MAIN_TEMPLATE);
         weaponRecoverySample = loadSample(WEAPON_RECOVERY_TEMPLATE);
         for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
-            CapturedFrame s = loadSample(asasSlotTemplate(k));
-            if (s != null) asasSlotSamples.put(k, s);
+            for (String page : BAR_PAGES) {
+                CapturedFrame s = loadSample(asasSlotTemplate(page, k));
+                if (s != null) asasSlotSamples.put(page + "." + k, s);
+            }
+            // Icons learned before pages existed belong to the page that was read then.
+            String readPage = loaded.asas().readBar();
+            if (!asasSlotSamples.containsKey(readPage + "." + k)) {
+                CapturedFrame old = loadSample("asas_slot_" + k);
+                if (old != null) asasSlotSamples.put(readPage + "." + k, old);
+            }
             CapturedFrame w = loadSample(warriorSlotTemplate(k));
             if (w != null) warriorSlotSamples.put(k, w);
         }
@@ -712,12 +720,14 @@ public class AppContext {
             if (warriorSelected() && w.cancel().on()) {
                 read.add(new ProfileConfig.SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true));
             }
+            boolean pages = !warriorSelected(); // Asas: icons per bar page, the module reads the page showing
             for (ProfileConfig.SkillSlot s : read) {
-                if (!s.enabled() || !s.barKey().equals(a.readBar())) continue;
-                CapturedFrame sample = samples.get(s.slotKey());
+                if (!s.enabled() || (!pages && !s.barKey().equals(a.readBar()))) continue;
+                CapturedFrame sample = samples.get(pages ? s.barKey() + "." + s.slotKey() : s.slotKey());
                 ProfileConfig.Point2D c = a.slotCenter(s.slotKey());
                 if (sample == null || c == null) continue;
-                out.put(MeleeComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
+                out.put(pages ? MeleeComboModule.pageProbe(s) : MeleeComboModule.SLOT_PROBE + s.slotKey(),
+                        SlotProbe.similarity(frame, c.x(), c.y(), sample));
             }
         }
         out.putAll(buffProbes(frame));
@@ -826,8 +836,28 @@ public class AppContext {
 
     // ---- Asas skill bar icons -------------------------------------------------------------------
 
-    static String asasSlotTemplate(String slotKey) {
-        return "asas_slot_" + slotKey;
+    /** Skill bar pages whose icons can be learned (F1 .. F8). */
+    static final List<String> BAR_PAGES = List.of("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8");
+
+    /** Asas icons are learned per bar page: asas_slot_F1_DIGIT_1 ... */
+    static String asasSlotTemplate(String page, String slotKey) {
+        return "asas_slot_" + page + "_" + slotKey;
+    }
+
+    /** Key of a learned slot icon: the slot for Warrior, "page.slot" for Asas (the page being learned / read). */
+    private String sampleKey(String slotKey) {
+        return warriorSelected() ? slotKey : meleeCombo().readBar() + "." + slotKey;
+    }
+
+    /** Asas: the pages that have learned icons and how many, e.g. "F1: 10, F2: 2"; "" when none. */
+    public String learnedPages() {
+        if (warriorSelected()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String page : BAR_PAGES) {
+            long n = asasSlotSamples.keySet().stream().filter(k -> k.startsWith(page + ".")).count();
+            if (n > 0) sb.append(sb.isEmpty() ? "" : ", ").append(page).append(": ").append(n);
+        }
+        return sb.toString();
     }
 
     static String warriorSlotTemplate(String slotKey) {
@@ -853,7 +883,7 @@ public class AppContext {
     }
 
     private String slotTemplate(String slotKey) {
-        return warriorSelected() ? warriorSlotTemplate(slotKey) : asasSlotTemplate(slotKey);
+        return warriorSelected() ? warriorSlotTemplate(slotKey) : asasSlotTemplate(meleeCombo().readBar(), slotKey);
     }
 
     /** Skill bar calibration: {@code which} 1 sets slot 1's centre, 2 sets the spacing from slot 1 to slot 2. */
@@ -897,10 +927,10 @@ public class AppContext {
             } catch (IOException e) {
                 Log.error("AppContext", "skill ikonu kaydedilemedi: " + e.getMessage(), e);
             }
-            slotSamples().put(k, sample);
+            slotSamples().put(sampleKey(k), sample);
             n++;
         }
-        Log.info("AppContext", n + (warriorSelected() ? " Warrior" : " Asas") + " skill ikonu öğrenildi");
+        Log.info("AppContext", n + (warriorSelected() ? " Warrior" : " Asas " + a.readBar()) + " skill ikonu öğrenildi");
         notifyProfile(profile);
         return n;
     }
@@ -914,7 +944,7 @@ public class AppContext {
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return out;
         for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
-            CapturedFrame sample = samples.get(k);
+            CapturedFrame sample = samples.get(sampleKey(k));
             ProfileConfig.Point2D c = a.slotCenter(k);
             if (sample != null && c != null) out.put(k, SlotProbe.similarity(frame, c.x(), c.y(), sample));
         }
@@ -923,7 +953,9 @@ public class AppContext {
 
     /** Number of slot icons learned so far. */
     public int asasSlotsLearned() {
-        return slotSamples().size();
+        if (warriorSelected()) return slotSamples().size();
+        String page = meleeCombo().readBar() + ".";
+        return (int) asasSlotSamples.keySet().stream().filter(k -> k.startsWith(page)).count();
     }
 
     /** One live probe reading for the UI: the sampled square, its value and whether setup is complete. */

@@ -62,6 +62,14 @@ final class MeleeComboCard {
     private final CheckBox barOnChange = new CheckBox("F tuşuna sadece bar değişince bas");
     private final Label barState = new Label();
     private final Label live = muted("");
+    // Asas only: MRX rhythm
+    private final CheckBox mrx = new CheckBox("Ritim: MRX");
+    private final TextField attackMs = new TextField();
+    private final TextField mrxGap = new TextField();
+    private final CheckBox rSpam = new CheckBox("Arada R spam");
+    private final TextField rRepeat = new TextField();
+    private final List<Node> mrxOnly = new ArrayList<>();
+    private final List<Node> oldTurnOnly = new ArrayList<>();
     // Warrior only
     private final TextField rCount = new TextField();
     private final TextField rGap = new TextField();
@@ -177,10 +185,11 @@ final class MeleeComboCard {
             barState.setText("Öğreniliyor...");
             Thread.ofVirtual().start(() -> {
                 int n = ctx.learnAsasSlots();
+                String page = warrior ? "" : " (" + valueOr(readBar, "F1") + ")";
                 String msg = n == -1 ? "Önce 1. ve 2. slotu seç"
                         : n == -2 ? "Ekran yakalanamadı"
                         : n == 0 ? "Hiç slot öğrenilemedi (slotlar ekranın dışında mı?)"
-                        : n + " slot öğrenildi";
+                        : n + " slot öğrenildi" + page;
                 javafx.application.Platform.runLater(() -> barState.setText(msg));
             });
         });
@@ -188,7 +197,10 @@ final class MeleeComboCard {
                 + "1. ve 2. slotun ortasını seç (yatay ya da dikey bar olur). 2) Bütün skiller hazırken (ikonlar "
                 + "parlak) \"Hazır İkonları Öğren\"e bas. Basılan ama ikonu kararmayan skill tekrar basılır, kararmış "
                 + "olan beklenir. Canlı değerlerde hazır skiller eşiğin üstünde, beklemedekiler altında olmalı. "
-                + "Sadece \"Okunacak bar\"daki skiller okunur, diğerleri süreyle devam eder.");
+                + (warrior ? "Sadece \"Okunacak bar\"daki skiller okunur, diğerleri süreyle devam eder."
+                : "Her F sayfası ayrı öğrenilir: oyunda o sayfayı aç, \"Okunacak bar\"da aynı sayfayı seç, "
+                + "\"Hazır İkonları Öğren\"e bas (F1, F2, F3 için ayrı ayrı). Ekranda hangi sayfa açıksa onun "
+                + "skilleri okunur, diğerleri süreyle devam eder."));
         readHelp.setWrapText(true);
         live.setWrapText(true);
         VBox readBox = new VBox(6, row(10, read, new Label("Okunacak bar"), readBar, new Label("Eşik"),
@@ -257,7 +269,26 @@ final class MeleeComboCard {
             listOnly.addAll(List.of(timing, rRow));
             parts.addAll(List.of(timing, rRow));
         } else {
-            parts.add(row(10, z, r, new Label("Tuş arası ms"), gap, new Label("Skill sonrası ms"), wait));
+            mrx.setOnAction(e -> {
+                applyMrx();
+                commit.run();
+            });
+            rSpam.setOnAction(e -> commit.run());
+            for (TextField t : List.of(attackMs, mrxGap, rRepeat)) {
+                onCommit(t, commit);
+                t.setPrefColumnCount(5);
+            }
+            Label mrxHelp = muted("MRX ritmi: her tur Z, R, skill (aralarında \"Tuş arası\" kadar), sonra bir "
+                    + "sonraki tura kadar \"Atak hızı\" beklenir. Asıl gecikme budur: skill sekiyorsa Atak hızını "
+                    + "artır (ör. 680 → 720), sekmiyorsa 20-30 ms azaltarak en hızlı sekmeyen değeri bul. "
+                    + "\"Sadece Seçili Canavarlara Saldır\" açıkken Z turda basılmaz.");
+            mrxHelp.setWrapText(true);
+            Node mrxRow = row(10, mrx, z, new Label("Atak hızı ms"), attackMs, new Label("Tuş arası ms"), mrxGap);
+            Node mrxRow2 = row(10, rSpam, new Label("R aralığı ms"), rRepeat, muted("(beklerken R basar)"));
+            Node oldRow = row(10, r, new Label("Tuş arası ms"), gap, new Label("Skill sonrası ms"), wait);
+            mrxOnly.addAll(List.of(mrxHelp, mrxRow2));
+            oldTurnOnly.add(oldRow);
+            parts.addAll(List.of(mrxHelp, mrxRow, mrxRow2, oldRow));
         }
         parts.add(row(10, new Label("Hedef arama Z aralığı ms"), search,
                 muted("(isim tutmazken Z ne sıklıkla basılsın; her Z karakteri o moba çevirir)")));
@@ -405,7 +436,20 @@ final class MeleeComboCard {
         readBar.setValue(a.readBar());
         threshold.setText(String.format(java.util.Locale.ROOT, "%.2f", a.readyThreshold()));
         barOnChange.setSelected(a.barKeyOnChange());
+        mrx.setSelected(a.mrx());
+        attackMs.setText(Long.toString(a.attackMs()));
+        mrxGap.setText(Long.toString(a.mrxGapMs()));
+        rSpam.setSelected(a.rSpam());
+        rRepeat.setText(Long.toString(a.rRepeatMs()));
+        applyMrx();
         rebuildRows();
+    }
+
+    /** Asas: the MRX fields while MRX is on, the old turn's R / key gap / skill wait while it is off. */
+    private void applyMrx() {
+        boolean on = mrx.isSelected();
+        show(mrxOnly, on);
+        show(oldTurnOnly, !on);
     }
 
     /** Bar calibration line; {@code learned} only counts when this card's class is the picked one. */
@@ -413,7 +457,8 @@ final class MeleeComboCard {
         barState.setText(!a.barCalibrated() ? "Skill barı seçilmedi"
                 : "Bar: 1. slot " + a.barSlot1().x() + ", " + a.barSlot1().y() + " · aralık "
                 + (a.slotStep().x() != 0 ? a.slotStep().x() + " px yatay" : a.slotStep().y() + " px dikey")
-                + " · " + (learned == 0 ? "ikonlar öğrenilmedi" : learned + " ikon öğrenildi"));
+                + " · " + (warrior ? (learned == 0 ? "ikonlar öğrenilmedi" : learned + " ikon öğrenildi")
+                : (ctx.learnedPages().isEmpty() ? "ikonlar öğrenilmedi" : "öğrenilen: " + ctx.learnedPages())));
     }
 
     private void applyMode() {
@@ -504,7 +549,11 @@ final class MeleeComboCard {
                 (int) parseD(leash.getText(), cur.leashRadius()), read.isSelected(),
                 cur.barSlot1(), cur.slotStep(), valueOr(readBar, cur.readBar()),
                 parseD(threshold.getText().replace(',', '.'), cur.readyThreshold()),
-                barOnChange.isSelected());
+                barOnChange.isSelected(), warrior ? cur.mrx() : mrx.isSelected(),
+                warrior ? cur.attackMs() : (long) parseD(attackMs.getText(), cur.attackMs()),
+                warrior ? cur.rRepeatMs() : (long) parseD(rRepeat.getText(), cur.rRepeatMs()),
+                warrior ? cur.rSpam() : rSpam.isSelected(),
+                warrior ? cur.mrxGapMs() : (long) parseD(mrxGap.getText(), cur.mrxGapMs()));
     }
 
     WarriorConfig readWarrior(WarriorConfig cur, boolean active) {

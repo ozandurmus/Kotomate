@@ -954,11 +954,22 @@ public final class ProfileConfig {
      * @param readBar       the bar (F1..) whose icons are read; skills on other bars use the timer
      * @param readyThreshold similarity to the learned "ready" icon from which a skill counts as ready
      * @param barKeyOnChange press the bar key (F1..) only when the skill is on another bar than the last one pressed
+     * @param mrx           assassin "MRX" rhythm: Z (when {@code zBeforeSkill}), R, skill {@code mrxGapMs} apart,
+     *                      then nothing (or R every {@code rRepeatMs} with {@code rSpam}) until {@code attackMs}
+     *                      after the skill press; {@code keyGapMs} / {@code skillWaitMs} are not used
+     * @param attackMs      MRX "Atak hızı": from one skill press to the start of the next turn
+     * @param rRepeatMs     MRX "R aralığı": wait between the R presses of "Arada R spam"
+     * @param rSpam         MRX "Arada R spam": R repeated while waiting for the next turn
+     * @param mrxGapMs      MRX "Tuş arası": small wait between Z, R and the skill (they never go at the same instant)
      */
     public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
                              long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs,
                              Point2D center, int leashRadius, boolean readCooldown, Point2D barSlot1, Point2D slotStep,
-                             String readBar, double readyThreshold, boolean barKeyOnChange) {
+                             String readBar, double readyThreshold, boolean barKeyOnChange, boolean mrx,
+                             long attackMs, long rRepeatMs, boolean rSpam, long mrxGapMs) {
+        public static final long DEFAULT_ATTACK_MS = 680;
+        public static final long DEFAULT_R_REPEAT_MS = 10;
+        public static final long DEFAULT_MRX_GAP_MS = 30;
         public static final long DEFAULT_SEARCH_Z_MS = 1_500;
         public static final long DEFAULT_DEFEND_MS = 4_000;
         public static final int DEFAULT_LEASH_RADIUS = 15;
@@ -977,6 +988,24 @@ public final class ProfileConfig {
             if (slotStep != null && slotStep.x() == 0 && slotStep.y() == 0) slotStep = null;
             readBar = readBar == null || readBar.isBlank() ? "F1" : readBar.strip();
             if (!(readyThreshold > 0 && readyThreshold <= 1)) readyThreshold = DEFAULT_READY_THRESHOLD;
+            attackMs = Math.max(100, attackMs);
+            rRepeatMs = Math.max(1, rRepeatMs);
+            mrxGapMs = Math.max(0, mrxGapMs);
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs,
+                          Point2D center, int leashRadius, boolean readCooldown, Point2D barSlot1, Point2D slotStep,
+                          String readBar, double readyThreshold, boolean barKeyOnChange) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs, defendWhenHit, defendMs,
+                    center, leashRadius, readCooldown, barSlot1, slotStep, readBar, readyThreshold, barKeyOnChange,
+                    false, DEFAULT_ATTACK_MS, DEFAULT_R_REPEAT_MS, false, DEFAULT_MRX_GAP_MS);
+        }
+
+        public AsasConfig withMrx(boolean on, long attack, long rRepeat, boolean spam, long gap) {
+            return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
+                    readyThreshold, barKeyOnChange, on, attack, rRepeat, spam, gap);
         }
 
         public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
@@ -1006,37 +1035,37 @@ public final class ProfileConfig {
         public AsasConfig withActive(boolean v) {
             return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
                     defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         public AsasConfig withSkills(List<SkillSlot> v) {
             return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
                     defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         public AsasConfig withCenter(Point2D v) {
             return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
                     defendWhenHit, defendMs, v, leashRadius, readCooldown, barSlot1, slotStep, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         public AsasConfig withBarSlot1(Point2D v) {
             return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
                     defendWhenHit, defendMs, center, leashRadius, readCooldown, v, slotStep, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         public AsasConfig withSlotStep(Point2D v) {
             return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
                     defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, v, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         public AsasConfig withSkillWaitMs(long v) {
             return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, v, searchZMs,
                     defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
-                    readyThreshold, barKeyOnChange);
+                    readyThreshold, barKeyOnChange, mrx, attackMs, rRepeatMs, rSpam, mrxGapMs);
         }
 
         /** Slot 1 and the slot spacing are picked. */
@@ -1080,7 +1109,8 @@ public final class ProfileConfig {
                 new SkillSlot("Stab (5)", "F1", "DIGIT_8", 5_200, true),
                 new SkillSlot("Stab2 (7)", "F2", "DIGIT_1", 5_200, true),
                 new SkillSlot("Stroke (1)", "F2", "DIGIT_2", 5_200, true)),
-                true, true, 300, 500);
+                true, true, 300, 500).withMrx(true, AsasConfig.DEFAULT_ATTACK_MS, AsasConfig.DEFAULT_R_REPEAT_MS,
+                false, AsasConfig.DEFAULT_MRX_GAP_MS);
     }
 
     /**
@@ -1732,6 +1762,11 @@ public final class ProfileConfig {
         p.setProperty(x + "readBar", a.readBar());
         p.setProperty(x + "readyThreshold", Double.toString(a.readyThreshold()));
         p.setProperty(x + "barKeyOnChange", Boolean.toString(a.barKeyOnChange()));
+        p.setProperty(x + "mrx", Boolean.toString(a.mrx()));
+        p.setProperty(x + "attackMs", Long.toString(a.attackMs()));
+        p.setProperty(x + "rRepeatMs", Long.toString(a.rRepeatMs()));
+        p.setProperty(x + "rSpam", Boolean.toString(a.rSpam()));
+        p.setProperty(x + "mrxGapMs", Long.toString(a.mrxGapMs()));
         p.setProperty(x + "skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
@@ -1770,7 +1805,9 @@ public final class ProfileConfig {
                 readPointOr(p, x + "barSlot1", d.barSlot1()), readPointOr(p, x + "slotStep", d.slotStep()),
                 p.getProperty(x + "readBar", d.readBar()),
                 getDouble(p, x + "readyThreshold", d.readyThreshold()),
-                getBool(p, x + "barKeyOnChange", d.barKeyOnChange()));
+                getBool(p, x + "barKeyOnChange", d.barKeyOnChange()), getBool(p, x + "mrx", d.mrx()),
+                getLong(p, x + "attackMs", d.attackMs()), getLong(p, x + "rRepeatMs", d.rRepeatMs()),
+                getBool(p, x + "rSpam", d.rSpam()), getLong(p, x + "mrxGapMs", d.mrxGapMs()));
     }
 
     private static void writeWarrior(Properties p, WarriorConfig w) {

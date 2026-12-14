@@ -366,7 +366,7 @@ class AsasComboTest {
     private static Snapshot icons(long ts, Map<String, Double> slots) {
         Map<String, Double> bars = new HashMap<>();
         bars.put("hp", 1.0);
-        slots.forEach((k, v) -> bars.put(AsasComboModule.SLOT_PROBE + k, v));
+        slots.forEach((k, v) -> bars.put(AsasComboModule.SLOT_PROBE + (k.contains(".") ? k : "F1." + k), v));
         return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, bars, null, null, 0);
     }
 

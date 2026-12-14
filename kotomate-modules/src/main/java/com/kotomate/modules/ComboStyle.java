@@ -26,11 +26,26 @@ import java.util.List;
  *                     timer. Null: timers only
  * @param buffThreshold similarity from which a buff icon counts as shown
  * @param cancel       non-null: "Animasyon iptal" turns (wins over {@code spam})
+ * @param mrx          non-null: MRX rhythm for the priority list (skill, then R repeated until the next skill)
+ * @param perPageIcons skill icons are learned per bar page (F1, F2 ...) and read for the page that is showing;
+ *                     false: one learned bar, read only for skills on the "read bar"
  */
 public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle,
                          List<SkillSlot> buffs, long buffLeadMs, Spam spam, List<SkillSlot> sequence,
                          long sequenceGapMs, long sequenceEveryMs, List<String> buffGroups, String buffProbe,
-                         double buffThreshold, Cancel cancel) {
+                         double buffThreshold, Cancel cancel, Mrx mrx, boolean perPageIcons) {
+    /**
+     * MRX rhythm: (Z,) R, skill, {@code gapMs} apart, then the next turn {@code attackMs} after the skill press;
+     * meanwhile R every {@code rMs} with {@code rSpam}. With no skill ready: (Z,) R and the same wait.
+     */
+    public record Mrx(long attackMs, long rMs, boolean rSpam, long gapMs) {
+        public Mrx {
+            attackMs = Math.max(100, attackMs);
+            rMs = Math.max(1, rMs);
+            gapMs = Math.max(0, gapMs);
+        }
+    }
+
     /**
      * One attack skill, {@code skillToRMs} later R {@code rCount} times {@code rGapMs} apart, then the next skill
      * press once the skill is ready again (its icon when read, else {@code cycleMs} after the press); Z (when on)
@@ -47,6 +62,13 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
             rMs = Math.max(1, rMs);
             zMs = Math.max(0, zMs);
         }
+    }
+
+    public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
+                      long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs,
+                      List<String> buffGroups, String buffProbe, double buffThreshold, Cancel cancel) {
+        this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
+                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, cancel, null, false);
     }
 
     public ComboStyle {
@@ -83,9 +105,16 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
         this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, null, List.of(), 0, 0);
     }
 
-    /** Assassin: (Z,) R, skill, R if {@code rAfterSkill} (key gap between all), Z/R when nothing is ready. */
+    /**
+     * Assassin: MRX rhythm when on (see {@link Mrx}), else (Z,) R, skill, R if {@code rAfterSkill} (key gap between
+     * all), Z/R when nothing is ready. Skill icons are read per bar page.
+     */
     public static ComboStyle assassin(AsasConfig a) {
         return assassin(a, null);
+    }
+
+    private static Mrx mrx(AsasConfig a) {
+        return a.mrx() ? new Mrx(a.attackMs(), a.rRepeatMs(), a.rSpam(), a.mrxGapMs()) : null;
     }
 
     /** Snapshot probe prefix of the assassin buff icons: asas.buff.0, asas.buff.1 ... */
@@ -93,10 +122,13 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
 
     /** Assassin turn plus its buffs (icon detection or re-cast interval); null buffs: none. */
     public static ComboStyle assassin(AsasConfig a, BuffConfig buffs) {
-        if (buffs == null) return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0);
+        if (buffs == null) {
+            return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, List.of(), 0, null, List.of(),
+                    0, 0, List.of(), null, 1.0, null, mrx(a), true);
+        }
         return new ComboStyle(true, a.rAfterSkill() ? 1 : 0, a.keyGapMs(), true, buffs.buffs(),
                 WarriorConfig.BUFF_LEAD_MS, null, List.of(), 0, 0, buffs.detect().groups(), ASAS_BUFF_PROBE,
-                buffs.detect().threshold());
+                buffs.detect().threshold(), null, mrx(a), true);
     }
 
     /** Snapshot probe prefix of the warrior buff icons: warrior.buff.0, warrior.buff.1 ... */
