@@ -1,6 +1,7 @@
 package com.kotomate.app.ui;
 
 import com.kotomate.app.AppContext;
+import com.kotomate.app.CalibrationDialog.PointPick;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.AsasConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
@@ -21,6 +22,8 @@ import javafx.scene.layout.VBox;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.kotomate.app.ui.UiKit.*;
@@ -55,6 +58,12 @@ public final class FarmView extends ProfileView {
     private final TextField asasDefendMs = new TextField();
     private final TextField asasLeash = new TextField();
     private final Label asasCenter = new Label();
+    private final CheckBox asasRead = new CheckBox("Cooldown'u skill barından oku");
+    private final ComboBox<String> asasReadBar = combo(BAR_KEYS);
+    private final TextField asasThreshold = new TextField();
+    private final CheckBox asasBarOnChange = new CheckBox("F tuşuna sadece bar değişince bas");
+    private final Label asasBarState = new Label();
+    private final Label asasLive = muted("");
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -66,8 +75,26 @@ public final class FarmView extends ProfileView {
         asasCenter.setText(msg);
     }
 
+    /** Live similarity of each skill bar slot to its learned ready icon (FX thread). */
+    public void showAsasSlots(Map<String, Double> values) {
+        if (values == null || values.isEmpty()) {
+            asasLive.setText("");
+            return;
+        }
+        double th = ctx.profile().asas().readyThreshold();
+        StringBuilder sb = new StringBuilder("Canlı:");
+        values.forEach((k, v) -> sb.append(' ').append(slotLabel(k)).append('=')
+                .append(String.format(java.util.Locale.ROOT, "%.2f", v)).append(v >= th ? "✓" : ""));
+        asasLive.setText(sb.toString());
+    }
+
+    /** True while the Asas card is on screen (the live icon preview runs only then). */
+    public boolean asasShown() {
+        return asasSelected();
+    }
+
     public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint,
-                    Runnable onPickCoordRegion) {
+                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
         mainBar.setOnAction(e -> commit());
         farmEnabled.setOnAction(e -> commit());
@@ -140,6 +167,42 @@ public final class FarmView extends ProfileView {
             rebuildAsasRows();
             commit();
         });
+        asasRead.setOnAction(e -> commit());
+        asasReadBar.setOnAction(e -> commit());
+        asasBarOnChange.setOnAction(e -> commit());
+        onCommit(asasThreshold, this::commit);
+        asasThreshold.setPrefColumnCount(4);
+        Button pickSlot1 = tonal("Bar 1. Slotu Seç", () -> pickPoint.accept("Skill Barında 1. Slotun Ortası",
+                pick -> Thread.ofVirtual().start(() -> {
+                    String msg = ctx.onAsasSlotPicked(1, pick.screen());
+                    javafx.application.Platform.runLater(() -> asasBarState.setText(msg));
+                })));
+        Button pickSlot2 = tonal("Bar 2. Slotu Seç", () -> pickPoint.accept("Skill Barında 2. Slotun Ortası",
+                pick -> Thread.ofVirtual().start(() -> {
+                    String msg = ctx.onAsasSlotPicked(2, pick.screen());
+                    javafx.application.Platform.runLater(() -> asasBarState.setText(msg));
+                })));
+        Button learnIcons = tonal("Hazır İkonları Öğren", () -> {
+            asasBarState.setText("Öğreniliyor...");
+            Thread.ofVirtual().start(() -> {
+                int n = ctx.learnAsasSlots();
+                String msg = n == -1 ? "Önce 1. ve 2. slotu seç"
+                        : n == -2 ? "Ekran yakalanamadı"
+                        : n == 0 ? "Hiç slot öğrenilemedi (slotlar ekranın dışında mı?)"
+                        : n + " slot öğrenildi";
+                javafx.application.Platform.runLater(() -> asasBarState.setText(msg));
+            });
+        });
+        Label readHelp = muted("Bekleme süresini saatle tahmin etmek yerine skill ikonuna bakar. 1) Skill barında "
+                + "1. ve 2. slotun ortasını seç (yatay ya da dikey bar olur). 2) Bütün skiller hazırken (ikonlar "
+                + "parlak) \"Hazır İkonları Öğren\"e bas. Basılan ama ikonu kararmayan skill tekrar basılır, kararmış "
+                + "olan beklenir. Canlı değerlerde hazır skiller eşiğin üstünde, beklemedekiler altında olmalı. "
+                + "Sadece \"Okunacak bar\"daki skiller okunur, diğerleri süreyle devam eder.");
+        readHelp.setWrapText(true);
+        asasLive.setWrapText(true);
+        VBox readBox = new VBox(6, row(10, asasRead, new Label("Okunacak bar"), asasReadBar, new Label("Eşik"),
+                asasThreshold, asasBarOnChange),
+                row(10, pickSlot1, pickSlot2, learnIcons), asasBarState, asasLive, readHelp);
         Label help = muted("Her tur: Z, R, cooldown'u bitmiş ilk skill (listedeki sırayla), R. Kullanılan skill "
                 + "kendi CD'si dolana kadar atlanır, sıradaki hazır olan basılır; hiçbiri hazır değilse sadece Z+R. "
                 + "CD ms: skillin oyundaki bekleme süresi. Güçlü / uzun CD'li skilleri üste koy.");
@@ -155,7 +218,7 @@ public final class FarmView extends ProfileView {
                 asasCenter,
                 row(10, new Label("Merkezden en fazla (birim)"), asasLeash,
                         muted("(savaş yokken bundan uzaktaysa merkeze yürüyerek döner; koşarken ~4 birim/sn)")),
-                asasRows, row(8, addAsasSkill, reset));
+                readBox, asasRows, row(8, addAsasSkill, reset));
         node = scroll(new VBox(12, general, mobs, combo, asasCombo));
         applyClassVisibility();
     }
@@ -193,6 +256,16 @@ public final class FarmView extends ProfileView {
         asasLeash.setText(Integer.toString(p.asas().leashRadius()));
         Point2D c = p.asas().center();
         asasCenter.setText(c == null ? "Merkez yok (geri dönme kapalı)" : "Merkez: " + c.x() + ", " + c.y());
+        AsasConfig a = p.asas();
+        asasRead.setSelected(a.readCooldown());
+        asasReadBar.setValue(a.readBar());
+        asasThreshold.setText(String.format(java.util.Locale.ROOT, "%.2f", a.readyThreshold()));
+        asasBarOnChange.setSelected(a.barKeyOnChange());
+        int learned = ctx.asasSlotsLearned();
+        asasBarState.setText(!a.barCalibrated() ? "Skill barı seçilmedi"
+                : "Bar: 1. slot " + a.barSlot1().x() + ", " + a.barSlot1().y() + " · aralık "
+                + (a.slotStep().x() != 0 ? a.slotStep().x() + " px yatay" : a.slotStep().y() + " px dikey")
+                + " · " + (learned == 0 ? "ikonlar öğrenilmedi" : learned + " ikon öğrenildi"));
         rebuildAsasRows();
         applyClassVisibility();
     }
@@ -279,7 +352,10 @@ public final class FarmView extends ProfileView {
                         (long) parseD(asasWait.getText(), p.asas().skillWaitMs()),
                         (long) parseD(asasSearch.getText(), p.asas().searchZMs()), asasDefend.isSelected(),
                         (long) parseD(asasDefendMs.getText(), p.asas().defendMs()), p.asas().center(),
-                        (int) parseD(asasLeash.getText(), p.asas().leashRadius()))));
+                        (int) parseD(asasLeash.getText(), p.asas().leashRadius()), asasRead.isSelected(),
+                        p.asas().barSlot1(), p.asas().slotStep(), valueOr(asasReadBar, p.asas().readBar()),
+                        parseD(asasThreshold.getText().replace(',', '.'), p.asas().readyThreshold()),
+                        asasBarOnChange.isSelected())));
     }
 
     private void rebuildSkillRows() {

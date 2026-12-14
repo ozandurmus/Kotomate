@@ -48,6 +48,7 @@ import static com.kotomate.app.ui.UiKit.title;
  * ({@link FarmView}, {@link AutopotView}, {@link MageTpView}). All UI updates run on the FX thread.
  */
 public class MainWindow {
+    private static final int FARM_VIEW = 0;
     private static final int AUTOPOT_VIEW = 1;
     private static final int REPAIR_VIEW = 3;
     private static final int VIP_VIEW = 4;
@@ -113,11 +114,11 @@ public class MainWindow {
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
         this.ctx = ctx;
         Consumer<Profile> sink = this::push;
-        FarmView farm = farmView = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint),
-                () -> run(onPickCoordRegion));
         BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pick = (title, cb) -> {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
+        FarmView farm = farmView = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint),
+                () -> run(onPickCoordRegion), pick);
         autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick);
         MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick),
                 () -> run(onPickPartyRegion));
@@ -355,6 +356,20 @@ public class MainWindow {
                             vipView.showInventory(inv);
                         }
                     });
+                } catch (RuntimeException ex) {
+                    // preview is best effort
+                } finally {
+                    previewBusy.set(false);
+                }
+            });
+            return;
+        }
+        if (view == FARM_VIEW && farmView != null && farmView.asasShown()) {
+            if (!previewBusy.compareAndSet(false, true)) return;
+            Thread.ofVirtual().name("AsasSlotPreview").start(() -> {
+                try {
+                    java.util.Map<String, Double> slots = ctx.previewAsasSlots();
+                    Platform.runLater(() -> farmView.showAsasSlots(slots));
                 } catch (RuntimeException ex) {
                     // preview is best effort
                 } finally {

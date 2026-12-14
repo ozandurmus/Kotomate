@@ -900,13 +900,26 @@ public final class ProfileConfig {
      * @param center        farm spot in game coordinates ("Merkez belirle"), null: no leash
      * @param leashRadius   when no fight is going on and the character is farther than this (game units) from
      *                      {@code center}, it walks back to it
+     * @param readCooldown  read whether a skill is ready from its icon on the visible skill bar instead of trusting
+     *                      the timer alone (a press the game swallowed is pressed again)
+     * @param barSlot1      screen centre of slot 1 of the visible skill bar, null until picked
+     * @param slotStep      offset from slot 1's centre to slot 2's (the bar may be horizontal or vertical), null
+     *                      until picked
+     * @param readBar       the bar (F1..) whose icons are read; skills on other bars use the timer
+     * @param readyThreshold similarity to the learned "ready" icon from which a skill counts as ready
+     * @param barKeyOnChange press the bar key (F1..) only when the skill is on another bar than the last one pressed
      */
     public record AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
                              long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs,
-                             Point2D center, int leashRadius) {
+                             Point2D center, int leashRadius, boolean readCooldown, Point2D barSlot1, Point2D slotStep,
+                             String readBar, double readyThreshold, boolean barKeyOnChange) {
         public static final long DEFAULT_SEARCH_Z_MS = 1_500;
         public static final long DEFAULT_DEFEND_MS = 4_000;
         public static final int DEFAULT_LEASH_RADIUS = 15;
+        public static final double DEFAULT_READY_THRESHOLD = 0.90;
+        /** Slot keys in bar order: slot i (0-based) is {@code SLOT_KEYS.get(i)}. */
+        public static final List<String> SLOT_KEYS = List.of("DIGIT_1", "DIGIT_2", "DIGIT_3", "DIGIT_4", "DIGIT_5",
+                "DIGIT_6", "DIGIT_7", "DIGIT_8", "DIGIT_9", "DIGIT_0");
 
         public AsasConfig {
             skills = skills == null ? List.of() : List.copyOf(skills);
@@ -915,6 +928,16 @@ public final class ProfileConfig {
             searchZMs = Math.max(200, searchZMs);
             defendMs = Math.max(500, defendMs);
             leashRadius = Math.max(3, leashRadius);
+            if (slotStep != null && slotStep.x() == 0 && slotStep.y() == 0) slotStep = null;
+            readBar = readBar == null || readBar.isBlank() ? "F1" : readBar.strip();
+            if (!(readyThreshold > 0 && readyThreshold <= 1)) readyThreshold = DEFAULT_READY_THRESHOLD;
+        }
+
+        public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
+                          long keyGapMs, long skillWaitMs, long searchZMs, boolean defendWhenHit, long defendMs,
+                          Point2D center, int leashRadius) {
+            this(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs, defendWhenHit, defendMs,
+                    center, leashRadius, false, null, null, "F1", DEFAULT_READY_THRESHOLD, true);
         }
 
         public AsasConfig(boolean active, List<SkillSlot> skills, boolean zBeforeSkill, boolean rAfterSkill,
@@ -936,17 +959,52 @@ public final class ProfileConfig {
 
         public AsasConfig withActive(boolean v) {
             return new AsasConfig(v, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
-                    defendWhenHit, defendMs, center, leashRadius);
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
+                    readyThreshold, barKeyOnChange);
         }
 
         public AsasConfig withSkills(List<SkillSlot> v) {
             return new AsasConfig(active, v, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
-                    defendWhenHit, defendMs, center, leashRadius);
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, slotStep, readBar,
+                    readyThreshold, barKeyOnChange);
         }
 
         public AsasConfig withCenter(Point2D v) {
             return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
-                    defendWhenHit, defendMs, v, leashRadius);
+                    defendWhenHit, defendMs, v, leashRadius, readCooldown, barSlot1, slotStep, readBar,
+                    readyThreshold, barKeyOnChange);
+        }
+
+        public AsasConfig withBarSlot1(Point2D v) {
+            return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, v, slotStep, readBar,
+                    readyThreshold, barKeyOnChange);
+        }
+
+        public AsasConfig withSlotStep(Point2D v) {
+            return new AsasConfig(active, skills, zBeforeSkill, rAfterSkill, keyGapMs, skillWaitMs, searchZMs,
+                    defendWhenHit, defendMs, center, leashRadius, readCooldown, barSlot1, v, readBar,
+                    readyThreshold, barKeyOnChange);
+        }
+
+        /** Slot 1 and the slot spacing are picked. */
+        public boolean barCalibrated() {
+            return barSlot1 != null && slotStep != null;
+        }
+
+        /** Screen centre of the slot pressed with {@code slotKey} on the visible bar, or null. */
+        public Point2D slotCenter(String slotKey) {
+            if (!barCalibrated()) return null;
+            int i = SLOT_KEYS.indexOf(slotKey);
+            if (i < 0) return null;
+            return new Point2D(barSlot1.x() + i * slotStep.x(), barSlot1.y() + i * slotStep.y());
+        }
+
+        /** Side of the square compared with the learned icon (inside the icon, away from its frame). */
+        public int probeSize() {
+            if (slotStep == null) return 8;
+            int pitch = (int) Math.round(Math.hypot(slotStep.x(), slotStep.y()));
+            return Math.max(8, pitch * 6 / 10);
         }
     }
 
@@ -1320,6 +1378,12 @@ public final class ProfileConfig {
         p.setProperty("asas.defendMs", Long.toString(a.defendMs()));
         writePoint(p, "asas.center", a.center());
         p.setProperty("asas.leashRadius", Integer.toString(a.leashRadius()));
+        p.setProperty("asas.readCooldown", Boolean.toString(a.readCooldown()));
+        writePointOrNone(p, "asas.barSlot1", a.barSlot1());
+        writePointOrNone(p, "asas.slotStep", a.slotStep());
+        p.setProperty("asas.readBar", a.readBar());
+        p.setProperty("asas.readyThreshold", Double.toString(a.readyThreshold()));
+        p.setProperty("asas.barKeyOnChange", Boolean.toString(a.barKeyOnChange()));
         p.setProperty("asas.skills.count", Integer.toString(a.skills().size()));
         for (int i = 0; i < a.skills().size(); i++) {
             SkillSlot s = a.skills().get(i);
@@ -1350,7 +1414,11 @@ public final class ProfileConfig {
                 getLong(p, "asas.keyGapMs", d.keyGapMs()), getLong(p, "asas.skillWaitMs", d.skillWaitMs()),
                 getLong(p, "asas.searchZMs", d.searchZMs()), getBool(p, "asas.defendWhenHit", d.defendWhenHit()),
                 getLong(p, "asas.defendMs", d.defendMs()), readPoint(p, "asas.center"),
-                getInt(p, "asas.leashRadius", d.leashRadius()));
+                getInt(p, "asas.leashRadius", d.leashRadius()), getBool(p, "asas.readCooldown", d.readCooldown()),
+                readPointOr(p, "asas.barSlot1", d.barSlot1()), readPointOr(p, "asas.slotStep", d.slotStep()),
+                p.getProperty("asas.readBar", d.readBar()),
+                getDouble(p, "asas.readyThreshold", d.readyThreshold()),
+                getBool(p, "asas.barKeyOnChange", d.barKeyOnChange()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

@@ -134,6 +134,8 @@ public class AppContext {
     static final String WEAPON_MAIN_TEMPLATE = "weapon_main";
     static final String WEAPON_RECOVERY_TEMPLATE = "weapon_recovery";
     private volatile CapturedFrame vipEmptySample;
+    /** Learned "ready" icon of each Asas skill bar slot, by slot key (asas_slot_DIGIT_1 ...). */
+    private final Map<String, CapturedFrame> asasSlotSamples = new java.util.concurrent.ConcurrentHashMap<>();
     static final String VIP_EMPTY_TEMPLATE = "vip_empty";
     private volatile CapturedFrame inventoryAnchorSample;
     static final String INVENTORY_ANCHOR_TEMPLATE = "inv_anchor";
@@ -216,6 +218,10 @@ public class AppContext {
         disconnectSample = loadSample(DISCONNECT_TEMPLATE);
         weaponMainSample = loadSample(WEAPON_MAIN_TEMPLATE);
         weaponRecoverySample = loadSample(WEAPON_RECOVERY_TEMPLATE);
+        for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
+            CapturedFrame s = loadSample(asasSlotTemplate(k));
+            if (s != null) asasSlotSamples.put(k, s);
+        }
         rebuildModules(true);
 
         // Acil durdurma: F12 (yalnızca dinleme)
@@ -658,7 +664,92 @@ public class AppContext {
             ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
             out.put(VipStorageModule.PROBE, SlotProbe.similarity(frame, c.x(), c.y(), empty));
         }
+        ProfileConfig.AsasConfig a = profile.asas();
+        if (a.active() && a.readCooldown() && a.barCalibrated()) {
+            for (ProfileConfig.SkillSlot s : a.skills()) {
+                if (!s.enabled() || !s.barKey().equals(a.readBar())) continue;
+                CapturedFrame sample = asasSlotSamples.get(s.slotKey());
+                ProfileConfig.Point2D c = a.slotCenter(s.slotKey());
+                if (sample == null || c == null) continue;
+                out.put(AsasComboModule.SLOT_PROBE + s.slotKey(), SlotProbe.similarity(frame, c.x(), c.y(), sample));
+            }
+        }
         return out;
+    }
+
+    // ---- Asas skill bar icons -------------------------------------------------------------------
+
+    static String asasSlotTemplate(String slotKey) {
+        return "asas_slot_" + slotKey;
+    }
+
+    /** Skill bar calibration: {@code which} 1 sets slot 1's centre, 2 sets the spacing from slot 1 to slot 2. */
+    public synchronized String onAsasSlotPicked(int which, ProfileConfig.Point2D pt) {
+        if (pt == null) return "Seçim iptal";
+        ProfileConfig.AsasConfig a = profile.asas();
+        if (which == 1) {
+            updateProfile(profile.withAsas(a.withBarSlot1(pt)));
+            return "1. slot kaydedildi (" + pt.x() + ", " + pt.y() + ")";
+        }
+        if (a.barSlot1() == null) return "Önce 1. slotu seç";
+        int dx = pt.x() - a.barSlot1().x();
+        int dy = pt.y() - a.barSlot1().y();
+        if (Math.hypot(dx, dy) < 8) return "2. slot 1. slota çok yakın; 2. slotun ortasını seç";
+        // The bar is either a row or a column: keep the main direction only, so a slightly off click does not
+        // drift the later slots sideways.
+        ProfileConfig.Point2D step = Math.abs(dx) >= Math.abs(dy) ? new ProfileConfig.Point2D(dx, 0)
+                : new ProfileConfig.Point2D(0, dy);
+        updateProfile(profile.withAsas(a.withSlotStep(step)));
+        return "Slot aralığı " + (step.x() != 0 ? step.x() + " px yatay" : step.y() + " px dikey");
+    }
+
+    /**
+     * Learns the "ready" icon of every slot of the visible bar from one capture (all skills must be ready then).
+     * Returns how many slots were learned; -1 when the bar is not calibrated, -2 when no frame could be captured.
+     * Never call on the FX thread.
+     */
+    public int learnAsasSlots() {
+        ProfileConfig.AsasConfig a = profile.asas();
+        if (!a.barCalibrated()) return -1;
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return -2;
+        int size = a.probeSize();
+        int n = 0;
+        for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
+            ProfileConfig.Point2D c = a.slotCenter(k);
+            CapturedFrame sample = SlotProbe.cropCentered(frame, c.x(), c.y(), size, size);
+            if (sample == null) continue;
+            try {
+                FrameSaver.save(sample, asasSlotTemplate(k));
+            } catch (IOException e) {
+                Log.error("AppContext", "skill ikonu kaydedilemedi: " + e.getMessage(), e);
+            }
+            asasSlotSamples.put(k, sample);
+            n++;
+        }
+        Log.info("AppContext", n + " Asas skill ikonu öğrenildi");
+        notifyProfile(profile);
+        return n;
+    }
+
+    /** Live similarity of each learned slot to its ready icon (slot key -> 0..1). Never call on the FX thread. */
+    public Map<String, Double> previewAsasSlots() {
+        Map<String, Double> out = new java.util.LinkedHashMap<>();
+        ProfileConfig.AsasConfig a = profile.asas();
+        if (!a.barCalibrated() || asasSlotSamples.isEmpty()) return out;
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return out;
+        for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
+            CapturedFrame sample = asasSlotSamples.get(k);
+            ProfileConfig.Point2D c = a.slotCenter(k);
+            if (sample != null && c != null) out.put(k, SlotProbe.similarity(frame, c.x(), c.y(), sample));
+        }
+        return out;
+    }
+
+    /** Number of slot icons learned so far. */
+    public int asasSlotsLearned() {
+        return asasSlotSamples.size();
     }
 
     /** One live probe reading for the UI: the sampled square, its value and whether setup is complete. */
@@ -1564,6 +1655,7 @@ public class AppContext {
             asasModule = new AsasComboModule(inputProvider, () -> profile.farm(), () -> profile.asas());
             asasModule.setTargetPlate(this::targetPlate);
             asasModule.setHome(this::readPlayerCoord, newClickWalker());
+            asasModule.setActiveBar(dryRunInput::lastBarKey);
             tpModule = new MageTpModule(inputProvider, () -> profile.tp(),
                     () -> key(profile.mainSkillBar(), KeyCode.F1));
             tpModule.setNameLocator(this::locatePartyMember);

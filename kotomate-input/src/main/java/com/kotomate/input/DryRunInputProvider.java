@@ -15,6 +15,7 @@ public final class DryRunInputProvider implements InputProvider {
     private final AtomicLong suppressed = new AtomicLong();
     private volatile boolean dryRun;
     private volatile Consumer<String> trace = s -> { };
+    private volatile String lastBarKey;
 
     public DryRunInputProvider(InputProvider real, Consumer<String> sink) {
         if (real == null) throw new IllegalArgumentException("real must not be null");
@@ -48,6 +49,16 @@ public final class DryRunInputProvider implements InputProvider {
         return suppressed.get();
     }
 
+    /** The skill bar key (F1..F10) pressed last by anything, or null before the first one. */
+    public String lastBarKey() {
+        return lastBarKey;
+    }
+
+    private void noteBar(KeyCode key) {
+        String n = String.valueOf(key);
+        if (n.matches("F([1-9]|10)")) lastBarKey = n;
+    }
+
     /** "DIGIT_3" -> "3", other names unchanged. */
     static String name(KeyCode key) {
         String n = String.valueOf(key);
@@ -61,6 +72,7 @@ public final class DryRunInputProvider implements InputProvider {
 
     @Override
     public void pressKey(KeyCode key) {
+        noteBar(key);
         if (dryRun) record("tuş bas " + name(key));
         else {
             sent("tuş bas " + name(key));
@@ -85,6 +97,7 @@ public final class DryRunInputProvider implements InputProvider {
 
     @Override
     public void tap(KeyCode key) {
+        noteBar(key);
         if (dryRun) record("tuş " + name(key));
         else {
             sent("tuş " + name(key));

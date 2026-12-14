@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -347,5 +348,153 @@ class AsasComboTest {
         assertEquals(10, d.skills().size());
         assertEquals("Bloody Beast (70)", d.skills().get(0).name());
         assertEquals(11_200, d.skills().get(1).cooldownMs());
+    }
+
+    // ---- skill bar: icon reading and the bar key -------------------------------------------------
+
+    private static final List<SkillSlot> BAR_SKILLS = List.of(
+            new SkillSlot("A", "F1", "DIGIT_1", 5_000, true),
+            new SkillSlot("B", "F1", "DIGIT_2", 5_000, true),
+            new SkillSlot("C", "F2", "DIGIT_3", 5_000, true));
+
+    private static AsasConfig barAsas(List<SkillSlot> skills, boolean read, boolean onChange) {
+        return new AsasConfig(true, skills, false, true, 0, 0, 1_500, false, 4_000, null, 15, read,
+                new ProfileConfig.Point2D(37, 240), new ProfileConfig.Point2D(0, 37), "F1", 0.90, onChange);
+    }
+
+    /** A frame whose skill icons have the given similarity to their ready picture (slot key -> value). */
+    private static Snapshot icons(long ts, Map<String, Double> slots) {
+        Map<String, Double> bars = new HashMap<>();
+        bars.put("hp", 1.0);
+        slots.forEach((k, v) -> bars.put(AsasComboModule.SLOT_PROBE + k, v));
+        return new Snapshot(ts, 0, 10, 10, FSMState.IDLE, bars, null, null, 0);
+    }
+
+    private static List<KeyCode> turn(AsasComboModule m, RecordingInput in, ActionQueue q, Snapshot s) {
+        in.taps.clear();
+        m.evaluate(s, q);
+        runAll(q);
+        return new ArrayList<>(in.taps);
+    }
+
+    @Test
+    void barKeyIsPressedOnlyWhenTheBarChanges() {
+        RecordingInput in = new RecordingInput();
+        AsasConfig a = barAsas(BAR_SKILLS, false, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(0, null)));
+        assertEquals(List.of(KeyCode.R, KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(100, null)));
+        assertEquals(List.of(KeyCode.R, KeyCode.F2, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(200, null)));
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(6_000, null)));
+    }
+
+    @Test
+    void barKeyEveryTurnWhenTheOptionIsOff() {
+        RecordingInput in = new RecordingInput();
+        AsasConfig a = barAsas(BAR_SKILLS, false, false);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, snap(0, null));
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(100, null)));
+    }
+
+    @Test
+    void barKeyAgainWhenSomethingElseSwitchedTheBar() {
+        RecordingInput in = new RecordingInput();
+        AsasConfig a = barAsas(BAR_SKILLS, false, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        String[] shown = {null};
+        m.setActiveBar(() -> shown[0]);
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, snap(0, null));
+        shown[0] = "F2"; // a potion on F2 was pressed meanwhile
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_2, KeyCode.R), turn(m, in, q, snap(100, null)));
+    }
+
+    @Test
+    void aSkillWhoseIconStaysBrightIsPressedAgain() {
+        RecordingInput in = new RecordingInput();
+        AsasConfig a = barAsas(BAR_SKILLS, true, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        Map<String, Double> bright = Map.of("DIGIT_1", 0.97, "DIGIT_2", 0.97);
+        assertTrue(turn(m, in, q, icons(0, bright)).contains(KeyCode.DIGIT_1));
+        // 0.3 s later the icon may simply not have darkened yet: the next skill goes.
+        List<KeyCode> soon = turn(m, in, q, icons(300, bright));
+        assertTrue(soon.contains(KeyCode.DIGIT_2) && !soon.contains(KeyCode.DIGIT_1), soon.toString());
+        // 0.8 s after the press A is still bright: the game did not take it, press it again (its timer says 5 s).
+        List<KeyCode> again = turn(m, in, q, icons(800, Map.of("DIGIT_1", 0.97, "DIGIT_2", 0.50)));
+        assertTrue(again.contains(KeyCode.DIGIT_1), again.toString());
+    }
+
+    @Test
+    void aDarkIconWaitsPastItsTimerUntilCooldownPlusGrace() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> one = List.of(new SkillSlot("A", "F1", "DIGIT_1", 1_000, true));
+        AsasConfig a = barAsas(one, true, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertTrue(turn(m, in, q, icons(0, Map.of("DIGIT_1", 0.97))).contains(KeyCode.DIGIT_1));
+        Map<String, Double> dark = Map.of("DIGIT_1", 0.40);
+        assertFalse(turn(m, in, q, icons(1_500, dark)).contains(KeyCode.DIGIT_1)); // timer over, icon dark
+        assertFalse(turn(m, in, q, icons(4_000, dark)).contains(KeyCode.DIGIT_1)); // dark for 2.5 s < 1 + 2 s
+        assertTrue(turn(m, in, q, icons(4_600, dark)).contains(KeyCode.DIGIT_1)); // 3.1 s: the timer decides
+    }
+
+    @Test
+    void allReadIconsDarkWithATimerOverPressesTheBarKeyAgain() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> one = List.of(new SkillSlot("A", "F1", "DIGIT_1", 1_000, true));
+        AsasConfig a = barAsas(one, true, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, icons(0, Map.of("DIGIT_1", 0.97)));
+        turn(m, in, q, icons(1_500, Map.of("DIGIT_1", 0.40))); // probably another bar is showing
+        assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R),
+                turn(m, in, q, icons(1_600, Map.of("DIGIT_1", 0.97))));
+    }
+
+    @Test
+    void skillsOnOtherBarsKeepTheTimer() {
+        RecordingInput in = new RecordingInput();
+        List<SkillSlot> two = List.of(new SkillSlot("C", "F2", "DIGIT_3", 1_000, true));
+        AsasConfig a = barAsas(two, true, true);
+        AsasComboModule m = new AsasComboModule(in, () -> farm(false, List.of()), () -> a, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertTrue(turn(m, in, q, icons(0, Map.of("DIGIT_3", 0.10))).contains(KeyCode.DIGIT_3));
+        assertFalse(turn(m, in, q, icons(500, Map.of("DIGIT_3", 0.99))).contains(KeyCode.DIGIT_3));
+        assertTrue(turn(m, in, q, icons(1_000, Map.of("DIGIT_3", 0.10))).contains(KeyCode.DIGIT_3));
+    }
+
+    @Test
+    void skillBarSettingsSurviveSaveAndLoadAndSlotCentresFollowTheBar(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        AsasConfig a = new AsasConfig(true, SKILLS, false, true, 250, 650, 2_000, false, 6_000, null, 20, true,
+                new ProfileConfig.Point2D(37, 209), new ProfileConfig.Point2D(0, 37), "F2", 0.85, false);
+        ProfileConfig.Profile p = ProfileConfig.defaultProfile().withAsas(a);
+        ProfileConfig.save(p, file);
+        assertEquals(a, ProfileConfig.load(file).asas());
+
+        assertTrue(a.barCalibrated());
+        assertEquals(new ProfileConfig.Point2D(37, 209), a.slotCenter("DIGIT_1"));
+        assertEquals(new ProfileConfig.Point2D(37, 283), a.slotCenter("DIGIT_3"));
+        assertEquals(new ProfileConfig.Point2D(37, 542), a.slotCenter("DIGIT_0"));
+        assertNull(a.slotCenter("Q"));
+        assertEquals(22, a.probeSize());
+        AsasConfig row = a.withSlotStep(new ProfileConfig.Point2D(40, 0));
+        assertEquals(new ProfileConfig.Point2D(117, 209), row.slotCenter("DIGIT_3"));
+
+        AsasConfig d = ProfileConfig.defaultProfile().asas();
+        assertFalse(d.readCooldown());
+        assertFalse(d.barCalibrated());
+        assertNull(d.slotCenter("DIGIT_1"));
+        assertEquals("F1", d.readBar());
+        assertEquals(0.90, d.readyThreshold());
+        assertTrue(d.barKeyOnChange());
+        // A cleared slot 1 stays cleared after a reload.
+        ProfileConfig.Profile cleared = p.withAsas(a.withBarSlot1(null));
+        ProfileConfig.save(cleared, file);
+        assertNull(ProfileConfig.load(file).asas().barSlot1());
     }
 }

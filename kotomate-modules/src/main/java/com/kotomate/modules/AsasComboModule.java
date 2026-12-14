@@ -52,6 +52,12 @@ public final class AsasComboModule implements AutomationModule {
     static final int HOME_ARRIVE = 2;
     /** A walk back that takes longer than this is given up (stuck behind something). */
     static final long RETURN_TIMEOUT_MS = 60_000;
+    /** Probe name prefix of a skill icon's similarity to its learned "ready" picture: asas.slot.DIGIT_1 ... */
+    public static final String SLOT_PROBE = "asas.slot.";
+    /** A pressed skill whose icon is still bright this long after the key went out was not taken: press again. */
+    static final long RECHECK_MS = 700;
+    /** A dark icon (cooling down) beyond its cooldown plus this is not trusted any more: the timer decides. */
+    static final long READ_GRACE_MS = 2_000;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -59,6 +65,10 @@ public final class AsasComboModule implements AutomationModule {
     private final int priority;
     private final LongConsumer pause;
     private final Map<String, Long> skillLastAt = new HashMap<>();
+    private final Map<String, Long> darkSince = new HashMap<>();
+    /** Bar key (F1..) this module pressed last; null: unknown, press it on the next skill. */
+    private volatile String lastBar;
+    private volatile Supplier<String> activeBar;
     private volatile boolean busy;
     private long busySince;
     private Long lastSearchZ;
@@ -114,7 +124,7 @@ public final class AsasComboModule implements AutomationModule {
         boolean gated = farm.requireTargetMatch() && !mobs.isEmpty();
         if (!gated) {
             endDefence();
-            attackTurn(asas, now, queue, asas.zBeforeSkill());
+            attackTurn(asas, snapshot, now, queue, asas.zBeforeSkill());
             return;
         }
         String seen = snapshot.lastTemplate();
@@ -124,11 +134,11 @@ public final class AsasComboModule implements AutomationModule {
             // The match may still be the previous target's nameplate: wait for a frame taken after the Z.
             if (lastSearchZ != null && now - lastSearchZ < TARGET_SETTLE_MS) return;
             // With the name check on, Z inside a turn would switch to an unchecked mob and R would hit it.
-            attackTurn(asas, now, queue, false);
+            attackTurn(asas, snapshot, now, queue, false);
             return;
         }
         boolean hitRecently = lastHitAt != null && now - lastHitAt < asas.defendMs();
-        if (asas.defendWhenHit() && (inDefence || hitRecently) && defend(asas, now, queue, hitRecently)) return;
+        if (asas.defendWhenHit() && (inDefence || hitRecently) && defend(asas, snapshot, now, queue, hitRecently)) return;
         endDefence();
         if (leash(asas, now)) return;
         if (lastSearchZ != null && now - lastSearchZ < asas.searchZMs()) return;
@@ -141,7 +151,7 @@ public final class AsasComboModule implements AutomationModule {
      * goes away (the mob died) or changes. Without a nameplate reader it lasts until no HP was lost for
      * {@code defendMs}; with one, {@code defendMs} only ends a defence whose nameplate could not be read.
      */
-    private boolean defend(AsasConfig asas, long now, ActionQueue queue, boolean hitRecently) {
+    private boolean defend(AsasConfig asas, Snapshot snapshot, long now, ActionQueue queue, boolean hitRecently) {
         inDefence = true;
         Supplier<BitSet> plates = plate;
         BitSet cur = plates == null ? null : plates.get();
@@ -150,7 +160,7 @@ public final class AsasComboModule implements AutomationModule {
                 endDefence();
                 return false;
             }
-            attackTurn(asas, now, queue, true);
+            attackTurn(asas, snapshot, now, queue, true);
             return true;
         }
         if (lock == null) {
@@ -178,7 +188,7 @@ public final class AsasComboModule implements AutomationModule {
                 return false;
             }
         }
-        attackTurn(asas, now, queue, false);
+        attackTurn(asas, snapshot, now, queue, false);
         return true;
     }
 
@@ -254,8 +264,8 @@ public final class AsasComboModule implements AutomationModule {
     }
 
     /** One attack turn: (Z,) R, the first ready skill, (R,) skill wait; Z/R only when no skill is ready. */
-    private void attackTurn(AsasConfig asas, long now, ActionQueue queue, boolean z) {
-        SkillSlot skill = nextReady(asas.skills(), now);
+    private void attackTurn(AsasConfig asas, Snapshot snapshot, long now, ActionQueue queue, boolean z) {
+        SkillSlot skill = nextReady(asas, snapshot, now);
         long gap = asas.keyGapMs();
         if (skill == null) {
             offer("asas-r", queue, steps -> {
@@ -272,6 +282,8 @@ public final class AsasComboModule implements AutomationModule {
         long wait = asas.skillWaitMs();
         KeyCode bar = KeyCode.valueOf(skill.barKey());
         KeyCode slot = KeyCode.valueOf(skill.slotKey());
+        boolean barOnChange = asas.barKeyOnChange();
+        String barKey = skill.barKey();
         boolean queued = offer("asas-" + skill.name(), queue, steps -> {
             if (z) {
                 input.tap(KeyCode.Z);
@@ -279,8 +291,12 @@ public final class AsasComboModule implements AutomationModule {
             }
             input.tap(KeyCode.R);
             steps.pause(gap);
-            // Always select the skill's bar: a pot may have left another bar active.
-            input.tap(bar);
+            // Select the skill's bar unless it is the one showing (option off: every turn, a pot may have left
+            // another bar active).
+            if (!barOnChange || !barKey.equals(shownBar())) {
+                input.tap(bar);
+                lastBar = barKey;
+            }
             ActionSteps.abortIfInterrupted();
             input.tap(slot);
             if (rAfter) {
@@ -325,14 +341,77 @@ public final class AsasComboModule implements AutomationModule {
         return inDefence;
     }
 
-    /** First enabled skill in list order whose cooldown is over, or null. */
-    SkillSlot nextReady(List<SkillSlot> skills, long now) {
-        for (SkillSlot s : skills) {
+    /**
+     * First enabled skill in list order that is ready, or null. A skill on the read bar (icons learned, option on)
+     * is ready when its icon is bright: also right after a press the game did not take (icon still bright after
+     * {@link #RECHECK_MS}), and not while it is dark even if the timer says so, unless it stays dark past its
+     * cooldown plus {@link #READ_GRACE_MS} (another bar is probably showing). Other skills use the timer.
+     */
+    SkillSlot nextReady(AsasConfig asas, Snapshot snapshot, long now) {
+        SkillSlot pick = null;
+        boolean anyRead = false;
+        boolean anyReadReady = false;
+        boolean anyTimerReady = false;
+        for (SkillSlot s : asas.skills()) {
             if (!s.enabled()) continue;
-            Long last = skillLastAt.get(id(s));
-            if (last == null || now - last >= s.cooldownMs()) return s;
+            boolean timer = timerReady(s, now);
+            boolean ready = timer;
+            java.util.OptionalDouble icon = readable(asas, s) ? snapshot.bar(SLOT_PROBE + s.slotKey())
+                    : java.util.OptionalDouble.empty();
+            if (icon.isPresent()) {
+                ready = readReady(s, icon.getAsDouble() >= asas.readyThreshold(), timer, now);
+                anyRead = true;
+                anyReadReady |= ready;
+                anyTimerReady |= timer;
+            } else {
+                darkSince.remove(id(s));
+            }
+            if (ready && pick == null) pick = s;
         }
-        return null;
+        // Every read icon is dark though some timers are over: the read bar is probably not the one showing, so
+        // the next skill turn presses its bar key again.
+        if (anyRead && !anyReadReady && anyTimerReady) lastBar = null;
+        return pick;
+    }
+
+    private boolean timerReady(SkillSlot s, long now) {
+        Long last = skillLastAt.get(id(s));
+        return last == null || now - last >= s.cooldownMs();
+    }
+
+    private boolean readReady(SkillSlot s, boolean bright, boolean timer, long now) {
+        String id = id(s);
+        Long last = skillLastAt.get(id);
+        if (last != null && now - last < RECHECK_MS) return false; // the icon may not have darkened yet
+        if (bright) {
+            darkSince.remove(id);
+            return true;
+        }
+        long since = darkSince.computeIfAbsent(id, k -> now);
+        return now - since >= s.cooldownMs() + READ_GRACE_MS && timer;
+    }
+
+    private static boolean readable(AsasConfig asas, SkillSlot s) {
+        return asas.readCooldown() && asas.barCalibrated() && s.barKey().equals(asas.readBar());
+    }
+
+    /** The bar showing in the game: what the app saw pressed last (any module), else what this module pressed. */
+    private String shownBar() {
+        Supplier<String> a = activeBar;
+        if (a != null) {
+            String v = a.get();
+            if (lastBar == null) return null; // forced re-press
+            return v;
+        }
+        return lastBar;
+    }
+
+    /**
+     * Tells the module which bar key (F1..) was pressed last by anything (a potion also switches the bar), so
+     * "press the bar key only on change" stays right while other modules use other bars.
+     */
+    public void setActiveBar(Supplier<String> activeBar) {
+        this.activeBar = activeBar;
     }
 
     private interface Turn {
