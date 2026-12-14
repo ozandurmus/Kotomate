@@ -279,7 +279,9 @@ public class MainWindow {
         routeTicker.play();
         CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
-        Label hint = new Label("F12 Duraklat · F11 Devam · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
+        String kill = ctx.killKeyText();
+        Label hint = new Label((kill.isEmpty() ? "" : kill + " Durdur/Devam · ")
+                + "F12 Acil durdur · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
         hint.setWrapText(true);
         hint.getStyleClass().add("km-hint");
         Button coordPick = new Button("Koordinat Alanı Seç");
@@ -570,7 +572,8 @@ public class MainWindow {
         queueLabel.setText("Kuyruk: " + s.queuedActions());
         String reason = ctx.pauseReason();
         statusLabel.setText(reason == null ? "Çerçeve " + s.frameIndex()
-                : (paused ? "Duraklatıldı: " : "") + reason + "  (F11 = Devam)");
+                : (paused ? "Durduruldu: " : "") + reason
+                + (ctx.killKeyText().isEmpty() ? "" : "  (" + ctx.killKeyText() + " = Devam)"));
         statusLabel.getStyleClass().remove("km-status-alert");
         if (reason != null) statusLabel.getStyleClass().add("km-status-alert");
         setStateChip(s.state());
@@ -595,7 +598,7 @@ public class MainWindow {
             case IDLE -> "HAZIR";
             case MONITORING -> "İZLİYOR";
             case ACTING -> "EYLEMDE";
-            case PAUSED -> "DURAKLATILDI";
+            case PAUSED -> "DURDURULDU";
         };
     }
 

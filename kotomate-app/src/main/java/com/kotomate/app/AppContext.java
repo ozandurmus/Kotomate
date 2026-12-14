@@ -248,7 +248,8 @@ public class AppContext {
         // Acil durdurma: F12 (yalnızca dinleme)
         this.hotkeyListener = hotkeyListener;
         this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
-        this.hotkeyListener.register(KeyCode.F11, this::resume);
+        Hotkey kill = killHotkey();
+        if (kill != null) registerHotkey(kill, this::toggleKill);
         featureHotkeys().forEach((f, hk) -> registerHotkey(hk, () -> toggleFeature(f)));
         syncYereVurHotkey();
         syncToggleHotkey();
@@ -1902,6 +1903,9 @@ public class AppContext {
             Feature.VIP, "Alt+5", Feature.SILAH, "Alt+6", Feature.MINOR, "Alt+7");
 
     private Map<Feature, Hotkey> featureHotkeys;
+    private Hotkey killKey;
+    /** Default key of the kill switch (stop everything / bring it back). */
+    static final String DEFAULT_KILL_KEY = "F11";
 
     /**
      * Feature toggle hotkeys: Alt+1 … Alt+7 by default; each can be changed (or switched off with an empty value) in
@@ -1927,8 +1931,41 @@ public class AppContext {
             if (hk != null) out.put(f, hk);
             else if (raw != null && !raw.isBlank()) Log.warn("AppContext", "Kısayol anlaşılamadı: " + f + "=" + raw);
         }
+        String killRaw = p.getProperty("DURDUR", DEFAULT_KILL_KEY);
+        killKey = Hotkey.parse(killRaw);
+        if (killKey == null && killRaw != null && !killRaw.isBlank()) {
+            Log.warn("AppContext", "Kısayol anlaşılamadı: DURDUR=" + killRaw);
+        }
         featureHotkeys = java.util.Collections.unmodifiableMap(out);
         return featureHotkeys;
+    }
+
+    /**
+     * Kill switch key: F11 by default, {@code DURDUR=...} in hotkeys.properties (empty: none). Null when switched off.
+     */
+    public synchronized Hotkey killHotkey() {
+        featureHotkeys();
+        return killKey;
+    }
+
+    /** The kill switch key as shown in the UI ("F11"), or "" when there is none. */
+    public String killKeyText() {
+        Hotkey k = killHotkey();
+        return k == null ? "" : k.toString();
+    }
+
+    /**
+     * Kill switch: while running, stops every input at once (the same full pause as F12: the queue is emptied and
+     * held keys released); pressed again, everything goes on with exactly the features that were on, since pausing
+     * never switches a feature off. Handy while typing in chat.
+     */
+    public void toggleKill() {
+        if (fsm.current() == com.kotomate.core.fsm.FSMState.PAUSED) {
+            Log.info("AppContext", "Devam (" + killKeyText() + ")");
+            resume();
+        } else if (fsm.current() != com.kotomate.core.fsm.FSMState.IDLE) {
+            pause("durduruldu (" + killKeyText() + ")");
+        }
     }
 
     public boolean featureOn(Feature f) {

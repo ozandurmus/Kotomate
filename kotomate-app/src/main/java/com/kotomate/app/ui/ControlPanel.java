@@ -58,7 +58,7 @@ public final class ControlPanel {
     private final Label hpText = new Label("--%");
     private final Label mpText = new Label("--%");
     private final Label last = new Label("Son işlem: —");
-    private final Button pause = new Button("Duraklat (F12)");
+    private final Button pause = new Button("Durdur");
     private final Button startStop = new Button("Başlat (F10)");
     private final Preferences prefs = Preferences.userNodeForPackage(ControlPanel.class);
     private Stage stage;
@@ -92,12 +92,16 @@ public final class ControlPanel {
     /** Status from the main window's snapshot rendering (FX thread); hp / mp as "85%" or "--%". */
     public void update(String stateText, boolean paused, boolean running, String hp, String mp, String dryRun) {
         state.setText(dryRun + stateText);
-        dot.setFill(Color.web(!running ? "#71717a" : paused ? "#f59e0b" : "#22c55e"));
+        state.setStyle("-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: "
+                + (paused ? "#f87171;" : "white;"));
+        dot.setFill(Color.web(!running ? "#71717a" : paused ? "#ef4444" : "#22c55e"));
         hpText.setText(hp);
         mpText.setText(mp);
         hpBar.setProgress(percent(hp));
         mpBar.setProgress(percent(mp));
-        pause.setText(paused ? "Devam (F11)" : "Duraklat (F12)");
+        String k = ctx.killKeyText();
+        String key = k.isEmpty() ? "" : " (" + k + ")";
+        pause.setText(paused ? "Devam" + key : "Durdur" + key);
         pause.setDisable(!running);
         startStop.setText(running ? "Durdur (F10)" : "Başlat (F10)");
         startStop.setStyle(running ? STOP : GO);
