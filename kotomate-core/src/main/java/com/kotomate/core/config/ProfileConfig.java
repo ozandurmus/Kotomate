@@ -284,22 +284,21 @@ public final class ProfileConfig {
     }
 
     /**
-     * VIP storage dump: a 7x4 inventory grid calibrated from slot 1 and slot 28, a "bag full" check slot compared
-     * with a learned empty-slot sample, protected slots that are never deposited, auto or timer mode.
+     * VIP storage dump: a 7x4 inventory grid (s1..s28) calibrated from slot 1 and slot 28, the ticked slots that are
+     * watched and deposited (unticked ones, e.g. pots, are never touched) and a learned empty-slot sample: the bag
+     * counts as full once every ticked slot looks non-empty.
      */
     public record VipConfig(boolean enabled, Point2D slot1, Point2D slotLast, Point2D vipButton, Point2D vipSlot1,
-                            int checkSlot, double emptySimilarity, List<Integer> protectedSlots, boolean timerMode,
-                            long intervalMs, boolean doubleClickButton, boolean enterAfterEach,
-                            boolean closeWithEsc, long stepDelayMs) {
+                            double emptySimilarity, List<Integer> transferSlots, boolean doubleClickButton,
+                            boolean enterAfterEach, boolean closeWithEsc, long stepDelayMs) {
         public static final int COLS = 7;
         public static final int ROWS = 4;
         public static final int SLOTS = COLS * ROWS;
 
         public VipConfig {
-            protectedSlots = protectedSlots == null ? List.of()
-                    : protectedSlots.stream().filter(n -> n != null && n >= 1 && n <= SLOTS).distinct().sorted()
+            transferSlots = transferSlots == null ? List.of()
+                    : transferSlots.stream().filter(n -> n != null && n >= 1 && n <= SLOTS).distinct().sorted()
                     .toList();
-            checkSlot = Math.max(1, Math.min(SLOTS, checkSlot));
         }
 
         /** True once slot 1 and slot 28 are picked, so every slot centre can be computed. */
@@ -334,85 +333,53 @@ public final class ProfileConfig {
                     (int) Math.round(slot1.y() + row * spacingY()) + dy);
         }
 
-        public boolean isProtected(int n) {
-            return protectedSlots.contains(n);
+        /** True when slot {@code n} is ticked: watched for "full" and deposited. */
+        public boolean isTransfer(int n) {
+            return transferSlots.contains(n);
         }
 
         public VipConfig withEnabled(boolean v) {
-            return new VipConfig(v, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(v, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withSlot1(Point2D v) {
-            return new VipConfig(enabled, v, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(enabled, v, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withSlotLast(Point2D v) {
-            return new VipConfig(enabled, slot1, v, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(enabled, slot1, v, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withVipButton(Point2D v) {
-            return new VipConfig(enabled, slot1, slotLast, v, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, v, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withVipSlot1(Point2D v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, v, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
-        }
-
-        public VipConfig withCheckSlot(int v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, v, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, v, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withEmptySimilarity(double v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, v,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc,
-                    stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, v, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
-        public VipConfig withProtectedSlots(List<Integer> v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    v, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
-        }
-
-        public VipConfig withTimerMode(boolean v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, v, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
-        }
-
-        public VipConfig withIntervalMs(long v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, v, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
+        public VipConfig withTransferSlots(List<Integer> v) {
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, v, doubleClickButton, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withDoubleClickButton(boolean v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, v, enterAfterEach, closeWithEsc, stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, v, enterAfterEach, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withEnterAfterEach(boolean v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, v, closeWithEsc, stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, v, closeWithEsc, stepDelayMs);
         }
 
         public VipConfig withCloseWithEsc(boolean v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, v, stepDelayMs);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, v, stepDelayMs);
         }
 
         public VipConfig withStepDelayMs(long v) {
-            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, checkSlot, emptySimilarity,
-                    protectedSlots, timerMode, intervalMs, doubleClickButton, enterAfterEach, closeWithEsc, v);
+            return new VipConfig(enabled, slot1, slotLast, vipButton, vipSlot1, emptySimilarity, transferSlots, doubleClickButton, enterAfterEach, closeWithEsc, v);
         }
     }
 
@@ -1415,8 +1382,7 @@ public final class ProfileConfig {
     }
 
     public static VipConfig defaultVipConfig() {
-        return new VipConfig(false, null, null, null, null, VipConfig.SLOTS, 0.90, List.of(), false, 600_000,
-                true, false, true, 450);
+        return new VipConfig(false, null, null, null, null, 0.90, List.of(), true, false, true, 450);
     }
 
     public static RouteConfig defaultRouteConfig() {
@@ -1701,34 +1667,49 @@ public final class ProfileConfig {
         writePoint(p, "vip.slotLast", v.slotLast());
         writePoint(p, "vip.button", v.vipButton());
         writePoint(p, "vip.vipSlot1", v.vipSlot1());
-        p.setProperty("vip.checkSlot", Integer.toString(v.checkSlot()));
         p.setProperty("vip.emptySimilarity", fmt(v.emptySimilarity()));
-        p.setProperty("vip.protected", String.join(",",
-                v.protectedSlots().stream().map(String::valueOf).toList()));
-        p.setProperty("vip.timerMode", Boolean.toString(v.timerMode()));
-        p.setProperty("vip.intervalMs", Long.toString(v.intervalMs()));
+        p.setProperty("vip.transferSlots", String.join(",",
+                v.transferSlots().stream().map(String::valueOf).toList()));
         p.setProperty("vip.doubleClick", Boolean.toString(v.doubleClickButton()));
         p.setProperty("vip.enterAfterEach", Boolean.toString(v.enterAfterEach()));
         p.setProperty("vip.closeWithEsc", Boolean.toString(v.closeWithEsc()));
         p.setProperty("vip.stepDelayMs", Long.toString(v.stepDelayMs()));
     }
 
+    /**
+     * Reads the VIP settings. Profiles from before the slot ticks only had {@code vip.protected} (slots never
+     * deposited): every other slot becomes a ticked transfer slot. Old {@code vip.checkSlot}, {@code vip.timerMode}
+     * and {@code vip.intervalMs} keys are ignored.
+     */
     private static VipConfig readVip(Properties p, VipConfig d) {
-        List<Integer> prot = new ArrayList<>();
-        for (String s : p.getProperty("vip.protected", "").split(",")) {
+        List<Integer> transfer;
+        if (p.getProperty("vip.transferSlots") != null) {
+            transfer = slotList(p.getProperty("vip.transferSlots"));
+        } else if (p.getProperty("vip.protected") != null) {
+            List<Integer> prot = slotList(p.getProperty("vip.protected"));
+            transfer = new ArrayList<>();
+            for (int n = 1; n <= VipConfig.SLOTS; n++) if (!prot.contains(n)) transfer.add(n);
+        } else {
+            transfer = d.transferSlots();
+        }
+        return new VipConfig(getBool(p, "vip.enabled", d.enabled()), readPoint(p, "vip.slot1"),
+                readPoint(p, "vip.slotLast"), readPoint(p, "vip.button"), readPoint(p, "vip.vipSlot1"),
+                getDouble(p, "vip.emptySimilarity", d.emptySimilarity()), transfer,
+                getBool(p, "vip.doubleClick", d.doubleClickButton()),
+                getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
+                getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+    }
+
+    private static List<Integer> slotList(String csv) {
+        List<Integer> out = new ArrayList<>();
+        for (String s : csv.split(",")) {
             try {
-                if (!s.isBlank()) prot.add(Integer.parseInt(s.trim()));
+                if (!s.isBlank()) out.add(Integer.parseInt(s.trim()));
             } catch (NumberFormatException ignored) {
                 // skip malformed entry
             }
         }
-        return new VipConfig(getBool(p, "vip.enabled", d.enabled()), readPoint(p, "vip.slot1"),
-                readPoint(p, "vip.slotLast"), readPoint(p, "vip.button"), readPoint(p, "vip.vipSlot1"),
-                getInt(p, "vip.checkSlot", d.checkSlot()), getDouble(p, "vip.emptySimilarity", d.emptySimilarity()),
-                prot, getBool(p, "vip.timerMode", d.timerMode()), getLong(p, "vip.intervalMs", d.intervalMs()),
-                getBool(p, "vip.doubleClick", d.doubleClickButton()),
-                getBool(p, "vip.enterAfterEach", d.enterAfterEach()),
-                getBool(p, "vip.closeWithEsc", d.closeWithEsc()), getLong(p, "vip.stepDelayMs", d.stepDelayMs()));
+        return out;
     }
 
     private static void writeSession(Properties p, SessionConfig s) {

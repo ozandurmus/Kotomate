@@ -707,9 +707,9 @@ public class AppContext {
         }
         ProfileConfig.VipConfig v = profile.vip();
         CapturedFrame empty = vipEmptySample;
-        if (v.enabled() && !v.timerMode() && empty != null && v.gridCalibrated() && invOpen) {
-            ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
-            out.put(VipStorageModule.PROBE, SlotProbe.similarity(frame, c.x(), c.y(), empty));
+        if (v.enabled() && empty != null && v.gridCalibrated() && !v.transferSlots().isEmpty() && invOpen) {
+            out.put(VipStorageModule.PROBE,
+                    VipStorageModule.fullCount(v, frame, empty, false) / (double) v.transferSlots().size());
         }
         ProfileConfig.AsasConfig a = meleeCombo();
         Map<String, CapturedFrame> samples = slotSamples();
@@ -975,17 +975,22 @@ public class AppContext {
                 SlotProbe.redRatio(frame, x, y, s), true);
     }
 
-    /** Similarity of the check slot to the empty sample (inventory layout). Never call on the FX thread. */
+    /**
+     * Number of ticked slots that look full (inventory layout) as the value, plus a crop of the whole grid. Never
+     * call on the FX thread.
+     */
     public ProbePreview previewVip() {
         ProfileConfig.VipConfig v = profile.vip();
         if (!v.gridCalibrated()) return new ProbePreview(null, 0, false);
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return new ProbePreview(null, 0, false);
-        ProfileConfig.Point2D c = v.slotCenter(v.checkSlot(), false);
-        int s = v.probeSize();
+        int hx = (int) Math.round(v.spacingX() / 2);
+        int hy = (int) Math.round(v.spacingY() / 2);
+        Rect area = new Rect(v.slot1().x() - hx, v.slot1().y() - hy, v.slotLast().x() - v.slot1().x() + 2 * hx,
+                v.slotLast().y() - v.slot1().y() + 2 * hy);
         CapturedFrame empty = vipEmptySample;
-        double sim = empty == null ? 0 : SlotProbe.similarity(frame, c.x(), c.y(), empty);
-        return new ProbePreview(crop(frame, new Rect(c.x() - s / 2, c.y() - s / 2, s, s)), sim, empty != null);
+        int full = VipStorageModule.fullCount(v, frame, empty, false);
+        return new ProbePreview(crop(frame, area), full, empty != null);
     }
 
     // ---- Mage TP ------------------------------------------------------------------------------
@@ -2557,10 +2562,10 @@ public class AppContext {
         }
         ProfileConfig.VipConfig v = p.vip();
         if (v.enabled() && !VipStorageModule.ready(v)) {
-            issues.add("VIP Kasa açık ama 1. slot, 28. slot ve VIP butonu seçilmedi.");
+            issues.add("VIP Kasa açık ama 1. slot, 28. slot, VIP butonu ya da aktarılacak slotlar seçilmedi.");
         }
-        if (v.enabled() && !v.timerMode() && vipEmptySample == null) {
-            issues.add("VIP Kasa otomatik modda ama boş slot örneği alınmadı (ya da Süreli moda geçin).");
+        if (v.enabled() && vipEmptySample == null) {
+            issues.add("VIP Kasa açık ama boş slot örneği alınmadı (dolu algılama ve aktarma teyidi için gerekli).");
         }
         ProfileConfig.WeaponSwapConfig ws = p.weaponSwap();
         if (ws.enabled() && !ws.ready()) {
@@ -2602,9 +2607,6 @@ public class AppContext {
         ProfileConfig.VipConfig v = profile.vip();
         if (v.enabled() && v.enterAfterEach()) {
             warnings.add("VIP Kasa her slottan sonra Enter basacak: onay penceresi yoksa chat açılabilir.");
-        }
-        if (v.enabled() && vipEmptySample == null) {
-            warnings.add("Boş slot örneği yok: VIP Kasa korumasız tüm slotlara (boş olsalar da) sağ tıklar.");
         }
         return warnings;
     }

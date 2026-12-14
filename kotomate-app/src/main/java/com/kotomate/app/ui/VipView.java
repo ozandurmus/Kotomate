@@ -10,10 +10,8 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
@@ -25,12 +23,12 @@ import java.util.function.Consumer;
 
 import static com.kotomate.app.ui.UiKit.*;
 
-/** "VIP Kasa" page: inventory grid calibration, bag-full check with live preview, protected slots, dump options. */
+/**
+ * "VIP Kasa" page: inventory grid calibration, the ticked slots (watched and deposited), bag-full check with a live
+ * count, dump options and the deposited / failed counters.
+ */
 public final class VipView extends ProfileView {
     private final CheckBox enabled = new CheckBox("Aktif");
-    private final RadioButton autoMode = new RadioButton("Otomatik (kontrol slotu dolunca)");
-    private final RadioButton timerMode = new RadioButton("Süreli");
-    private final TextField intervalMin = new TextField();
     private final Label slot1Label = new Label("(seçilmedi)");
     private final Label slotLastLabel = new Label("(seçilmedi)");
     private final Label buttonLabel = new Label("(seçilmedi)");
@@ -38,11 +36,11 @@ public final class VipView extends ProfileView {
     private final Label gridLabel = muted("");
     private final Label emptyHint = muted("");
     private final ImageView emptyThumb = new ImageView();
-    private final TextField checkSlot = new TextField();
     private final TextField similarity = new TextField();
     private final ImageView liveView = new ImageView();
     private final ProgressBar liveBar = new ProgressBar(0);
-    private final Label liveLabel = new Label("Canlı okuma: --");
+    private final Label liveLabel = new Label("Dolu: --");
+    private final Label counters = new Label("Aktarılan: 0, Başarısız: 0");
     private final List<ToggleButton> slotButtons = new ArrayList<>();
     private final CheckBox doubleClick = new CheckBox("VIP butonuna çift tıkla");
     private final CheckBox enterEach = new CheckBox("Her slottan sonra Enter (yığın onayı)");
@@ -55,23 +53,14 @@ public final class VipView extends ProfileView {
     public VipView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         super(ctx, sink);
         inventory = new InventoryAnchorCard(ctx, pickPoint);
-        ToggleGroup mode = new ToggleGroup();
-        autoMode.setToggleGroup(mode);
-        timerMode.setToggleGroup(mode);
-        intervalMin.setPrefColumnCount(4);
-        checkSlot.setPrefColumnCount(3);
         similarity.setPrefColumnCount(4);
         stepDelay.setPrefColumnCount(5);
         for (var c : List.of(enabled, doubleClick, enterEach, escClose)) c.setOnAction(e -> commit());
-        autoMode.setOnAction(e -> commit());
-        timerMode.setOnAction(e -> commit());
-        onCommit(intervalMin, this::commit);
-        onCommit(checkSlot, this::commit);
         onCommit(similarity, this::commit);
         onCommit(stepDelay, this::commit);
         liveView.setPreserveRatio(true);
         liveView.setSmooth(false);
-        liveView.setFitHeight(48);
+        liveView.setFitHeight(110);
         emptyThumb.setPreserveRatio(true);
         emptyThumb.setSmooth(false);
         emptyThumb.setFitHeight(32);
@@ -79,9 +68,9 @@ public final class VipView extends ProfileView {
         liveBar.setPrefWidth(220);
         liveLabel.getStyleClass().add("km-vital-value");
 
-        VBox general = card(title("VIP Kasa"), enabled, row(10, autoMode, timerMode),
-                row(10, new Label("Süre (dk)"), intervalMin,
-                        muted("Süreli modda bu aralıkla boşaltır; otomatikte en az 30 sn arayla.")));
+        VBox general = card(title("VIP Kasa"), enabled,
+                muted("İşaretli slotların hepsi dolunca VIP'e aktarır (en az 30 sn arayla). Envanter kapalıysa"
+                        + " dakikada bir açıp bakar, dolu değilse geri kapatır."));
 
         Button pick1 = tonal("1. Slotu Seç", () -> pickPoint.accept("Envanter 1. Slotun Ortası (sol üst)",
                 pick -> Thread.ofVirtual().start(() -> ctx.onVipPointPicked("slot1", pick.screen()))));
@@ -106,25 +95,27 @@ public final class VipView extends ProfileView {
                         muted("İsteğe bağlı: VIP açılınca envanter kayıyorsa.")),
                 row(10, pickEmpty, emptyThumb, emptyHint));
 
-        VBox live = new VBox(6, sectionLabel("CANLI ÖNİZLEME (kontrol slotu)"), liveView, row(10, liveBar, liveLabel));
+        VBox live = new VBox(6, sectionLabel("CANLI ÖNİZLEME (envanter ızgarası)"), liveView,
+                row(10, liveBar, liveLabel));
         live.getStyleClass().add("km-live");
         VBox check = card(title("Çanta Dolu Kontrolü"),
-                row(10, new Label("Kontrol slotu (1-28)"), checkSlot, new Label("Boş benzerliği (%)"), similarity),
-                live);
+                muted("İşaretli slotların hepsi boş örneğe benzemiyorsa çanta dolu sayılır."),
+                row(10, new Label("Boş benzerliği (%)"), similarity), live);
 
         GridPane grid = new GridPane();
         grid.setHgap(6);
         grid.setVgap(6);
         for (int n = 1; n <= VipConfig.SLOTS; n++) {
-            ToggleButton b = new ToggleButton(Integer.toString(n));
+            ToggleButton b = new ToggleButton("s" + n);
             b.setPrefSize(44, 36);
             b.getStyleClass().add("km-slot");
             b.setOnAction(e -> commit());
             slotButtons.add(b);
             grid.add(b, (n - 1) % VipConfig.COLS, (n - 1) / VipConfig.COLS);
         }
-        VBox protect = card(title("Korumalı Slotlar"),
-                muted("Turuncu slotlar asla kasaya atılmaz: pot, tamir kağıdı, TP vb. Tıklayarak açıp kapatın."), grid);
+        VBox protect = card(title("Aktarılacak slotlar (işaretle)"),
+                muted("İşaretli slotlar izlenir ve VIP'e atılır. İşaretsizlere (pot, tamir kağıdı, TP vb.)"
+                        + " hiç dokunulmaz."), grid);
 
         Button dumpNow = new Button("Şimdi Boşalt");
         dumpNow.getStyleClass().add("km-pill");
@@ -132,7 +123,9 @@ public final class VipView extends ProfileView {
         dumpNow.setOnAction(e -> GameFocus.yieldThen(dumpNow, ctx::dumpVipNow, ok -> manualHint.setText(ok
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve kalibrasyonu tamamlayın.")));
         VBox dump = card(title("Boşaltma"), doubleClick, enterEach, escClose,
-                row(10, new Label("Adım arası (ms)"), stepDelay), row(10, dumpNow, manualHint));
+                row(10, new Label("Adım arası (ms)"), stepDelay), row(10, dumpNow, manualHint),
+                muted("Her sağ tıktan sonra slotun boşaldığı ekrandan teyit edilir; boşalmazsa 2 kez daha denenir."),
+                counters);
         node = scroll(new VBox(12, general, inventory.node(), calib, check, protect, dump));
     }
 
@@ -146,9 +139,6 @@ public final class VipView extends ProfileView {
         inventory.refresh();
         VipConfig v = p.vip();
         enabled.setSelected(v.enabled());
-        autoMode.setSelected(!v.timerMode());
-        timerMode.setSelected(v.timerMode());
-        intervalMin.setText(Long.toString(Math.max(1, Math.round(v.intervalMs() / 60_000.0))));
         slot1Label.setText(fmt(v.slot1()));
         slotLastLabel.setText(fmt(v.slotLast()));
         buttonLabel.setText(fmt(v.vipButton()));
@@ -159,9 +149,8 @@ public final class VipView extends ProfileView {
                 : (v.slot1() != null && v.slotLast() != null ? "28. slot, 1. slotun sağ altında olmalı." : ""));
         emptyThumb.setImage(ctx.vipEmptySample() == null ? null : toImage(ctx.vipEmptySample()));
         emptyHint.setText(ctx.vipEmptySample() == null ? "(örnek yok)" : "");
-        checkSlot.setText(Integer.toString(v.checkSlot()));
         similarity.setText(Long.toString(Math.round(v.emptySimilarity() * 100)));
-        for (int i = 0; i < slotButtons.size(); i++) slotButtons.get(i).setSelected(v.isProtected(i + 1));
+        for (int i = 0; i < slotButtons.size(); i++) slotButtons.get(i).setSelected(v.isTransfer(i + 1));
         doubleClick.setSelected(v.doubleClickButton());
         enterEach.setSelected(v.enterAfterEach());
         escClose.setSelected(v.closeWithEsc());
@@ -176,32 +165,38 @@ public final class VipView extends ProfileView {
         if (refreshing()) return;
         Profile p = ctx.profile();
         VipConfig v = p.vip();
-        List<Integer> prot = new ArrayList<>();
-        for (int i = 0; i < slotButtons.size(); i++) if (slotButtons.get(i).isSelected()) prot.add(i + 1);
+        List<Integer> ticked = new ArrayList<>();
+        for (int i = 0; i < slotButtons.size(); i++) if (slotButtons.get(i).isSelected()) ticked.add(i + 1);
         push(p.withVip(v.withEnabled(enabled.isSelected())
-                .withTimerMode(timerMode.isSelected())
-                .withIntervalMs(Math.max(1, (long) parseD(intervalMin.getText(), v.intervalMs() / 60_000.0)) * 60_000)
-                .withCheckSlot((int) parseD(checkSlot.getText(), v.checkSlot()))
                 .withEmptySimilarity(clamp01(parseD(similarity.getText(), v.emptySimilarity() * 100) / 100.0))
-                .withProtectedSlots(prot)
+                .withTransferSlots(ticked)
                 .withDoubleClickButton(doubleClick.isSelected())
                 .withEnterAfterEach(enterEach.isSelected())
                 .withCloseWithEsc(escClose.isSelected())
                 .withStepDelayMs(Math.max(100, (long) parseD(stepDelay.getText(), v.stepDelayMs())))));
     }
 
-    /** Shows the live crop of the check slot and its similarity to the empty sample. */
+    /** Shows the live crop of the grid, how many ticked slots look full, and the dump counters. */
     public void showLive(AppContext.ProbePreview p) {
+        var m = ctx.vipModule();
+        if (m != null) counters.setText("Aktarılan: " + m.depositedCount() + ", Başarısız: " + m.failedCount());
         if (p.crop() != null) liveView.setImage(toImage(p.crop()));
         else liveView.setImage(null);
+        VipConfig v = ctx.profile().vip();
         if (!p.calibrated()) {
             liveBar.setProgress(0);
-            liveLabel.setText(ctx.profile().vip().gridCalibrated() ? "Boş slot örneği alın" : "Önce ızgarayı seçin");
+            liveLabel.setText(v.gridCalibrated() ? "Boş slot örneği alın" : "Önce ızgarayı seçin");
             return;
         }
-        liveBar.setProgress(p.value());
-        boolean empty = p.value() >= ctx.profile().vip().emptySimilarity();
-        liveLabel.setText("Boşa benzerlik %" + Math.round(p.value() * 100) + " → " + (empty ? "BOŞ" : "DOLU"));
+        int ticked = v.transferSlots().size();
+        if (ticked == 0) {
+            liveBar.setProgress(0);
+            liveLabel.setText("Aktarılacak slot işaretleyin");
+            return;
+        }
+        int full = (int) Math.round(p.value());
+        liveBar.setProgress(full / (double) ticked);
+        liveLabel.setText("Dolu: " + full + " / " + ticked + " işaretli slot" + (full >= ticked ? " → DOLU" : ""));
     }
 
     /** Live "inventory open?" line. */

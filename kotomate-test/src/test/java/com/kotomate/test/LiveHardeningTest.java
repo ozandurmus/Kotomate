@@ -374,9 +374,9 @@ class LiveHardeningTest {
     // ---- VIP ----------------------------------------------------------------------------------
 
     private static VipConfig vip() {
-        return ProfileConfig.defaultVipConfig().withEnabled(true).withTimerMode(true).withIntervalMs(1000)
+        return ProfileConfig.defaultVipConfig().withEnabled(true)
                 .withSlot1(new Point2D(5, 5)).withSlotLast(new Point2D(35, 20)).withVipButton(new Point2D(50, 50))
-                .withProtectedSlots(java.util.stream.IntStream.rangeClosed(3, 28).boxed().toList())
+                .withTransferSlots(List.of(1, 2))
                 .withStepDelayMs(100).withEnterAfterEach(false).withCloseWithEsc(true);
     }
 
