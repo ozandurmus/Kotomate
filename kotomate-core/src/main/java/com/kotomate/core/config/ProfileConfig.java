@@ -1067,11 +1067,27 @@ public final class ProfileConfig {
      * @param rSpamIdle with no skill ready, keep hitting R
      * @param buffs     buffs re-cast on a timer; each one's {@code cooldownMs} is its re-cast interval (it is pressed
      *                  {@link #BUFF_LEAD_MS} before that interval is over)
+     * @param spamMode  "Tek skill spam" (ADSE style): one attack skill and R are pressed over and over at their own
+     *                  rates instead of the cooldown priority list
+     * @param attackBar  bar (F1..) of the spammed attack skill
+     * @param attackSlot slot key of the spammed attack skill
+     * @param spamSkillMs time between two presses of the attack skill (at least 1)
+     * @param spamRMs    time between two R presses (at least 1)
+     * @param spamZMs    time between two Z presses while spamming (Z only with {@code combo.zBeforeSkill()})
+     * @param yereVur    "Yere Vur" sequence: these slots (enabled ones, in order) are pressed one after the other
+     *                   on the hotkey, the card button or every {@code yereVurEveryS}, then the attack goes on
+     * @param yereVurGapMs wait after each key of the sequence
+     * @param yereVurKey global hotkey that starts the sequence ("Alt+8"; empty: none)
+     * @param yereVurEveryS start the sequence on its own this often while attacking (0: never)
      */
-    public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs) {
+    public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
+                                boolean spamMode, String attackBar, String attackSlot, long spamSkillMs,
+                                long spamRMs, long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs,
+                                String yereVurKey, int yereVurEveryS) {
         public static final int MAX_R = 3;
         public static final long MIN_SKILL_WAIT_MS = 250;
         public static final long BUFF_LEAD_MS = 500;
+        public static final String DEFAULT_YERE_VUR_KEY = "Alt+8";
 
         public WarriorConfig {
             if (combo == null) combo = defaultWarriorCombo();
@@ -1079,6 +1095,31 @@ public final class ProfileConfig {
             rCount = Math.max(0, Math.min(MAX_R, rCount));
             rGapMs = Math.max(0, rGapMs);
             buffs = buffs == null ? List.of() : List.copyOf(buffs);
+            attackBar = attackBar == null || attackBar.isBlank() ? "F1" : attackBar.strip();
+            attackSlot = attackSlot == null || attackSlot.isBlank() ? "DIGIT_3" : attackSlot.strip();
+            spamSkillMs = Math.max(1, spamSkillMs);
+            spamRMs = Math.max(1, spamRMs);
+            spamZMs = Math.max(100, spamZMs);
+            yereVur = yereVur == null ? List.of() : List.copyOf(yereVur);
+            yereVurGapMs = Math.max(0, yereVurGapMs);
+            yereVurKey = yereVurKey == null ? "" : yereVurKey.strip();
+            yereVurEveryS = Math.max(0, yereVurEveryS);
+        }
+
+        /** Cooldown priority list mode (the spam settings keep their defaults). */
+        public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs) {
+            this(combo, rCount, rGapMs, rSpamIdle, buffs, false, "F1", "DIGIT_3", 10, 30, 1_500,
+                    defaultYereVur(), 300, DEFAULT_YERE_VUR_KEY, 0);
+        }
+
+        public WarriorConfig withSpam(boolean mode, String bar, String slot, long skillMs, long rMs, long zMs) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, mode, bar, slot, skillMs, rMs, zMs,
+                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
+        }
+
+        public WarriorConfig withYereVur(List<SkillSlot> seq, long gapMs, String key, int everyS) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS);
         }
 
         public boolean active() {
@@ -1086,7 +1127,8 @@ public final class ProfileConfig {
         }
 
         public WarriorConfig withCombo(AsasConfig v) {
-            return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs);
+            return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
         }
 
         public WarriorConfig withActive(boolean v) {
@@ -1094,7 +1136,8 @@ public final class ProfileConfig {
         }
 
         public WarriorConfig withBuffs(List<SkillSlot> v) {
-            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v);
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS);
         }
     }
 
@@ -1105,10 +1148,23 @@ public final class ProfileConfig {
      * Blooding are not in it). One R 150 ms after each skill, 450 ms between skills (250 ms at least: faster gives
      * "skill failed"), R keeps hitting while no skill is ready. F1 1..8 and F2 1..6 (F1 9 / F2 0 are the default
      * pots). Buffs are listed off on F3: their durations are not published, so the re-cast intervals are guesses
-     * (Berserker lasts 20 s).
+     * (Berserker lasts 20 s). The default mode is "Tek skill spam" as in the ADSE Macro warrior guide: F1 slot 3
+     * every 10 ms and R every 30 ms; "Yere Vur" presses F2 0, 9, 8, 7 (HP Booster / Return to Life listed off)
+     * 300 ms apart on Alt+8.
      */
     public static WarriorConfig defaultWarriorConfig() {
-        return new WarriorConfig(defaultWarriorCombo(), 1, 150, true, defaultWarriorBuffs());
+        return new WarriorConfig(defaultWarriorCombo(), 1, 150, true, defaultWarriorBuffs(), true, "F1", "DIGIT_3",
+                10, 30, 1_500, defaultYereVur(), 300, WarriorConfig.DEFAULT_YERE_VUR_KEY, 0);
+    }
+
+    static List<SkillSlot> defaultYereVur() {
+        return List.of(
+                new SkillSlot("F2 0", "F2", "DIGIT_0", 0, true),
+                new SkillSlot("F2 9", "F2", "DIGIT_9", 0, true),
+                new SkillSlot("F2 8", "F2", "DIGIT_8", 0, true),
+                new SkillSlot("F2 7", "F2", "DIGIT_7", 0, true),
+                new SkillSlot("HP Booster", "F2", "DIGIT_6", 0, false),
+                new SkillSlot("Return to Life", "F2", "DIGIT_5", 0, false));
     }
 
     static AsasConfig defaultWarriorCombo() {
@@ -1558,6 +1614,24 @@ public final class ProfileConfig {
             p.setProperty(k + "intervalMs", Long.toString(s.cooldownMs()));
             p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
         }
+        p.setProperty("warrior.spamMode", Boolean.toString(w.spamMode()));
+        p.setProperty("warrior.attackBar", w.attackBar());
+        p.setProperty("warrior.attackSlot", w.attackSlot());
+        p.setProperty("warrior.spamSkillMs", Long.toString(w.spamSkillMs()));
+        p.setProperty("warrior.spamRMs", Long.toString(w.spamRMs()));
+        p.setProperty("warrior.spamZMs", Long.toString(w.spamZMs()));
+        p.setProperty("warrior.yereVurGapMs", Long.toString(w.yereVurGapMs()));
+        p.setProperty("warrior.yereVurKey", w.yereVurKey());
+        p.setProperty("warrior.yereVurEveryS", Integer.toString(w.yereVurEveryS()));
+        p.setProperty("warrior.yereVur.count", Integer.toString(w.yereVur().size()));
+        for (int i = 0; i < w.yereVur().size(); i++) {
+            SkillSlot s = w.yereVur().get(i);
+            String k = "warrior.yereVur." + i + ".";
+            p.setProperty(k + "name", s.name());
+            p.setProperty(k + "bar", s.barKey());
+            p.setProperty(k + "slot", s.slotKey());
+            p.setProperty(k + "enabled", Boolean.toString(s.enabled()));
+        }
     }
 
     private static WarriorConfig readWarrior(Properties p, WarriorConfig d) {
@@ -1573,8 +1647,25 @@ public final class ProfileConfig {
                         getBool(p, k + "enabled", false)));
             }
         }
+        int n = getInt(p, "warrior.yereVur.count", -1);
+        List<SkillSlot> seq = new ArrayList<>();
+        if (n < 0) {
+            seq.addAll(d.yereVur());
+        } else {
+            for (int i = 0; i < n; i++) {
+                String k = "warrior.yereVur." + i + ".";
+                seq.add(new SkillSlot(p.getProperty(k + "name", "tuş" + i), p.getProperty(k + "bar", "F2"),
+                        p.getProperty(k + "slot", "DIGIT_0"), 0, getBool(p, k + "enabled", true)));
+            }
+        }
         return new WarriorConfig(readCombo(p, "warrior.", d.combo()), getInt(p, "warrior.rCount", d.rCount()),
-                getLong(p, "warrior.rGapMs", d.rGapMs()), getBool(p, "warrior.rSpamIdle", d.rSpamIdle()), buffs);
+                getLong(p, "warrior.rGapMs", d.rGapMs()), getBool(p, "warrior.rSpamIdle", d.rSpamIdle()), buffs,
+                getBool(p, "warrior.spamMode", d.spamMode()), p.getProperty("warrior.attackBar", d.attackBar()),
+                p.getProperty("warrior.attackSlot", d.attackSlot()),
+                getLong(p, "warrior.spamSkillMs", d.spamSkillMs()), getLong(p, "warrior.spamRMs", d.spamRMs()),
+                getLong(p, "warrior.spamZMs", d.spamZMs()), seq, getLong(p, "warrior.yereVurGapMs", d.yereVurGapMs()),
+                p.getProperty("warrior.yereVurKey", d.yereVurKey()),
+                getInt(p, "warrior.yereVurEveryS", d.yereVurEveryS()));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {

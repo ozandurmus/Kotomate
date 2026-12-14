@@ -67,12 +67,29 @@ final class MeleeComboCard {
     private final CheckBox rIdle = new CheckBox("Hazır skill yokken R vur");
     private final VBox buffRows = new VBox(6);
     private final List<SkillSlot> buffModel = new ArrayList<>();
+    private static final String MODE_SPAM = "Tek skill spam (ADSE tarzı)";
+    private static final String MODE_LIST = "Öncelik listesi";
+    private final ComboBox<String> mode = combo(List.of(MODE_SPAM, MODE_LIST));
+    private final ComboBox<String> attackBar = combo(BAR_KEYS);
+    private final ComboBox<String> attackSlot = combo(SLOTS);
+    private final TextField spamSkill = new TextField();
+    private final TextField spamR = new TextField();
+    private final TextField spamZ = new TextField();
+    private final VBox seqRows = new VBox(6);
+    private final List<SkillSlot> seqModel = new ArrayList<>();
+    private final TextField seqGap = new TextField();
+    private final TextField seqKey = new TextField();
+    private final TextField seqEvery = new TextField();
+    private final Label seqState = muted("");
+    private final List<Node> spamOnly = new ArrayList<>();
+    private final List<Node> listOnly = new ArrayList<>();
     private final Node node;
 
     MeleeComboCard(AppContext ctx, String titleText, String helpText, boolean warrior,
                    Function<Profile, AsasConfig> get, BiFunction<Profile, AsasConfig, Profile> set,
                    Consumer<Profile> push, Runnable commit, BooleanSupplier refreshing, Supplier<String> mainBar,
                    Supplier<List<SkillSlot>> defaultSkills, Supplier<List<SkillSlot>> defaultBuffs,
+                   Supplier<List<SkillSlot>> defaultSequence,
                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         this.ctx = ctx;
         this.warrior = warrior;
@@ -170,10 +187,31 @@ final class MeleeComboCard {
             rIdle.setOnAction(e -> commit.run());
             rCount.setPrefColumnCount(3);
             rGap.setPrefColumnCount(5);
-            parts.add(row(10, z, new Label("Tuş arası ms"), gap, new Label("Skiller arası ms"), wait,
-                    muted("(en az " + WarriorConfig.MIN_SKILL_WAIT_MS + ")")));
-            parts.add(row(10, new Label("Skill sonrası R sayısı"), rCount, muted("(0-" + WarriorConfig.MAX_R + ")"),
-                    new Label("R arası ms"), rGap, rIdle));
+            mode.setOnAction(e -> {
+                applyMode();
+                commit.run();
+            });
+            attackBar.setOnAction(e -> commit.run());
+            attackSlot.setOnAction(e -> commit.run());
+            for (TextField t : List.of(spamSkill, spamR, spamZ)) {
+                onCommit(t, commit);
+                t.setPrefColumnCount(5);
+            }
+            parts.add(row(10, new Label("Mod"), mode));
+            Label spamHelp = muted("Tek skill spam: seçilen atak skilline ve R'ye kendi hızlarında sürekli basar "
+                    + "(ADSE: skill 1-10 ms, R 10-30 ms). Bar değişirse (pot vb.) atak barına geri döner.");
+            spamHelp.setWrapText(true);
+            Node spamRow = row(10, new Label("Atak skili"), attackBar, attackSlot, new Label("Skill basma ms"),
+                    spamSkill, new Label("R basma ms"), spamR);
+            Node zRow = row(10, z, new Label("Z basma ms"), spamZ, muted("(\"Skillden önce Z\" açıkken)"));
+            spamOnly.addAll(List.of(spamHelp, spamRow));
+            parts.addAll(List.of(spamHelp, spamRow, zRow));
+            Node timing = row(10, new Label("Tuş arası ms"), gap, new Label("Skiller arası ms"), wait,
+                    muted("(en az " + WarriorConfig.MIN_SKILL_WAIT_MS + ")"));
+            Node rRow = row(10, new Label("Skill sonrası R sayısı"), rCount, muted("(0-" + WarriorConfig.MAX_R + ")"),
+                    new Label("R arası ms"), rGap, rIdle);
+            listOnly.addAll(List.of(timing, rRow));
+            parts.addAll(List.of(timing, rRow));
         } else {
             parts.add(row(10, z, r, new Label("Tuş arası ms"), gap, new Label("Skill sonrası ms"), wait));
         }
@@ -186,9 +224,11 @@ final class MeleeComboCard {
         parts.add(center);
         parts.add(row(10, new Label("Merkezden en fazla (birim)"), leash,
                 muted("(savaş yokken bundan uzaktaysa merkeze yürüyerek döner; koşarken ~4 birim/sn)")));
+        Node skillButtons = row(8, addSkill, reset);
         parts.add(readBox);
         parts.add(rows);
-        parts.add(row(8, addSkill, reset));
+        parts.add(skillButtons);
+        if (warrior) listOnly.addAll(List.of(readBox, rows, skillButtons));
         if (warrior) {
             Label buffHelp = muted("Buff: süre (sn) dolmadan ~0,5 sn önce tekrar basılır. Oyundaki buff süresini "
                     + "yaz (Berserker 20 sn). Sadece \"Aktif\" olanlar basılır.");
@@ -208,6 +248,34 @@ final class MeleeComboCard {
             parts.add(buffHelp);
             parts.add(buffRows);
             parts.add(row(8, addBuff, resetBuffs));
+
+            for (TextField t : List.of(seqGap, seqKey, seqEvery)) {
+                onCommit(t, commit);
+                t.setPrefColumnCount(5);
+            }
+            Label seqHelp = muted("Yere Vur: kısayola (ya da butona) basınca aşağıdaki tuşlar sırayla basılır, "
+                    + "sonra atağa kendiliğinden devam edilir. Kısayol oyun açıkken de çalışır (ör. Alt+8). "
+                    + "\"Her ... sn\" 0 değilse atak sırasında kendiliğinden de yapılır.");
+            seqHelp.setWrapText(true);
+            Button addSeq = tonal("+ Tuş Ekle", () -> {
+                seqModel.add(new SkillSlot("Tuş", "F2", "DIGIT_0", 0, true));
+                rebuildSeqRows();
+                commit.run();
+            });
+            Button resetSeq = tonal("Varsayılan Dizi", () -> {
+                seqModel.clear();
+                seqModel.addAll(defaultSequence.get());
+                rebuildSeqRows();
+                commit.run();
+            });
+            Button fire = tonal("Yere Vur (şimdi)", () -> seqState.setText(ctx.requestYereVur()
+                    ? "Sıradaki turda basılacak (oyun öne gelince)" : "Önce Farm Aktif + Warrior seçili olmalı"));
+            parts.add(sectionLabel("Yere Vur dizisi"));
+            parts.add(seqHelp);
+            parts.add(row(10, new Label("Tuşlar arası ms"), seqGap, new Label("Kısayol"), seqKey,
+                    new Label("Her ... sn"), seqEvery, muted("(0: kapalı)")));
+            parts.add(seqRows);
+            parts.add(row(8, addSeq, resetSeq, fire, seqState));
         }
         node = card(parts.toArray(Node[]::new));
     }
@@ -266,8 +334,49 @@ final class MeleeComboCard {
                 + " · " + (learned == 0 ? "ikonlar öğrenilmedi" : learned + " ikon öğrenildi"));
     }
 
+    private void applyMode() {
+        boolean spam = MODE_SPAM.equals(mode.getValue());
+        for (Node n : spamOnly) {
+            n.setVisible(spam);
+            n.setManaged(spam);
+        }
+        for (Node n : listOnly) {
+            n.setVisible(!spam);
+            n.setManaged(!spam);
+        }
+    }
+
+    private void rebuildSeqRows() {
+        seqRows.getChildren().clear();
+        for (int i = 0; i < seqModel.size(); i++) {
+            final int idx = i;
+            Label no = new Label((i + 1) + ".");
+            no.setMinWidth(22);
+            Button up = new Button("↑");
+            Button down = new Button("↓");
+            up.setDisable(i == 0);
+            down.setDisable(i == seqModel.size() - 1);
+            up.setOnAction(e -> move(seqModel, idx, idx - 1, this::rebuildSeqRows));
+            down.setOnAction(e -> move(seqModel, idx, idx + 1, this::rebuildSeqRows));
+            seqRows.getChildren().add(slotRow(seqModel, idx, no, up, down, null, 0, 1, this::rebuildSeqRows));
+        }
+    }
+
     void showWarrior(WarriorConfig w) {
         show(w.combo());
+        mode.setValue(w.spamMode() ? MODE_SPAM : MODE_LIST);
+        attackBar.setValue(w.attackBar());
+        attackSlot.setValue(slotLabel(w.attackSlot()));
+        spamSkill.setText(Long.toString(w.spamSkillMs()));
+        spamR.setText(Long.toString(w.spamRMs()));
+        spamZ.setText(Long.toString(w.spamZMs()));
+        seqGap.setText(Long.toString(w.yereVurGapMs()));
+        seqKey.setText(w.yereVurKey());
+        seqEvery.setText(Integer.toString(w.yereVurEveryS()));
+        seqModel.clear();
+        seqModel.addAll(w.yereVur());
+        rebuildSeqRows();
+        applyMode();
         rCount.setText(Integer.toString(w.rCount()));
         rGap.setText(Long.toString(w.rGapMs()));
         rIdle.setSelected(w.rSpamIdle());
@@ -293,7 +402,13 @@ final class MeleeComboCard {
 
     WarriorConfig readWarrior(WarriorConfig cur, boolean active) {
         return new WarriorConfig(read(cur.combo(), active), (int) parseD(rCount.getText(), cur.rCount()),
-                (long) parseD(rGap.getText(), cur.rGapMs()), rIdle.isSelected(), new ArrayList<>(buffModel));
+                (long) parseD(rGap.getText(), cur.rGapMs()), rIdle.isSelected(), new ArrayList<>(buffModel),
+                MODE_SPAM.equals(mode.getValue()), valueOr(attackBar, cur.attackBar()),
+                slotKey(attackSlot, cur.attackSlot()), (long) parseD(spamSkill.getText(), cur.spamSkillMs()),
+                (long) parseD(spamR.getText(), cur.spamRMs()), (long) parseD(spamZ.getText(), cur.spamZMs()),
+                new ArrayList<>(seqModel), (long) parseD(seqGap.getText(), cur.yereVurGapMs()),
+                seqKey.getText() == null ? cur.yereVurKey() : seqKey.getText().strip(),
+                (int) parseD(seqEvery.getText(), cur.yereVurEveryS()));
     }
 
     private void rebuildRows() {
@@ -340,7 +455,7 @@ final class MeleeComboCard {
         bar.setValue(s.barKey());
         ComboBox<String> slot = combo(SLOTS);
         slot.setValue(slotLabel(s.slotKey()));
-        TextField time = new TextField(unit == 1 ? Long.toString((long) timeValue)
+        TextField time = new TextField(timeLabel == null ? "0" : unit == 1 ? Long.toString((long) timeValue)
                 : String.format(java.util.Locale.ROOT, "%.1f", timeValue));
         time.setPrefColumnCount(6);
         CheckBox on = new CheckBox("Aktif");
@@ -348,7 +463,8 @@ final class MeleeComboCard {
         Runnable update = () -> {
             if (refreshing.getAsBoolean()) return;
             SkillSlot cur = list.get(idx);
-            long ms = Math.round(parseD(time.getText().replace(',', '.'), (double) cur.cooldownMs() / unit) * unit);
+            long ms = timeLabel == null ? cur.cooldownMs()
+                    : Math.round(parseD(time.getText().replace(',', '.'), (double) cur.cooldownMs() / unit) * unit);
             list.set(idx, new SkillSlot(name.getText().isBlank() ? cur.name() : name.getText().trim(),
                     valueOr(bar, cur.barKey()), slotKey(slot, cur.slotKey()), ms, on.isSelected()));
             commit.run();
@@ -366,7 +482,9 @@ final class MeleeComboCard {
         List<Node> parts = new ArrayList<>(List.of(no));
         if (up != null) parts.add(up);
         if (down != null) parts.add(down);
-        parts.addAll(List.of(name, bar, slot, new Label(timeLabel), time, on, del));
+        parts.addAll(List.of(name, bar, slot));
+        if (timeLabel != null) parts.addAll(List.of(new Label(timeLabel), time));
+        parts.addAll(List.of(on, del));
         return row(8, parts.toArray(Node[]::new));
     }
 

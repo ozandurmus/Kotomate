@@ -60,6 +60,10 @@ public class MeleeComboModule implements AutomationModule {
     static final long RECHECK_MS = 700;
     /** A dark icon (cooling down) beyond its cooldown plus this is not trusted any more: the timer decides. */
     static final long READ_GRACE_MS = 2_000;
+    /** One spam turn covers this much of the schedule, so potions and the next decision come in between. */
+    static final long SPAM_TURN_MS = 300;
+    /** At most this many skill / R presses in one spam turn (very short gaps). */
+    static final int SPAM_MAX_KEYS = 60;
 
     private final InputProvider input;
     private final Supplier<FarmConfig> farmSupplier;
@@ -69,6 +73,10 @@ public class MeleeComboModule implements AutomationModule {
     private final String tag;
     private final Supplier<ComboStyle> styleSupplier;
     private final Map<String, Long> buffLastAt = new HashMap<>();
+    /** Set by the hotkey / button: the next turn is the style's key sequence ("Yere Vur"). */
+    private volatile boolean sequenceRequested;
+    private Long sequenceAt;
+    private Long spamZAt;
     private final LongConsumer pause;
     private final Map<String, Long> skillLastAt = new HashMap<>();
     private final Map<String, Long> darkSince = new HashMap<>();
@@ -129,6 +137,10 @@ public class MeleeComboModule implements AutomationModule {
         if (busy) {
             if (now - busySince < STUCK_MS) return;
             busy = false;
+        }
+        if (sequenceRequested) {
+            sequenceRequested = false;
+            if (sequenceTurn(asas, style(asas), now, queue)) return;
         }
 
         List<MobTarget> mobs = farm.mobs().stream().filter(MobTarget::enabled).toList();
@@ -280,7 +292,15 @@ public class MeleeComboModule implements AutomationModule {
      */
     private void attackTurn(AsasConfig asas, Snapshot snapshot, long now, ActionQueue queue, boolean z) {
         ComboStyle st = style(asas);
+        if (st.sequenceEveryMs() > 0) {
+            if (sequenceAt == null) sequenceAt = now; // the period counts from the first attack
+            else if (now - sequenceAt >= st.sequenceEveryMs() && sequenceTurn(asas, st, now, queue)) return;
+        }
         if (buffTurn(asas, st, now, queue)) return;
+        if (st.spam() != null) {
+            spamTurn(asas, st.spam(), now, queue, z);
+            return;
+        }
         SkillSlot skill = nextReady(asas, snapshot, now);
         long gap = asas.keyGapMs();
         if (skill == null) {
@@ -322,6 +342,73 @@ public class MeleeComboModule implements AutomationModule {
         // The cooldown starts only when the turn was really queued, so a full queue does not eat the skill; it is
         // counted from when the skill key goes out (after Z and R), so the skill is never pressed a little early.
         if (queued) skillLastAt.put(id(skill), now + (z ? gap : 0) + (rBefore ? gap : 0));
+    }
+
+    /**
+     * "Tek skill spam": over {@link #SPAM_TURN_MS} the attack skill goes every {@code skillMs} and R every
+     * {@code rMs} (skill first when both fall on the same moment), Z first when on and due. The bar is checked
+     * before every skill press, since a potion run during a wait may have switched it.
+     */
+    private void spamTurn(AsasConfig asas, ComboStyle.Spam sp, long now, ActionQueue queue, boolean z) {
+        boolean zNow = z && (spamZAt == null || now - spamZAt >= sp.zMs());
+        List<long[]> keys = new java.util.ArrayList<>(); // {time, 0 = skill / 1 = R}
+        for (long t = 0; t < SPAM_TURN_MS; t += sp.skillMs()) keys.add(new long[]{t, 0});
+        for (long t = sp.rMs(); t < SPAM_TURN_MS; t += sp.rMs()) keys.add(new long[]{t, 1});
+        keys.sort((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+        List<long[]> plan = keys.subList(0, Math.min(SPAM_MAX_KEYS, keys.size()));
+        long tail = plan.size() < keys.size() ? keys.get(plan.size())[0] : SPAM_TURN_MS;
+        SkillSlot attack = sp.attack();
+        KeyCode slot = KeyCode.valueOf(attack.slotKey());
+        boolean barOnChange = asas.barKeyOnChange();
+        long gap = asas.keyGapMs();
+        boolean queued = offer(tag + "-spam", queue, steps -> {
+            if (zNow) {
+                input.tap(KeyCode.Z);
+                steps.pause(gap);
+            }
+            selectBar(attack, barOnChange);
+            for (int i = 0; i < plan.size(); i++) {
+                long[] k = plan.get(i);
+                if (k[1] == 0) {
+                    if (i > 0) selectBar(attack, true);
+                    ActionSteps.abortIfInterrupted();
+                    input.tap(slot);
+                } else {
+                    input.tap(KeyCode.R);
+                }
+                long next = i + 1 < plan.size() ? plan.get(i + 1)[0] : tail;
+                steps.pause(next - k[0]);
+            }
+        }, now);
+        if (queued && zNow) spamZAt = now;
+    }
+
+    /**
+     * The style's key sequence ("Yere Vur"): every enabled entry in order, each followed by the sequence gap. The
+     * next attack turn selects its own bar again. Returns true when the sequence was queued.
+     */
+    private boolean sequenceTurn(AsasConfig asas, ComboStyle st, long now, ActionQueue queue) {
+        List<SkillSlot> seq = st.sequence().stream().filter(SkillSlot::enabled).toList();
+        if (seq.isEmpty()) return false;
+        long gap = st.sequenceGapMs();
+        boolean queued = offer(tag + "-yere-vur", queue, steps -> {
+            for (SkillSlot e : seq) {
+                selectBar(e, true);
+                ActionSteps.abortIfInterrupted();
+                input.tap(KeyCode.valueOf(e.slotKey()));
+                steps.pause(gap);
+            }
+        }, now);
+        if (queued) {
+            sequenceAt = now;
+            Log.info(name, "Yere Vur dizisi (" + seq.size() + " tuş)");
+        }
+        return queued;
+    }
+
+    /** Runs the style's key sequence ("Yere Vur") on the next turn (hotkey / button; any thread). */
+    public void requestSequence() {
+        sequenceRequested = true;
     }
 
     /**

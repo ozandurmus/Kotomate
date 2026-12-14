@@ -220,4 +220,125 @@ class WarriorComboTest {
         ProfileConfig.save(ProfileConfig.defaultProfile(), file);
         assertEquals(d, ProfileConfig.load(file).warrior());
     }
+    private static WarriorConfig spam(boolean z, long skillMs, long rMs, int everyS) {
+        return new WarriorConfig(combo(List.of(), z, 100, 450, false), 1, 150, true, List.of(), true, "F1",
+                "DIGIT_3", skillMs, rMs, 1_500, List.of(new SkillSlot("a", "F2", "DIGIT_0", 0, true),
+                new SkillSlot("off", "F2", "DIGIT_5", 0, false), new SkillSlot("b", "F2", "DIGIT_9", 0, true)),
+                300, "Alt+8", everyS);
+    }
+
+    @Test
+    void spamModePressesTheAttackSkillAndRAtTheirOwnRates() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig w = spam(false, 100, 150, 0);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        m.evaluate(snap(0), q);
+        runAll(q);
+        // Skill at 0, 100, 200 ms, R at 150 ms over a 300 ms turn; the bar key once.
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.DIGIT_3, KeyCode.R, KeyCode.DIGIT_3), in.taps);
+        assertEquals(List.of(100L, 50L, 50L, 100L), waits);
+        // Next turn: same bar showing, no bar key.
+        assertEquals(KeyCode.DIGIT_3, turn(m, in, q, snap(400)).get(0));
+    }
+
+    @Test
+    void spamDefaultsAreAdseLikeAndClamped() {
+        WarriorConfig d = ProfileConfig.defaultWarriorConfig();
+        assertTrue(d.spamMode());
+        assertEquals("F1", d.attackBar());
+        assertEquals("DIGIT_3", d.attackSlot());
+        assertEquals(10, d.spamSkillMs());
+        assertEquals(30, d.spamRMs());
+        assertEquals("Alt+8", d.yereVurKey());
+        assertEquals(300, d.yereVurGapMs());
+        assertEquals(List.of("DIGIT_0", "DIGIT_9", "DIGIT_8", "DIGIT_7"), d.yereVur().stream()
+                .filter(SkillSlot::enabled).map(SkillSlot::slotKey).toList());
+        WarriorConfig c = spam(false, 0, -3, -1);
+        assertEquals(1, c.spamSkillMs());
+        assertEquals(1, c.spamRMs());
+        assertEquals(0, c.yereVurEveryS());
+        // Very short gaps: the turn is capped, not hundreds of keys.
+        RecordingInput in = new RecordingInput();
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> c, 10, ms -> { });
+        List<KeyCode> keys = turn(m, in, new ActionQueue(8), snap(0));
+        assertTrue(keys.size() <= 62, keys.size() + " keys");
+    }
+
+    @Test
+    void spamSelectsTheAttackBarAgainWhenAPotionSwitchedIt() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = spam(false, 100, 1_000, 0);
+        boolean[] potDone = {false};
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> {
+            if (!potDone[0]) { // a potion on F2 runs during the first wait
+                potDone[0] = true;
+                in.taps.add(KeyCode.F2);
+                in.taps.add(KeyCode.DIGIT_0);
+            }
+        });
+        m.setActiveBar(() -> {
+            for (int i = in.taps.size() - 1; i >= 0; i--) {
+                String k = in.taps.get(i).name();
+                if (k.matches("F[1-8]")) return k;
+            }
+            return null;
+        });
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.F2, KeyCode.DIGIT_0, KeyCode.F1, KeyCode.DIGIT_3,
+                KeyCode.DIGIT_3), turn(m, in, new ActionQueue(8), snap(0)));
+    }
+
+    @Test
+    void spamZOnlyEveryZMs() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = spam(true, 100, 150, 0);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(KeyCode.Z, turn(m, in, q, snap(0)).get(0));
+        assertFalse(turn(m, in, q, snap(500)).contains(KeyCode.Z));
+        assertEquals(KeyCode.Z, turn(m, in, q, snap(1_500)).get(0));
+    }
+
+    @Test
+    void yereVurPressesTheSequenceThenTheAttackGoesOn() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig w = spam(false, 100, 150, 0);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        turn(m, in, q, snap(0));
+        m.requestSequence();
+        waits.clear();
+        // Enabled entries in order, 300 ms apart, the switched-off one skipped.
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_0, KeyCode.DIGIT_9), turn(m, in, q, snap(400)));
+        assertEquals(List.of(300L, 300L), waits);
+        // Back to the attack: its bar first.
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3), turn(m, in, q, snap(1_000)).subList(0, 2));
+        // Once only.
+        assertEquals(KeyCode.DIGIT_3, turn(m, in, q, snap(1_400)).get(0));
+    }
+
+    @Test
+    void yereVurAlsoRunsOnItsOwnEveryNSeconds() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = spam(false, 100, 150, 10);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertTrue(turn(m, in, q, snap(0)).contains(KeyCode.DIGIT_3));
+        assertTrue(turn(m, in, q, snap(9_000)).contains(KeyCode.DIGIT_3));
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_0, KeyCode.DIGIT_9), turn(m, in, q, snap(10_000)));
+        assertTrue(turn(m, in, q, snap(10_700)).contains(KeyCode.DIGIT_3));
+    }
+
+    @Test
+    void spamAndYereVurSettingsSurviveSaveAndLoad(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        WarriorConfig w = spam(true, 5, 25, 30).withSpam(true, "F3", "DIGIT_4", 5, 25, 900);
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(w), file);
+        assertEquals(w, ProfileConfig.load(file).warrior());
+        WarriorConfig list = w.withSpam(false, "F1", "DIGIT_1", 10, 30, 1_500).withYereVur(List.of(), 0, "", 0);
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(list), file);
+        assertEquals(list, ProfileConfig.load(file).warrior());
+    }
 }

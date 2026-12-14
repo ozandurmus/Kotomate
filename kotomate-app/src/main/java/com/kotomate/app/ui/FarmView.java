@@ -115,16 +115,18 @@ public final class FarmView extends ProfileView {
                         + "CD ms: skillin oyundaki bekleme süresi. Güçlü / uzun CD'li skilleri üste koy.",
                 false, Profile::asas, Profile::withAsas, this::push, this::commit, this::refreshing,
                 () -> valueOr(mainBar, "F1"), () -> ProfileConfig.defaultAsasConfig().skills(), List::of,
+                List::of,
                 onPickCoordRegion, pickPoint);
         warriorCard = new MeleeComboCard(ctx, "Warrior Kombo",
-                "Her tur: (Z), cooldown'u bitmiş ilk skill (listedeki sırayla), sonra R (\"2rr\" gibi: R skill "
-                        + "animasyonunu keser). Hiçbir skill hazır değilse R vurmaya devam eder. CD ms: skillin "
+                "Öncelik listesi modunda her tur: (Z), cooldown'u bitmiş ilk skill (listedeki sırayla), "
+                        + "sonra R (\"2rr\" gibi: R skill animasyonunu keser). Hiçbir skill hazır değilse R vurmaya devam eder. CD ms: skillin "
                         + "oyundaki bekleme süresi (ikon okunamazsa bu kullanılır). 3,1 sn'lik güçlü skilleri üste, "
                         + "0,5 sn'likleri alta koy. Çok hızlı basmak \"skill failed\" verir.",
                 true, p -> p.warrior().combo(), (p, c) -> p.withWarrior(p.warrior().withCombo(c)), this::push,
                 this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultWarriorConfig().combo().skills(),
-                () -> ProfileConfig.defaultWarriorConfig().buffs(), onPickCoordRegion, pickPoint);
+                () -> ProfileConfig.defaultWarriorConfig().buffs(),
+                () -> ProfileConfig.defaultWarriorConfig().yereVur(), onPickCoordRegion, pickPoint);
         node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node()));
         applyClassVisibility();
     }

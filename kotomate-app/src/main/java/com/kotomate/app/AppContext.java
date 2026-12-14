@@ -239,6 +239,7 @@ public class AppContext {
             if (hk.alt()) this.hotkeyListener.registerAlt(hk.key(), () -> toggleFeature(f));
             else this.hotkeyListener.register(hk.key(), () -> toggleFeature(f));
         });
+        syncYereVurHotkey();
         this.snapshotPublisher.subscribe(this::onSnapshot);
         this.telegramRemote = new TelegramRemote(() -> profile.safety(), () -> profile.session().telegramCommands(),
                 notifier, this::onRemoteCommand);
@@ -367,6 +368,7 @@ public class AppContext {
                 || !old.supply().minor().equals(updated.supply().minor())
                 || old.supply().minorMinMp() != updated.supply().minorMinMp();
         if (potsChanged) rebuildModules(false);
+        if (!old.warrior().yereVurKey().equals(updated.warrior().yereVurKey())) syncYereVurHotkey();
         notifyProfile(updated);
     }
 
@@ -2233,6 +2235,37 @@ public class AppContext {
             }
         }
         return behind;
+    }
+
+    /** Warrior "Yere Vur" hotkeys registered so far (a changed key leaves the old one registered but inert). */
+    private final java.util.Set<Hotkey> yereVurKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Registers the Warrior "Yere Vur" hotkey from the profile; it acts only while it is still the profile's key. */
+    private void syncYereVurHotkey() {
+        Hotkey hk = Hotkey.parse(profile.warrior().yereVurKey());
+        if (hk == null) {
+            if (!profile.warrior().yereVurKey().isBlank()) {
+                Log.warn("AppContext", "Yere Vur kısayolu anlaşılamadı: " + profile.warrior().yereVurKey());
+            }
+            return;
+        }
+        if (hotkeyListener == null || !yereVurKeys.add(hk)) return;
+        Runnable fire = () -> {
+            if (hk.equals(Hotkey.parse(profile.warrior().yereVurKey()))) requestYereVur();
+        };
+        if (hk.alt()) hotkeyListener.registerAlt(hk.key(), fire);
+        else hotkeyListener.register(hk.key(), fire);
+    }
+
+    /**
+     * Warrior "Yere Vur": the next warrior turn presses the sequence, then the attack goes on. Only while the
+     * warrior farm runs. Returns false when it is not running.
+     */
+    public boolean requestYereVur() {
+        WarriorComboModule w = warriorModule;
+        if (w == null || !profile.farm().enabled() || !warriorSelected()) return false;
+        w.requestSequence();
+        return true;
     }
 
     /** Extra global hotkey (e.g. F10 start / stop from the window); callbacks run on the hook thread. */
