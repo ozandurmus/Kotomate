@@ -109,6 +109,7 @@ public class MainWindow {
     private Consumer<String> onPickPartySlot;
     private Runnable onPickPartyRegion;
     private BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker;
+    private BiConsumer<String, Consumer<CalibrationDialog.CapturedSelection>> regionPicker;
     private com.kotomate.app.map.MapWindow mapWindow;
 
     public MainWindow(AppContext ctx, SnapshotPublisher publisher) {
@@ -118,7 +119,9 @@ public class MainWindow {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
         FarmView farm = farmView = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint),
-                () -> run(onPickCoordRegion), pick);
+                () -> run(onPickCoordRegion), pick, (title, cb) -> {
+                    if (regionPicker != null) regionPicker.accept(title, cb);
+                });
         autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick);
         MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick),
                 () -> run(onPickPartyRegion));
@@ -662,6 +665,11 @@ public class MainWindow {
     /** Opens a point picker with a title; the callback receives the picked point and its frame. */
     public void setPointPicker(BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pointPicker) {
         this.pointPicker = pointPicker;
+    }
+
+    /** Opens the box picker; the callback gets the drawn box (screen coordinates and crop). */
+    public void setRegionPicker(BiConsumer<String, Consumer<CalibrationDialog.CapturedSelection>> regionPicker) {
+        this.regionPicker = regionPicker;
     }
 
     /** F10: same as pressing the start / stop button (start still runs the pre-flight check). */

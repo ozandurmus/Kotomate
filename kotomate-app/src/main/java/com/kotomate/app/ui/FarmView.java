@@ -1,6 +1,7 @@
 package com.kotomate.app.ui;
 
 import com.kotomate.app.AppContext;
+import com.kotomate.app.CalibrationDialog.CapturedSelection;
 import com.kotomate.app.CalibrationDialog.PointPick;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
@@ -52,6 +53,7 @@ public final class FarmView extends ProfileView {
     private final MeleeComboCard asasCard;
     private final MeleeComboCard warriorCard;
     private final MeleeComboCard archerCard;
+    private final LootCard lootCard;
     private final Node mageRow1;
     private final Node mageRow2;
     private final Node mageCombo;
@@ -78,7 +80,8 @@ public final class FarmView extends ProfileView {
     }
 
     public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint,
-                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint) {
+                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint,
+                    BiConsumer<String, Consumer<CapturedSelection>> pickRegion) {
         super(ctx, sink);
         mainBar.setOnAction(e -> commit());
         farmEnabled.setOnAction(e -> commit());
@@ -139,7 +142,9 @@ public final class FarmView extends ProfileView {
                 this::push, this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultArcherConfig().combo().skills(),
                 () -> ProfileConfig.defaultArcherConfig().buffs(), List::of, onPickCoordRegion, pickPoint);
-        node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node(), archerCard.node()));
+        lootCard = new LootCard(ctx, pickRegion, pickPoint);
+        node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node(), archerCard.node(),
+                lootCard.node()));
         applyClassVisibility();
     }
 
@@ -177,6 +182,7 @@ public final class FarmView extends ProfileView {
         asasCard.showBarState(p.asas(), cls == AppContext.Melee.ASAS || cls == null ? learned : 0);
         warriorCard.showBarState(p.warrior().combo(), cls == AppContext.Melee.WARRIOR ? learned : 0);
         archerCard.showBarState(p.archer().combo(), cls == AppContext.Melee.ARCHER ? learned : 0);
+        lootCard.show(ctx.lootConfig());
         applyClassVisibility();
     }
 

@@ -37,6 +37,9 @@ import com.kotomate.vision.OcrWord;
 import com.kotomate.modules.PotionModule;
 import com.kotomate.modules.RepairSwapModule;
 import com.kotomate.modules.VipStorageModule;
+import com.kotomate.modules.LootModule;
+import com.kotomate.vision.LootVision;
+import com.kotomate.core.config.LootConfig;
 import com.kotomate.modules.WeaponSwapModule;
 import com.kotomate.vision.AnchorMatcher;
 import com.kotomate.vision.BarColorLearner;
@@ -133,6 +136,16 @@ public class AppContext {
     private volatile MageTpModule tpModule;
     private volatile RepairSwapModule repairModule;
     private volatile VipStorageModule vipModule;
+    private volatile LootModule lootModule;
+    private volatile LootConfig lootConfig = LootConfig.load();
+    /** Learned chest pictures (loot_chest_1 ...): the chest looks different from every side. */
+    private final List<CapturedFrame> lootChestSamples = new CopyOnWriteArrayList<>();
+    /** Learned empty loot-window slot, cut on its frame (loot_slot). */
+    private volatile CapturedFrame lootSlotSample;
+    static final String LOOT_SLOT_TEMPLATE = "loot_slot";
+    static final String LOOT_CHEST_TEMPLATE = "loot_chest_";
+    /** At most this many chest pictures are kept. */
+    public static final int LOOT_MAX_CHESTS = 12;
     private volatile WeaponSwapModule weaponSwapModule;
     private volatile CapturedFrame weaponMainSample;
     private volatile CapturedFrame weaponRecoverySample;
@@ -230,6 +243,11 @@ public class AppContext {
         this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
         loadMobRefs(loaded);
         loadVipEmptySample();
+        lootSlotSample = loadSample(LOOT_SLOT_TEMPLATE);
+        for (int i = 1; i <= LOOT_MAX_CHESTS; i++) {
+            CapturedFrame c = loadSample(LOOT_CHEST_TEMPLATE + i);
+            if (c != null) lootChestSamples.add(c);
+        }
         inventoryAnchorSample = loadSample(INVENTORY_ANCHOR_TEMPLATE);
         deathSample = loadSample(DEATH_TEMPLATE);
         disconnectSample = loadSample(DISCONNECT_TEMPLATE);
@@ -621,6 +639,181 @@ public class AppContext {
             Log.warn("AppContext", name + " yüklenemedi: " + e.getMessage());
         }
         return null;
+    }
+
+    // ---- Auto loot ----------------------------------------------------------------------------
+
+    public LootConfig lootConfig() {
+        return lootConfig;
+    }
+
+    /** Saves the loot settings and refreshes the pages and the control panel. */
+    public synchronized void setLootConfig(LootConfig cfg) {
+        if (cfg == null) return;
+        lootConfig = cfg;
+        try {
+            cfg.save();
+        } catch (IOException e) {
+            Log.error("AppContext", "loot ayarları kaydedilemedi: " + e.getMessage(), e);
+        }
+        notifyProfile(profile);
+    }
+
+    public LootModule lootModule() {
+        return lootModule;
+    }
+
+    public int lootChestCount() {
+        return lootChestSamples.size();
+    }
+
+    public List<CapturedFrame> lootChestSamples() {
+        return List.copyOf(lootChestSamples);
+    }
+
+    public CapturedFrame lootSlotSample() {
+        return lootSlotSample;
+    }
+
+    /** Adds a chest picture from a box drawn around a chest on the ground. Returns a short Turkish result. */
+    public synchronized String onLootChestPicked(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null || sel.crop() == null) return "Seçim iptal";
+        if (sel.width() < 10 || sel.height() < 10) return "Kutu çok küçük; sandığın tamamını seç";
+        if (lootChestSamples.size() >= LOOT_MAX_CHESTS) return "En fazla " + LOOT_MAX_CHESTS + " sandık örneği olur; önce temizle";
+        lootChestSamples.add(sel.crop());
+        try {
+            FrameSaver.save(sel.crop(), LOOT_CHEST_TEMPLATE + lootChestSamples.size());
+        } catch (IOException e) {
+            Log.error("AppContext", "sandık örneği kaydedilemedi: " + e.getMessage(), e);
+        }
+        notifyProfile(profile);
+        return "Sandık örneği eklendi (" + lootChestSamples.size() + ")";
+    }
+
+    /** Forgets every chest picture. */
+    public synchronized void clearLootChests() {
+        for (int i = 1; i <= LOOT_MAX_CHESTS; i++) {
+            try {
+                Files.deleteIfExists(FrameSaver.pathFor(LOOT_CHEST_TEMPLATE + i));
+            } catch (IOException e) {
+                Log.warn("AppContext", "sandık örneği silinemedi: " + e.getMessage());
+            }
+        }
+        lootChestSamples.clear();
+        notifyProfile(profile);
+    }
+
+    /**
+     * Learns the loot-window slot from a click in the middle of an EMPTY slot of an open loot window: the black
+     * inside is followed to the slot frame and the whole slot (frame included) is saved as {@value #LOOT_SLOT_TEMPLATE}.
+     */
+    public synchronized String onLootSlotPicked(ProfileConfig.Point2D framePt, CapturedFrame frame) {
+        if (framePt == null || frame == null) return "Seçim iptal";
+        int[] r = LootVision.slotFromCenter(frame, framePt.x(), framePt.y());
+        if (r == null) return "Burası boş bir loot kutusu gibi görünmüyor; boş (siyah) bir kutunun ortasına tıkla";
+        CapturedFrame sample = com.kotomate.vision.SlotProbe.cropCentered(frame, r[0] + r[2] / 2, r[1] + r[3] / 2,
+                r[2] - r[2] % 2, r[3] - r[3] % 2);
+        if (sample == null) return "Kutu kesilemedi";
+        try {
+            FrameSaver.save(sample, LOOT_SLOT_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "loot kutusu kaydedilemedi: " + e.getMessage(), e);
+        }
+        lootSlotSample = sample;
+        notifyProfile(profile);
+        return "Loot kutusu kaydedildi (" + sample.width() + "×" + sample.height() + " px)";
+    }
+
+    /** Saves a box drawn on the screen as the chest search area (relative to the game's client area). */
+    public synchronized String onLootAreaPicked(CalibrationDialog.CapturedSelection sel) {
+        if (sel == null) return "Seçim iptal";
+        int[] client = gameClient();
+        if (client == null) return "Oyun penceresi bulunamadı; alan kaydedilmedi";
+        setLootConfig(lootConfig.withSearchArea(new Rect(sel.screenX() - client[0], sel.screenY() - client[1],
+                sel.width(), sel.height())));
+        return "Arama alanı kaydedildi";
+    }
+
+    private LootModule.Eyes lootEyes() {
+        return new LootModule.Eyes() {
+            @Override
+            public boolean ready() {
+                return lootSlotSample != null && !lootChestSamples.isEmpty();
+            }
+
+            @Override
+            public ProfileConfig.Point2D findChest() {
+                LootVision.Chest c = scanChest();
+                return c == null || c.score() < lootConfig.chestThreshold() ? null
+                        : new ProfileConfig.Point2D(c.x(), c.y());
+            }
+
+            @Override
+            public List<LootModule.SlotView> slots(ProfileConfig.Point2D near) {
+                List<LootModule.SlotView> out = new ArrayList<>();
+                for (LootVision.Slot s : scanLootWindow(near)) {
+                    out.add(new LootModule.SlotView(new ProfileConfig.Point2D(s.centerX(), s.centerY()), s.empty()));
+                }
+                return out;
+            }
+        };
+    }
+
+    /** Best chest match in the search area, in SCREEN coordinates (score may be under the threshold); null: none. */
+    LootVision.Chest scanChest() {
+        int[] client = gameClient();
+        if (client == null || lootChestSamples.isEmpty()) return null;
+        Rect a = lootConfig.areaIn(client[2], client[3]);
+        int x = client[0] + Math.max(0, a.x());
+        int y = client[1] + Math.max(0, a.y());
+        int w = Math.min(a.width(), client[2] - Math.max(0, a.x()));
+        int h = Math.min(a.height(), client[3] - Math.max(0, a.y()));
+        if (w <= 0 || h <= 0) return null;
+        CapturedFrame frame = captureSource.captureRegion(x, y, w, h);
+        LootVision.Chest c = LootVision.bestChest(frame, lootChestSamples);
+        return c == null ? null : new LootVision.Chest(c.x() + x, c.y() + y, c.score());
+    }
+
+    /** Loot-window slots near a screen point, in SCREEN coordinates, top to bottom; empty: no window. */
+    List<LootVision.Slot> scanLootWindow(ProfileConfig.Point2D near) {
+        CapturedFrame slot = lootSlotSample;
+        int[] client = gameClient();
+        if (slot == null || client == null || near == null) return List.of();
+        int x0 = Math.max(client[0], near.x() - 360);
+        int y0 = Math.max(client[1], near.y() - 400);
+        int x1 = Math.min(client[0] + client[2], near.x() + 360);
+        int y1 = Math.min(client[1] + client[3], near.y() + 400);
+        if (x1 - x0 < slot.width() || y1 - y0 < slot.height()) return List.of();
+        CapturedFrame frame = captureSource.captureRegion(x0, y0, x1 - x0, y1 - y0);
+        List<LootVision.Slot> out = new ArrayList<>();
+        for (LootVision.Slot s : LootVision.findSlots(frame, slot, lootConfig.slotThreshold(), near.x() - x0,
+                near.y() - y0)) {
+            out.add(new LootVision.Slot(s.x() + x0, s.y() + y0, s.width(), s.height(), s.score(), s.empty()));
+        }
+        return out;
+    }
+
+    /** One look at the screen for the "Test Et" button: chest score and loot window slots. */
+    public String testLoot() {
+        if (gameClient() == null) return "Oyun penceresi bulunamadı";
+        StringBuilder sb = new StringBuilder();
+        LootVision.Chest c = scanChest();
+        if (lootChestSamples.isEmpty()) sb.append("Sandık örneği yok");
+        else if (c == null) sb.append("Sandık aranamadı");
+        else sb.append(String.format("Sandık: %%%d benzerlik (%d, %d)%s", Math.round(c.score() * 100), c.x(), c.y(),
+                c.score() >= lootConfig.chestThreshold() ? " → BULUNDU" : " → eşiğin altında"));
+        if (lootSlotSample == null) {
+            sb.append(" · Loot kutusu seçilmedi");
+        } else {
+            int[] client = gameClient();
+            ProfileConfig.Point2D near = c != null ? new ProfileConfig.Point2D(c.x(), c.y())
+                    : new ProfileConfig.Point2D(client[0] + client[2] / 2, client[1] + client[3] / 2);
+            List<LootVision.Slot> slots = scanLootWindow(near);
+            if (slots.isEmpty()) sb.append(" · Loot penceresi görünmüyor");
+            else sb.append(" · Loot penceresi: ").append(slots.size()).append(" kutu, ")
+                    .append(slots.stream().filter(s -> !s.empty()).count()).append(" dolu");
+        }
+        return sb.toString();
     }
 
     // ---- Inventory anchor ---------------------------------------------------------------------
@@ -1959,9 +2152,11 @@ public class AppContext {
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),
                     () -> weaponMainSample, () -> weaponRecoverySample, null, inventoryGate());
             repairRouteModule = newRepairRouteModule();
+            lootModule = new LootModule(inputProvider, () -> lootConfig, lootEyes(), null);
             modules.addAll(List.of(hpPotModule, mpPotModule, minorPotModule, farmModule, asasModule, warriorModule, tpModule,
                     repairModule, archerModule,
                     vipModule, weaponSwapModule, repairRouteModule));
+            modules.add(lootModule);
         } else {
             modules.set(0, hpPotModule);
             modules.set(1, mpPotModule);
@@ -1971,7 +2166,7 @@ public class AppContext {
 
     /** Features the control panel and the Alt+digit hotkeys switch on and off one by one. */
     public enum Feature {
-        POT("Pot"), MINOR("Minör"), FARM("Farm"), TP("TP"), RPR("Rpr"), VIP("VIP"), SILAH("Silah");
+        POT("Pot"), MINOR("Minör"), FARM("Farm"), TP("TP"), RPR("Rpr"), VIP("VIP"), SILAH("Silah"), LOOT("Loot");
 
         private final String label;
 
@@ -2016,7 +2211,7 @@ public class AppContext {
 
     private static final Map<Feature, String> DEFAULT_HOTKEYS = Map.of(
             Feature.POT, "Alt+1", Feature.FARM, "Alt+2", Feature.TP, "Alt+3", Feature.RPR, "Alt+4",
-            Feature.VIP, "Alt+5", Feature.SILAH, "Alt+6", Feature.MINOR, "Alt+7");
+            Feature.VIP, "Alt+5", Feature.SILAH, "Alt+6", Feature.MINOR, "Alt+7", Feature.LOOT, "Alt+9");
 
     private Map<Feature, Hotkey> featureHotkeys;
     private Hotkey killKey;
@@ -2094,11 +2289,17 @@ public class AppContext {
             case RPR -> p.repair().enabled();
             case VIP -> p.vip().enabled();
             case SILAH -> p.weaponSwap().enabled();
+            case LOOT -> lootConfig.enabled();
         };
     }
 
     /** Switches one feature; saved in the profile like the checkbox on its page, applied immediately. */
     public synchronized void setFeature(Feature f, boolean on) {
+        if (f == Feature.LOOT) {
+            setLootConfig(lootConfig.withEnabled(on));
+            Log.info("AppContext", "Özellik " + f.label() + (on ? " açıldı" : " kapatıldı"));
+            return;
+        }
         ProfileConfig.Profile p = profile;
         ProfileConfig.Profile n = switch (f) {
             case POT -> p.withHpPot(p.hpPot().withEnabled(on)).withMpPot(p.mpPot().withEnabled(on));
@@ -2109,6 +2310,7 @@ public class AppContext {
             case RPR -> p.withRepair(p.repair().withEnabled(on));
             case VIP -> p.withVip(p.vip().withEnabled(on));
             case SILAH -> p.withWeaponSwap(p.weaponSwap().withEnabled(on));
+            case LOOT -> p;
         };
         updateProfile(n);
         Log.info("AppContext", "Özellik " + f.label() + (on ? " açıldı" : " kapatıldı"));
@@ -2129,7 +2331,7 @@ public class AppContext {
         // While the repair trip runs only the potions and the trip itself act.
         if (repairRouteActive() && (m == farmModule || m == asasModule || m == warriorModule || m == archerModule
                 || m == tpModule
-                || m == repairModule || m == vipModule
+                || m == repairModule || m == vipModule || m == lootModule
                 || m == weaponSwapModule)) {
             return false;
         }
@@ -2150,6 +2352,7 @@ public class AppContext {
         if (m == tpModule) return profile.tp().enabled();
         if (m == repairModule) return profile.repair().enabled();
         if (m == vipModule) return profile.vip().enabled();
+        if (m == lootModule) return lootConfig.enabled();
         if (m == weaponSwapModule) return profile.weaponSwap().enabled();
         return true;
     }
@@ -2433,7 +2636,6 @@ public class AppContext {
         weaponSwapModule.reset();
         tpModule.resetChat(); // chat already on screen at start is old: no TP for stale requests
         chatSeenLogged = false;
-        logTpSetup();
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";
@@ -2442,6 +2644,7 @@ public class AppContext {
         stats.start();
         blackBox.clearFrames();
         sessionLog.open();
+        logTpSetup();
         lastSeenLine = "";
         sessionLog.line("OTURUM", "başladı" + (dryRunInput.dryRun() ? " (kuru çalıştırma)" : ""));
         mainWorker.start();
@@ -2645,6 +2848,12 @@ public class AppContext {
         }
         if (v.enabled() && vipEmptySample == null) {
             issues.add("VIP Kasa açık ama boş slot örneği alınmadı (dolu algılama ve aktarma teyidi için gerekli).");
+        }
+        if (lootConfig.enabled() && lootSlotSample == null) {
+            issues.add("Oto Loot açık ama loot penceresinin boş kutusu seçilmedi (Farm → Oto Loot).");
+        }
+        if (lootConfig.enabled() && lootChestSamples.isEmpty()) {
+            issues.add("Oto Loot açık ama sandık örneği alınmadı (Farm → Oto Loot).");
         }
         ProfileConfig.WeaponSwapConfig ws = p.weaponSwap();
         if (ws.enabled() && !ws.ready()) {

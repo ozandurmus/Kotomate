@@ -77,6 +77,7 @@ public class Main extends Application {
                 sel -> Thread.ofVirtual().start(() -> context.onPartyNamePicked(nick, sel))));
 
         window.setPointPicker(calibDialog::showForPointPick);
+        window.setRegionPicker(calibDialog::showForBar);
 
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
         Scene scene = new Scene(window.getRoot(), 920, 640);
