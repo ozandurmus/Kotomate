@@ -64,6 +64,13 @@ public class MeleeComboModule implements AutomationModule {
     static final long SPAM_TURN_MS = 300;
     /** At most this many skill / R presses in one spam turn (very short gaps). */
     static final int SPAM_MAX_KEYS = 60;
+    /**
+     * "Animasyon iptal": the attack icon is trusted as "ready again" only this long after its press (before that it
+     * may simply not have darkened yet).
+     */
+    static final long CANCEL_ICON_MIN_MS = 250;
+    /** "Animasyon iptal": an icon still dark this many cycle times after the press is not trusted any more. */
+    static final int CANCEL_ICON_MAX_CYCLES = 3;
     /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
     static final long BUFF_RETRY_MS = 1_500;
 
@@ -80,6 +87,7 @@ public class MeleeComboModule implements AutomationModule {
     private volatile boolean sequenceRequested;
     private Long sequenceAt;
     private Long spamZAt;
+    private Long cancelAt;
     private final LongConsumer pause;
     private final Map<String, Long> skillLastAt = new HashMap<>();
     private final Map<String, Long> darkSince = new HashMap<>();
@@ -300,6 +308,10 @@ public class MeleeComboModule implements AutomationModule {
             else if (now - sequenceAt >= st.sequenceEveryMs() && sequenceTurn(asas, st, now, queue)) return;
         }
         if (buffTurn(asas, st, snapshot, now, queue)) return;
+        if (st.cancel() != null) {
+            cancelTurn(asas, st.cancel(), snapshot, now, queue, z);
+            return;
+        }
         if (st.spam() != null) {
             spamTurn(asas, st.spam(), now, queue, z);
             return;
@@ -384,6 +396,58 @@ public class MeleeComboModule implements AutomationModule {
             }
         }, now);
         if (queued && zNow) spamZAt = now;
+    }
+
+    /**
+     * "Animasyon iptal": when the attack skill is ready again, one turn presses (Z,) the skill, waits
+     * {@code skillToRMs}, then presses R {@code rCount} times {@code rGapMs} apart. Ready again: its icon is bright
+     * (skill bar icons read, attack slot on the read bar), at least {@link #CANCEL_ICON_MIN_MS} after the press and
+     * at most {@link #CANCEL_ICON_MAX_CYCLES} cycle times; otherwise {@code cycleMs} after the press. Meanwhile R
+     * alone when {@code rWhileWaiting}.
+     */
+    private void cancelTurn(AsasConfig asas, ComboStyle.Cancel c, Snapshot snapshot, long now, ActionQueue queue,
+                            boolean z) {
+        SkillSlot attack = c.attack();
+        if (cancelAt != null && !cancelReady(asas, c, snapshot, now - cancelAt)) {
+            if (c.rWhileWaiting()) {
+                long rGap = Math.max(20, c.rGapMs());
+                offer(tag + "-r", queue, steps -> {
+                    input.tap(KeyCode.R);
+                    steps.pause(rGap);
+                }, now);
+            }
+            return;
+        }
+        boolean zNow = z && (spamZAt == null || now - spamZAt >= c.zMs());
+        long gap = asas.keyGapMs();
+        KeyCode slot = KeyCode.valueOf(attack.slotKey());
+        boolean barOnChange = asas.barKeyOnChange();
+        boolean queued = offer(tag + "-cancel", queue, steps -> {
+            if (zNow) {
+                input.tap(KeyCode.Z);
+                steps.pause(gap);
+            }
+            selectBar(attack, barOnChange);
+            ActionSteps.abortIfInterrupted();
+            input.tap(slot);
+            steps.pause(c.skillToRMs());
+            for (int i = 0; i < c.rCount(); i++) {
+                if (i > 0) steps.pause(c.rGapMs());
+                input.tap(KeyCode.R);
+            }
+        }, now);
+        if (queued) {
+            cancelAt = now + (zNow ? gap : 0);
+            if (zNow) spamZAt = now;
+        }
+    }
+
+    private boolean cancelReady(AsasConfig asas, ComboStyle.Cancel c, Snapshot snapshot, long since) {
+        java.util.OptionalDouble icon = readable(asas, c.attack())
+                ? snapshot.bar(SLOT_PROBE + c.attack().slotKey()) : java.util.OptionalDouble.empty();
+        if (icon.isEmpty()) return since >= c.cycleMs();
+        if (since >= c.cycleMs() * CANCEL_ICON_MAX_CYCLES) return true;
+        return since >= CANCEL_ICON_MIN_MS && icon.getAsDouble() >= asas.readyThreshold();
     }
 
     /**

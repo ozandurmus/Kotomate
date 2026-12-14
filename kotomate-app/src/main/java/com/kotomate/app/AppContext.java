@@ -706,7 +706,13 @@ public class AppContext {
         ProfileConfig.AsasConfig a = meleeCombo();
         Map<String, CapturedFrame> samples = slotSamples();
         if (a.active() && a.readCooldown() && a.barCalibrated()) {
-            for (ProfileConfig.SkillSlot s : a.skills()) {
+            List<ProfileConfig.SkillSlot> read = new ArrayList<>(a.skills());
+            ProfileConfig.WarriorConfig w = profile.warrior();
+            // "Animasyon iptal" waits for its attack skill's icon, which need not be in the priority list.
+            if (warriorSelected() && w.cancel().on()) {
+                read.add(new ProfileConfig.SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true));
+            }
+            for (ProfileConfig.SkillSlot s : read) {
                 if (!s.enabled() || !s.barKey().equals(a.readBar())) continue;
                 CapturedFrame sample = samples.get(s.slotKey());
                 ProfileConfig.Point2D c = a.slotCenter(s.slotKey());

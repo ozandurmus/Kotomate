@@ -410,4 +410,81 @@ class WarriorComboTest {
         assertEquals(List.of("1"), one.detect().groups());
         assertEquals(List.of("1", ""), one.withBuffs(w.buffs()).detect().groups());
     }
+    private static WarriorConfig cancel(boolean read, int r, boolean rWait) {
+        return spam(false, 100, 150, 0).withCombo(combo(List.of(), false, 100, 450, read))
+                .withCancel(new ProfileConfig.AnimCancel(true, 60, r, 40, 850, rWait));
+    }
+
+    @Test
+    void animationCancelIsSkillThenDelayThenR() {
+        RecordingInput in = new RecordingInput();
+        List<Long> waits = new ArrayList<>();
+        WarriorConfig w = cancel(false, 2, false);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, waits::add);
+        ActionQueue q = new ActionQueue(8);
+        // "3RR": skill, 60 ms, R, 40 ms, R.
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.R, KeyCode.R), turn(m, in, q, snap(0)));
+        assertEquals(List.of(60L, 40L), waits);
+        assertEquals(new ProfileConfig.AnimCancel(true, 60, 2, 40, 850, false), w.cancel());
+    }
+
+    @Test
+    void withoutIconTheNextSkillWaitsForTheCycleTime() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = cancel(false, 1, false);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(0)));
+        assertEquals(List.of(), turn(m, in, q, snap(400)));
+        assertEquals(List.of(), turn(m, in, q, snap(849)));
+        assertEquals(List.of(KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(850)));
+    }
+
+    @Test
+    void withTheIconReadTheSkillGoesAsSoonAsItIsBrightAgain() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = cancel(true, 1, true);
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertTrue(turn(m, in, q, icons(0, Map.of("DIGIT_3", 0.97))).contains(KeyCode.DIGIT_3));
+        // Still bright right after the press: not trusted yet; R while waiting.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(100, Map.of("DIGIT_3", 0.97))));
+        // Dark: wait (R).
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(400, Map.of("DIGIT_3", 0.20))));
+        // Bright again before the 850 ms fallback: pressed now.
+        assertEquals(List.of(KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, icons(600, Map.of("DIGIT_3", 0.97))));
+        // Dark for too long (3 cycles): pressed anyway.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(2_000, Map.of("DIGIT_3", 0.20))));
+        assertTrue(turn(m, in, q, icons(3_150, Map.of("DIGIT_3", 0.20))).contains(KeyCode.DIGIT_3));
+    }
+
+    @Test
+    void yereVurAndBuffsStillWorkInAnimationCancel() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = cancel(false, 1, false).withBuffs(
+                List.of(new SkillSlot("Gain", "F3", "DIGIT_2", 600_000, true)));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, snap(0)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(500)));
+        m.requestSequence();
+        assertEquals(List.of(KeyCode.F2, KeyCode.DIGIT_0, KeyCode.DIGIT_9), turn(m, in, q, snap(900)));
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_3, KeyCode.R), turn(m, in, q, snap(1_400)));
+    }
+
+    @Test
+    void animationCancelSettingsSurviveSaveAndLoadAndAreClamped(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("profile.properties");
+        WarriorConfig w = cancel(true, 2, true).withCancel(new ProfileConfig.AnimCancel(true, 90, 2, 30, 900, true));
+        ProfileConfig.save(ProfileConfig.defaultProfile().withWarrior(w), file);
+        assertEquals(w, ProfileConfig.load(file).warrior());
+        ProfileConfig.AnimCancel c = new ProfileConfig.AnimCancel(true, 9_999, 0, -1, 10, false);
+        assertEquals(500, c.skillToRMs());
+        assertEquals(1, c.rCount());
+        assertEquals(0, c.rGapMs());
+        assertEquals(200, c.cycleMs());
+        ProfileConfig.AnimCancel d = ProfileConfig.defaultWarriorConfig().cancel();
+        assertFalse(d.on());
+        assertEquals(new ProfileConfig.AnimCancel(false, 60, 1, 40, 850, false), d);
+    }
 }

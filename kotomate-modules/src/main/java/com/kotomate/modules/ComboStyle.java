@@ -25,11 +25,21 @@ import java.util.List;
  *                     the buff area); a buff with such a reading is pressed when its icon is missing, not on its
  *                     timer. Null: timers only
  * @param buffThreshold similarity from which a buff icon counts as shown
+ * @param cancel       non-null: "Animasyon iptal" turns (wins over {@code spam})
  */
 public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle,
                          List<SkillSlot> buffs, long buffLeadMs, Spam spam, List<SkillSlot> sequence,
                          long sequenceGapMs, long sequenceEveryMs, List<String> buffGroups, String buffProbe,
-                         double buffThreshold) {
+                         double buffThreshold, Cancel cancel) {
+    /**
+     * One attack skill, {@code skillToRMs} later R {@code rCount} times {@code rGapMs} apart, then the next skill
+     * press once the skill is ready again (its icon when read, else {@code cycleMs} after the press); Z (when on)
+     * at most every {@code zMs}.
+     */
+    public record Cancel(SkillSlot attack, long skillToRMs, int rCount, long rGapMs, long cycleMs,
+                         boolean rWhileWaiting, long zMs) {
+    }
+
     /** One attack skill pressed every {@code skillMs}, R every {@code rMs}, Z (when on) every {@code zMs}. */
     public record Spam(SkillSlot attack, long skillMs, long rMs, long zMs) {
         public Spam {
@@ -51,9 +61,16 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
     }
 
     public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
+                      long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs,
+                      List<String> buffGroups, String buffProbe, double buffThreshold) {
+        this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
+                sequenceEveryMs, buffGroups, buffProbe, buffThreshold, null);
+    }
+
+    public ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boolean rWhenIdle, List<SkillSlot> buffs,
                       long buffLeadMs, Spam spam, List<SkillSlot> sequence, long sequenceGapMs, long sequenceEveryMs) {
         this(rBeforeSkill, rAfterSkill, rGapMs, rWhenIdle, buffs, buffLeadMs, spam, sequence, sequenceGapMs,
-                sequenceEveryMs, List.of(), null, 1.0);
+                sequenceEveryMs, List.of(), null, 1.0, null);
     }
 
     /** Group of buff {@code i} ("" = none). */
@@ -86,14 +103,19 @@ public record ComboStyle(boolean rBeforeSkill, int rAfterSkill, long rGapMs, boo
     public static final String WARRIOR_BUFF_PROBE = "warrior.buff.";
 
     /**
-     * Warrior: either the attack skill and R spammed at their own rates, or (Z,) skill then R {@code rCount} times
-     * {@code rGapMs} apart; timed buffs and the "Yere Vur" sequence in both modes.
+     * Warrior: "Animasyon iptal" (skill, R to cancel, wait until ready), the attack skill and R spammed at their own
+     * rates, or (Z,) skill then R {@code rCount} times {@code rGapMs} apart; buffs and the "Yere Vur" sequence in
+     * every mode.
      */
     public static ComboStyle warrior(WarriorConfig w) {
-        Spam spam = w.spamMode() ? new Spam(new SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true),
-                w.spamSkillMs(), w.spamRMs(), w.spamZMs()) : null;
+        SkillSlot attack = new SkillSlot("Atak", w.attackBar(), w.attackSlot(), 0, true);
+        var c = w.cancel();
+        Cancel cancel = c.on() ? new Cancel(attack, c.skillToRMs(), c.rCount(), c.rGapMs(), c.cycleMs(),
+                c.rWhileWaiting(), w.spamZMs()) : null;
+        Spam spam = cancel == null && w.spamMode() ? new Spam(attack, w.spamSkillMs(), w.spamRMs(), w.spamZMs())
+                : null;
         return new ComboStyle(false, w.rCount(), w.rGapMs(), w.rSpamIdle(), w.buffs(), WarriorConfig.BUFF_LEAD_MS,
                 spam, w.yereVur(), w.yereVurGapMs(), w.yereVurEveryS() * 1_000L, w.detect().groups(),
-                WARRIOR_BUFF_PROBE, w.detect().threshold());
+                WARRIOR_BUFF_PROBE, w.detect().threshold(), cancel);
     }
 }

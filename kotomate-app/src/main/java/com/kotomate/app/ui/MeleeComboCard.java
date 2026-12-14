@@ -76,7 +76,18 @@ final class MeleeComboCard {
     private final BiConsumer<String, Consumer<PointPick>> pickPoint;
     private static final String MODE_SPAM = "Tek skill spam (ADSE tarzı)";
     private static final String MODE_LIST = "Öncelik listesi";
-    private final ComboBox<String> mode = combo(List.of(MODE_SPAM, MODE_LIST));
+    private static final String MODE_CANCEL = "Animasyon iptal (3R)";
+    private final ComboBox<String> mode = combo(List.of(MODE_SPAM, MODE_CANCEL, MODE_LIST));
+    private final TextField cancelDelay = new TextField();
+    private final TextField cancelR = new TextField();
+    private final TextField cancelRGap = new TextField();
+    private final TextField cancelCycle = new TextField();
+    private final CheckBox cancelRWait = new CheckBox("Beklerken R vur");
+    private final List<Node> cancelOnly = new ArrayList<>();
+    /** Shown in the spam and the animation-cancel mode (one attack skill). */
+    private final List<Node> attackModes = new ArrayList<>();
+    /** Shown in the list and the animation-cancel mode (skill bar icon reading). */
+    private final List<Node> readModes = new ArrayList<>();
     private final ComboBox<String> attackBar = combo(BAR_KEYS);
     private final ComboBox<String> attackSlot = combo(SLOTS);
     private final TextField spamSkill = new TextField();
@@ -218,11 +229,27 @@ final class MeleeComboCard {
             Label spamHelp = muted("Tek skill spam: seçilen atak skilline ve R'ye kendi hızlarında sürekli basar "
                     + "(ADSE: skill 1-10 ms, R 10-30 ms). Bar değişirse (pot vb.) atak barına geri döner.");
             spamHelp.setWrapText(true);
-            Node spamRow = row(10, new Label("Atak skili"), attackBar, attackSlot, new Label("Skill basma ms"),
-                    spamSkill, new Label("R basma ms"), spamR);
+            Node attackRow = row(10, new Label("Atak skili"), attackBar, attackSlot);
+            Node spamRow = row(10, new Label("Skill basma ms"), spamSkill, new Label("R basma ms"), spamR);
             Node zRow = row(10, z, new Label("Z basma ms"), spamZ, muted("(\"Skillden önce Z\" açıkken)"));
+            for (TextField t : List.of(cancelDelay, cancelR, cancelRGap, cancelCycle)) {
+                onCommit(t, commit);
+                t.setPrefColumnCount(5);
+            }
+            cancelRWait.setOnAction(e -> commit.run());
+            Label cancelHelp = muted("Animasyon iptal: skill basılır, \"Skill→R gecikmesi\" sonra R basılır ve "
+                    + "skill animasyonu kesilir (R sayısı 1 = 3R, 2 = 3RR). Sonra skill tekrar hazır olana kadar "
+                    + "beklenir: skill barı okunuyorsa (aşağıda bar seçili, ikonlar öğrenilmiş, atak skili okunan "
+                    + "barda) ikon parlayınca, değilse \"Tur süresi\" dolunca.");
+            cancelHelp.setWrapText(true);
+            Node cancelRow = row(10, new Label("Skill→R gecikmesi ms"), cancelDelay, muted("(0-500)"),
+                    new Label("R sayısı"), cancelR, new Label("R arası ms"), cancelRGap);
+            Node cancelRow2 = row(10, new Label("Tur süresi ms"), cancelCycle,
+                    muted("(ikon okunmazsa; en az 200)"), cancelRWait);
             spamOnly.addAll(List.of(spamHelp, spamRow));
-            parts.addAll(List.of(spamHelp, spamRow, zRow));
+            cancelOnly.addAll(List.of(cancelHelp, cancelRow, cancelRow2));
+            attackModes.add(attackRow);
+            parts.addAll(List.of(spamHelp, cancelHelp, attackRow, spamRow, cancelRow, cancelRow2, zRow));
             Node timing = row(10, new Label("Tuş arası ms"), gap, new Label("Skiller arası ms"), wait,
                     muted("(en az " + WarriorConfig.MIN_SKILL_WAIT_MS + ")"));
             Node rRow = row(10, new Label("Skill sonrası R sayısı"), rCount, muted("(0-" + WarriorConfig.MAX_R + ")"),
@@ -245,7 +272,10 @@ final class MeleeComboCard {
         parts.add(readBox);
         parts.add(rows);
         parts.add(skillButtons);
-        if (warrior) listOnly.addAll(List.of(readBox, rows, skillButtons));
+        if (warrior) {
+            listOnly.addAll(List.of(rows, skillButtons));
+            readModes.add(readBox);
+        }
         {
             Label detectHelp = muted("Buff algılama (ADSE gibi): \"Buff Alanı Seç\" ile ekranın buff ikonlarının "
                     + "çıktığı yeri seç (sol üst, sonra sağ alt köşe). Buff açıkken satırındaki \"İkonu Öğren\" ile "
@@ -388,13 +418,19 @@ final class MeleeComboCard {
 
     private void applyMode() {
         boolean spam = MODE_SPAM.equals(mode.getValue());
-        for (Node n : spamOnly) {
-            n.setVisible(spam);
-            n.setManaged(spam);
-        }
-        for (Node n : listOnly) {
-            n.setVisible(!spam);
-            n.setManaged(!spam);
+        boolean cancel = MODE_CANCEL.equals(mode.getValue());
+        boolean list = !spam && !cancel;
+        show(spamOnly, spam);
+        show(cancelOnly, cancel);
+        show(listOnly, list);
+        show(attackModes, spam || cancel);
+        show(readModes, list || cancel);
+    }
+
+    private static void show(List<Node> nodes, boolean v) {
+        for (Node n : nodes) {
+            n.setVisible(v);
+            n.setManaged(v);
         }
     }
 
@@ -416,7 +452,12 @@ final class MeleeComboCard {
 
     void showWarrior(WarriorConfig w) {
         show(w.combo());
-        mode.setValue(w.spamMode() ? MODE_SPAM : MODE_LIST);
+        mode.setValue(w.cancel().on() ? MODE_CANCEL : w.spamMode() ? MODE_SPAM : MODE_LIST);
+        cancelDelay.setText(Long.toString(w.cancel().skillToRMs()));
+        cancelR.setText(Integer.toString(w.cancel().rCount()));
+        cancelRGap.setText(Long.toString(w.cancel().rGapMs()));
+        cancelCycle.setText(Long.toString(w.cancel().cycleMs()));
+        cancelRWait.setSelected(w.cancel().rWhileWaiting());
         attackBar.setValue(w.attackBar());
         attackSlot.setValue(slotLabel(w.attackSlot()));
         spamSkill.setText(Long.toString(w.spamSkillMs()));
@@ -476,7 +517,12 @@ final class MeleeComboCard {
                 seqKey.getText() == null ? cur.yereVurKey() : seqKey.getText().strip(),
                 (int) parseD(seqEvery.getText(), cur.yereVurEveryS()),
                 readBuffs(cur.buffConfig()).detect(),
-                toggleKey.getText() == null ? cur.toggleKey() : toggleKey.getText().strip());
+                toggleKey.getText() == null ? cur.toggleKey() : toggleKey.getText().strip(),
+                new com.kotomate.core.config.ProfileConfig.AnimCancel(MODE_CANCEL.equals(mode.getValue()),
+                        (long) parseD(cancelDelay.getText(), cur.cancel().skillToRMs()),
+                        (int) parseD(cancelR.getText(), cur.cancel().rCount()),
+                        (long) parseD(cancelRGap.getText(), cur.cancel().rGapMs()),
+                        (long) parseD(cancelCycle.getText(), cur.cancel().cycleMs()), cancelRWait.isSelected()));
     }
 
     /** The buff section as the class' buffs; {@code cur} gives the buff area (set by its own button). */

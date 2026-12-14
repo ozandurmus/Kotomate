@@ -1111,11 +1111,14 @@ public final class ProfileConfig {
      * @param detect    buff detection: a buff whose icon was learned is pressed when its icon is missing from the
      *                  buff area (instead of on its timer); groups as in {@link BuffDetect}
      * @param toggleKey global hotkey that switches "Farm Aktif" (e.g. "X1" = mouse side button; empty: none)
+     * @param cancel    "Animasyon iptal (3R)" mode (when on it wins over {@code spamMode}): the attack skill, R
+     *                  right after it to cancel the animation, then wait until the skill is ready again
      */
     public record WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
                                 boolean spamMode, String attackBar, String attackSlot, long spamSkillMs,
                                 long spamRMs, long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs,
-                                String yereVurKey, int yereVurEveryS, BuffDetect detect, String toggleKey) {
+                                String yereVurKey, int yereVurEveryS, BuffDetect detect, String toggleKey,
+                                AnimCancel cancel) {
         public static final int MAX_R = 3;
         public static final long MIN_SKILL_WAIT_MS = 250;
         public static final long BUFF_LEAD_MS = 500;
@@ -1139,6 +1142,21 @@ public final class ProfileConfig {
             if (detect == null) detect = new BuffDetect(null, BuffDetect.DEFAULT_THRESHOLD, List.of());
             detect = detect.alignedTo(buffs.size());
             toggleKey = toggleKey == null ? "" : toggleKey.strip();
+            if (cancel == null) cancel = AnimCancel.DEFAULT;
+        }
+
+        public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
+                             boolean spamMode, String attackBar, String attackSlot, long spamSkillMs, long spamRMs,
+                             long spamZMs, List<SkillSlot> yereVur, long yereVurGapMs, String yereVurKey,
+                             int yereVurEveryS, BuffDetect detect, String toggleKey) {
+            this(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot, spamSkillMs, spamRMs,
+                    spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey, null);
+        }
+
+        public WarriorConfig withCancel(AnimCancel v) {
+            return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
+                    toggleKey, v);
         }
 
         public WarriorConfig(AsasConfig combo, int rCount, long rGapMs, boolean rSpamIdle, List<SkillSlot> buffs,
@@ -1157,12 +1175,12 @@ public final class ProfileConfig {
 
         public WarriorConfig withSpam(boolean mode, String bar, String slot, long skillMs, long rMs, long zMs) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, mode, bar, slot, skillMs, rMs, zMs,
-                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey);
+                    yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, toggleKey, cancel);
         }
 
         public WarriorConfig withYereVur(List<SkillSlot> seq, long gapMs, String key, int everyS) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS, detect, toggleKey);
+                    spamSkillMs, spamRMs, spamZMs, seq, gapMs, key, everyS, detect, toggleKey, cancel);
         }
 
         public boolean active() {
@@ -1171,12 +1189,14 @@ public final class ProfileConfig {
 
         public WarriorConfig withDetect(BuffDetect v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, v, toggleKey);
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, v, toggleKey,
+                    cancel);
         }
 
         public WarriorConfig withToggleKey(String v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
-                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, v);
+                    spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect, v,
+                    cancel);
         }
 
         /** The buff list and its detection as one value (same type as the assassin's). */
@@ -1196,7 +1216,7 @@ public final class ProfileConfig {
         public WarriorConfig withCombo(AsasConfig v) {
             return new WarriorConfig(v, rCount, rGapMs, rSpamIdle, buffs, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
-                    toggleKey);
+                    toggleKey, cancel);
         }
 
         public WarriorConfig withActive(boolean v) {
@@ -1206,7 +1226,29 @@ public final class ProfileConfig {
         public WarriorConfig withBuffs(List<SkillSlot> v) {
             return new WarriorConfig(combo, rCount, rGapMs, rSpamIdle, v, spamMode, attackBar, attackSlot,
                     spamSkillMs, spamRMs, spamZMs, yereVur, yereVurGapMs, yereVurKey, yereVurEveryS, detect,
-                    toggleKey);
+                    toggleKey, cancel);
+        }
+    }
+
+    /**
+     * Warrior "Animasyon iptal (3R)" (LordFanius video): press the attack skill, wait {@code skillToRMs}, press R
+     * {@code rCount} times {@code rGapMs} apart (the R hit cancels the skill animation), then wait until the skill
+     * is ready again: by its icon when the skill bar icons are read, else {@code cycleMs} after the skill press.
+     * Measured from a combat log: one skill+R cycle is about 850 ms, the R hit lands 0-100 ms after the skill.
+     *
+     * @param rWhileWaiting keep hitting R while waiting for the skill
+     */
+    public record AnimCancel(boolean on, long skillToRMs, int rCount, long rGapMs, long cycleMs,
+                             boolean rWhileWaiting) {
+        public static final long MAX_SKILL_TO_R_MS = 500;
+        public static final long MIN_CYCLE_MS = 200;
+        public static final AnimCancel DEFAULT = new AnimCancel(false, 60, 1, 40, 850, false);
+
+        public AnimCancel {
+            skillToRMs = Math.max(0, Math.min(MAX_SKILL_TO_R_MS, skillToRMs));
+            rCount = Math.max(1, Math.min(WarriorConfig.MAX_R, rCount));
+            rGapMs = Math.max(0, rGapMs);
+            cycleMs = Math.max(MIN_CYCLE_MS, cycleMs);
         }
     }
 
@@ -1747,6 +1789,13 @@ public final class ProfileConfig {
         p.setProperty("warrior.yereVurKey", w.yereVurKey());
         p.setProperty("warrior.yereVurEveryS", Integer.toString(w.yereVurEveryS()));
         p.setProperty("warrior.toggleKey", w.toggleKey());
+        AnimCancel c = w.cancel();
+        p.setProperty("warrior.cancel.on", Boolean.toString(c.on()));
+        p.setProperty("warrior.cancel.skillToRMs", Long.toString(c.skillToRMs()));
+        p.setProperty("warrior.cancel.rCount", Integer.toString(c.rCount()));
+        p.setProperty("warrior.cancel.rGapMs", Long.toString(c.rGapMs()));
+        p.setProperty("warrior.cancel.cycleMs", Long.toString(c.cycleMs()));
+        p.setProperty("warrior.cancel.rWhileWaiting", Boolean.toString(c.rWhileWaiting()));
         p.setProperty("warrior.yereVur.count", Integer.toString(w.yereVur().size()));
         for (int i = 0; i < w.yereVur().size(); i++) {
             SkillSlot s = w.yereVur().get(i);
@@ -1818,7 +1867,13 @@ public final class ProfileConfig {
                 p.getProperty("warrior.yereVurKey", d.yereVurKey()),
                 getInt(p, "warrior.yereVurEveryS", d.yereVurEveryS()),
                 bc.detect(),
-                p.getProperty("warrior.toggleKey", d.toggleKey()));
+                p.getProperty("warrior.toggleKey", d.toggleKey()),
+                new AnimCancel(getBool(p, "warrior.cancel.on", d.cancel().on()),
+                        getLong(p, "warrior.cancel.skillToRMs", d.cancel().skillToRMs()),
+                        getInt(p, "warrior.cancel.rCount", d.cancel().rCount()),
+                        getLong(p, "warrior.cancel.rGapMs", d.cancel().rGapMs()),
+                        getLong(p, "warrior.cancel.cycleMs", d.cancel().cycleMs()),
+                        getBool(p, "warrior.cancel.rWhileWaiting", d.cancel().rWhileWaiting())));
     }
 
     private static void writeRoute(Properties p, RouteConfig r) {
