@@ -66,6 +66,7 @@ final class MeleeComboCard {
     private final TextField rCount = new TextField();
     private final TextField rGap = new TextField();
     private final CheckBox rIdle = new CheckBox("Hazır skill yokken R vur");
+    private final CheckBox minorLink = new CheckBox("Minör ile birlikte başlat/durdur");
     private final VBox buffRows = new VBox(6);
     private final List<SkillSlot> buffModel = new ArrayList<>();
     private final List<String> groupModel = new ArrayList<>();
@@ -188,6 +189,12 @@ final class MeleeComboCard {
         List<Node> parts = new ArrayList<>();
         parts.add(title(titleText));
         parts.add(help);
+        minorLink.setOnAction(e -> {
+            if (refreshing.getAsBoolean()) return;
+            Profile p = ctx.profile();
+            push.accept(p.withSupply(p.supply().withMinorWithFarm(minorLink.isSelected())));
+        });
+        parts.add(row(10, minorLink, muted("(Farm Aktif açılınca Minör pot da açılır, kapanınca kapanır)")));
         if (warrior) {
             onCommit(rCount, commit);
             onCommit(rGap, commit);
@@ -343,6 +350,11 @@ final class MeleeComboCard {
     void setVisible(boolean v) {
         node.setVisible(v);
         node.setManaged(v);
+    }
+
+    /** The shared "start / stop the minor potion with the farm" option (inside the page's refresh). */
+    void showMinorLink(boolean on) {
+        minorLink.setSelected(on);
     }
 
     /** Copies the class' settings into the controls (inside the page's refresh). */

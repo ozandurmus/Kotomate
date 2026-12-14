@@ -155,6 +155,8 @@ public final class FarmView extends ProfileView {
         asasCard.show(p.asas());
         asasCard.showBuffs(p.asasBuffs());
         warriorCard.showWarrior(p.warrior());
+        asasCard.showMinorLink(p.supply().minorWithFarm());
+        warriorCard.showMinorLink(p.supply().minorWithFarm());
         int learned = ctx.asasSlotsLearned();
         boolean w = p.warrior().active() && !p.asas().active();
         asasCard.showBarState(p.asas(), w ? 0 : learned);

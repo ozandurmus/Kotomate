@@ -491,16 +491,29 @@ public final class ProfileConfig {
      * Potion supply: a third "Minör" potion (HP threshold, only while MP is at least {@code minorMinMp}), the
      * out-of-potions check (bar stays low although pots are pressed) with its action, automatic town at an HP
      * level, and how town is done (a skill-bar slot such as a town scroll, then an optional click e.g. on the
-     * town button).
+     * town button). With {@code minorWithFarm} the melee farm (Asas, Warrior) switches the minor potion on and off
+     * together with "Farm Aktif".
      */
     public record SupplyConfig(PotConfig minor, double minorMinMp, boolean potOutCheck, PotOutAction potOutAction,
                                boolean autoTown, double autoTownHp, String townBarKey, String townSlotKey,
-                               Point2D townClick) {
+                               Point2D townClick, boolean minorWithFarm) {
         public SupplyConfig {
             if (minor == null) minor = new PotConfig(false, "F1", "DIGIT_8", 0.80, 600, true);
             if (potOutAction == null) potOutAction = PotOutAction.WARN;
             if (townBarKey == null || townBarKey.isBlank()) townBarKey = "F1";
             if (townSlotKey == null) townSlotKey = "";
+        }
+
+        public SupplyConfig(PotConfig minor, double minorMinMp, boolean potOutCheck, PotOutAction potOutAction,
+                            boolean autoTown, double autoTownHp, String townBarKey, String townSlotKey,
+                            Point2D townClick) {
+            this(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey, townSlotKey,
+                    townClick, false);
+        }
+
+        public SupplyConfig withMinorWithFarm(boolean v) {
+            return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey,
+                    townSlotKey, townClick, v);
         }
 
         public boolean townReady() {
@@ -509,27 +522,27 @@ public final class ProfileConfig {
 
         public SupplyConfig withMinor(PotConfig v, double minMp) {
             return new SupplyConfig(v, minMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey,
-                    townSlotKey, townClick);
+                    townSlotKey, townClick, minorWithFarm);
         }
 
         public SupplyConfig withPotOut(boolean on, PotOutAction action) {
             return new SupplyConfig(minor, minorMinMp, on, action, autoTown, autoTownHp, townBarKey, townSlotKey,
-                    townClick);
+                    townClick, minorWithFarm);
         }
 
         public SupplyConfig withAutoTown(boolean on, double hp) {
             return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, on, hp, townBarKey, townSlotKey,
-                    townClick);
+                    townClick, minorWithFarm);
         }
 
         public SupplyConfig withTownKeys(String bar, String slot) {
             return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, bar, slot,
-                    townClick);
+                    townClick, minorWithFarm);
         }
 
         public SupplyConfig withTownClick(Point2D v) {
             return new SupplyConfig(minor, minorMinMp, potOutCheck, potOutAction, autoTown, autoTownHp, townBarKey,
-                    townSlotKey, v);
+                    townSlotKey, v, minorWithFarm);
         }
     }
 
@@ -1882,6 +1895,7 @@ public final class ProfileConfig {
         p.setProperty("supply.town.bar", s.townBarKey());
         p.setProperty("supply.town.slot", s.townSlotKey());
         writePoint(p, "supply.town.click", s.townClick());
+        p.setProperty("supply.minorWithFarm", Boolean.toString(s.minorWithFarm()));
     }
 
     private static SupplyConfig readSupply(Properties p, SupplyConfig d) {
@@ -1895,7 +1909,7 @@ public final class ProfileConfig {
                 d.minorMinMp()), getBool(p, "supply.potOut", d.potOutCheck()), action,
                 getBool(p, "supply.autoTown", d.autoTown()), getDouble(p, "supply.autoTownHp", d.autoTownHp()),
                 p.getProperty("supply.town.bar", d.townBarKey()), p.getProperty("supply.town.slot", d.townSlotKey()),
-                readPoint(p, "supply.town.click"));
+                readPoint(p, "supply.town.click"), getBool(p, "supply.minorWithFarm", d.minorWithFarm()));
     }
 
     private static void writeSafety(Properties p, SafetyConfig s) {

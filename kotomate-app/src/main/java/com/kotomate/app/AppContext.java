@@ -371,6 +371,7 @@ public class AppContext {
     public synchronized void updateProfile(ProfileConfig.Profile updated) {
         if (updated == null) throw new IllegalArgumentException("profile must not be null");
         ProfileConfig.Profile old = this.profile;
+        updated = linkMinor(old, updated);
         this.profile = updated;
         persist(updated);
         this.barSpecs = List.of(updated.hpBar(), updated.mpBar());
@@ -383,6 +384,21 @@ public class AppContext {
         if (!old.warrior().yereVurKey().equals(updated.warrior().yereVurKey())) syncYereVurHotkey();
         if (!old.warrior().toggleKey().equals(updated.warrior().toggleKey())) syncToggleHotkey();
         notifyProfile(updated);
+    }
+
+    /**
+     * "Minör ile birlikte başlat/durdur": while a melee class (Asas, Warrior) is picked and the option is on, switching
+     * "Farm Aktif" on or off switches the minor potion the same way.
+     */
+    public static ProfileConfig.Profile linkMinor(ProfileConfig.Profile old, ProfileConfig.Profile updated) {
+        ProfileConfig.SupplyConfig s = updated.supply();
+        boolean melee = updated.asas().active() || updated.warrior().active();
+        boolean farmOn = updated.farm().enabled();
+        if (!s.minorWithFarm() || !melee || old.farm().enabled() == farmOn || s.minor().enabled() == farmOn) {
+            return updated;
+        }
+        Log.info("AppContext", "Minör farm ile birlikte " + (farmOn ? "açıldı" : "kapandı"));
+        return updated.withSupply(s.withMinor(s.minor().withEnabled(farmOn), s.minorMinMp()));
     }
 
     /** HP/MP bar bölgesini seçimden öğren, PNG kaydet, profili güncelle. */
