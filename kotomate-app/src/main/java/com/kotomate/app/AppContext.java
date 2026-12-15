@@ -249,6 +249,7 @@ public class AppContext {
         this.dryRunInput.setDryRun(loaded.safety().dryRun());
         this.blackBox = new BlackBoxRecorder(() -> profile.safety().blackBox());
         this.blackBox.install();
+        combatLog.setLineSink(this::writeCombatLine);
         this.notifier = new Notifier(() -> profile.safety());
         this.barSpecs = List.of(loaded.hpBar(), loaded.mpBar());
         loadMobRefs(loaded);
@@ -779,6 +780,15 @@ public class AppContext {
         return "Arama alanı kaydedildi";
     }
 
+    /** A background chest search result older than this is not used (the camera may have moved). */
+    static final long LOOT_SCAN_FRESH_MS = 1_500;
+
+    private record TimedCandidate(LootModule.Candidate candidate, long atMs) {
+    }
+
+    private final AtomicBoolean lootScanBusy = new AtomicBoolean();
+    private volatile TimedCandidate lootScanResult;
+
     private LootModule.Eyes lootEyes() {
         return new LootModule.Eyes() {
             @Override
@@ -786,12 +796,33 @@ public class AppContext {
                 return lootSlotSample != null && !lootChestSamples.isEmpty();
             }
 
+            /**
+             * The chest search (a few hundred ms with large chest pictures) runs on its own thread, so the main
+             * loop, and with it the combo, never waits for it: each call starts a search when none is running and
+             * returns the newest finished result once, if it is at most {@link #LOOT_SCAN_FRESH_MS} old.
+             */
             @Override
             public LootModule.Candidate bestChest() {
-                ChestSeen seen = scanChestSeen(false);
-                if (seen == null || seen.chest() == null) return null;
-                LootVision.Chest c = seen.chest();
-                return new LootModule.Candidate(new ProfileConfig.Point2D(c.x(), c.y()), c.score(), seen.crop());
+                long now = System.currentTimeMillis();
+                if (lootScanBusy.compareAndSet(false, true)) {
+                    Thread.ofVirtual().start(() -> {
+                        try {
+                            ChestSeen seen = scanChestSeen(false);
+                            LootVision.Chest c = seen == null ? null : seen.chest();
+                            lootScanResult = c == null ? null : new TimedCandidate(new LootModule.Candidate(
+                                    new ProfileConfig.Point2D(c.x(), c.y()), c.score(), seen.crop()),
+                                    System.currentTimeMillis());
+                        } catch (RuntimeException e) {
+                            Log.warn("Oto Loot", "sandık arama hatası: " + e.getMessage());
+                        } finally {
+                            lootScanBusy.set(false);
+                        }
+                    });
+                }
+                TimedCandidate r = lootScanResult;
+                if (r == null || now - r.atMs() > LOOT_SCAN_FRESH_MS) return null;
+                lootScanResult = null; // used once
+                return r.candidate();
             }
 
             @Override
@@ -1099,6 +1130,161 @@ public class AppContext {
         m.put(COMBAT_PROBE + "sekme", (double) (st.sekme() + st.failed()));
         return m;
     }
+
+    // ---- Oto-ayar: trial-and-measure search of the combo timings ---------------------------------
+
+    /** Each trial starts measuring this long after its values were set (the old rhythm has to end first). */
+    static final long TUNE_WARMUP_MS = 3_000;
+    /** A trial with fewer skill uses than this measured nothing (no mob around): it is run again. */
+    static final int TUNE_MIN_USES = 5;
+
+    /** What the "Oto-ayar" panel shows. */
+    public record TuneStatus(boolean active, boolean done, String phase, long trialLeftMs, String currentValues,
+                             String bestValues, List<com.kotomate.modules.combatlog.ComboTuner.Trial> trials,
+                             String message, List<com.kotomate.modules.combatlog.ComboTuner.Knob> knobs) {
+    }
+
+    private com.kotomate.modules.combatlog.ComboTuner tuner;
+    private Melee tuneClass;
+    private List<com.kotomate.modules.combatlog.ComboTuner.Knob> tuneKnobs = List.of();
+    private com.kotomate.modules.combatlog.ComboStats.Snapshot trialStartSnap;
+    private long trialStartMs = -1;
+    private long tuneTrialMs = 25_000;
+    private long lastTuneTickMs;
+    private String tuneMessage = "";
+
+    /**
+     * Starts the search for the farm that is set up (Asas or Warrior, combat log on and its area set). Each trial
+     * runs {@code trialS} seconds of farming; {@code sekmeLimitPercent} is the highest acceptable sekme + failed
+     * rate. The values are tried live (saved in the profile); {@link #stopTune} puts the starting ones back,
+     * {@link #applyTune} keeps the best.
+     */
+    public synchronized String startTune(double sekmeLimitPercent, int trialS) {
+        Melee m = meleeSelected();
+        if (m != Melee.ASAS && m != Melee.WARRIOR) return "Oto-ayar sadece Asas ve Warrior farmında çalışır";
+        if (!combatLogConfig.ready()) return "Önce Kombo Ölçümü'nü aç ve log alanını seç";
+        if (tuner != null && !tuner.done()) return "Oto-ayar zaten çalışıyor";
+        List<com.kotomate.modules.combatlog.ComboTuner.Knob> knobs = ComboTuneTarget.knobs(profile, m);
+        if (knobs.isEmpty()) return "Bu modda ayarlanacak süre yok (Tek skill spam)";
+        tuneKnobs = knobs;
+        tuneClass = m;
+        tuner = new com.kotomate.modules.combatlog.ComboTuner(knobs, ComboTuneTarget.values(profile, m),
+                Math.max(0, sekmeLimitPercent) / 100.0, TUNE_MIN_USES);
+        tuneTrialMs = Math.max(10, trialS) * 1_000L;
+        trialStartMs = -1;
+        trialStartSnap = null;
+        tuneMessage = "Başladı: farm çalışırken her deneme " + tuneTrialMs / 1000 + " sn sürer";
+        Log.info("Oto-ayar", tuneMessage + " (" + ComboTuneTarget.describe(knobs, tuner.current()) + ")");
+        return tuneMessage;
+    }
+
+    /** "Durdur": the search ends and the values it started from are put back. */
+    public synchronized String stopTune() {
+        if (tuner == null) return "Oto-ayar çalışmıyor";
+        updateProfile(ComboTuneTarget.apply(profile, tuneClass, tuner.original()));
+        tuner = null;
+        tuneMessage = "Durduruldu, eski değerler geri yüklendi";
+        Log.info("Oto-ayar", tuneMessage);
+        return tuneMessage;
+    }
+
+    /** "Uygula": the best trial's values are kept (saved); the search ends. */
+    public synchronized String applyTune() {
+        if (tuner == null) return "Oto-ayar çalışmıyor";
+        var best = tuner.best();
+        if (best == null) return "Sekme sınırının altında kalan deneme yok; \"Durdur\" ile eski değerlere dön";
+        updateProfile(ComboTuneTarget.apply(profile, tuneClass, best.values()));
+        String d = ComboTuneTarget.describe(tuneKnobs, best.values());
+        tuner = null;
+        tuneMessage = "Uygulandı: " + d;
+        Log.info("Oto-ayar", tuneMessage);
+        return tuneMessage;
+    }
+
+    public synchronized TuneStatus tuneStatus() {
+        if (tuner == null) return new TuneStatus(false, false, "", 0, "", "", List.of(), tuneMessage, List.of());
+        var best = tuner.best();
+        long left = trialStartMs < 0 || tuner.done() ? 0
+                : Math.max(0, tuneTrialMs - (lastTuneTickMs - trialStartMs));
+        return new TuneStatus(!tuner.done(), tuner.done(), tuner.phase(), left,
+                ComboTuneTarget.describe(tuneKnobs, tuner.current()),
+                best == null ? "" : ComboTuneTarget.describe(tuneKnobs, best.values()), tuner.trials(),
+                tuneMessage, tuneKnobs);
+    }
+
+    /** Runs on every frame: times the trials while the farm runs, pauses (and restarts the trial) when it does not. */
+    private synchronized void tuneTick(long now) {
+        lastTuneTickMs = now;
+        if (tuner == null || tuner.done()) return;
+        if (!combatLogRunning() || meleeSelected() != tuneClass) {
+            trialStartMs = -1;
+            return;
+        }
+        if (trialStartMs < 0) {
+            trialStartMs = now + TUNE_WARMUP_MS;
+            trialStartSnap = null;
+            return;
+        }
+        if (now < trialStartMs) return;
+        var stats = combatLog.stats().snapshot(now);
+        if (trialStartSnap == null) {
+            trialStartSnap = stats;
+            trialStartMs = now;
+            return;
+        }
+        if (stats.sessionSkillUses() < trialStartSnap.sessionSkillUses()) { // "Sıfırla" during the trial
+            trialStartMs = -1;
+            return;
+        }
+        if (now - trialStartMs < tuneTrialMs) return;
+        var m = com.kotomate.modules.combatlog.ComboTuner.Measure.between(trialStartSnap, stats, now - trialStartMs);
+        boolean counted = tuner.finishTrial(m);
+        if (!counted) {
+            tuneMessage = "Deneme az skill ölçtü (mob yok?), tekrar deneniyor";
+        } else {
+            var t = tuner.trials().getLast();
+            tuneMessage = String.format(java.util.Locale.ROOT, "Deneme %d: %.0f hasar/sn, sekme %%%.0f%s", t.no(),
+                    t.dps(), t.sekmeRate() * 100, t.ok() ? "" : " (sınır üstü)");
+            Log.info("Oto-ayar", tuneMessage + " — " + ComboTuneTarget.describe(tuneKnobs, t.values()));
+        }
+        if (tuner.done()) {
+            var best = tuner.best();
+            updateProfile(ComboTuneTarget.apply(profile, tuneClass, best != null ? best.values() : tuner.original()));
+            tuneMessage = best == null ? "Bitti: sınırın altında deneme yok, eski değerlerle devam"
+                    : "Bitti. En iyi: " + ComboTuneTarget.describe(tuneKnobs, best.values())
+                    + " — kaydetmek için Uygula, eskiye dönmek için Durdur";
+            Log.info("Oto-ayar", tuneMessage);
+            return;
+        }
+        updateProfile(ComboTuneTarget.apply(profile, tuneClass, tuner.current()));
+        trialStartMs = now + TUNE_WARMUP_MS;
+        trialStartSnap = null;
+    }
+
+    /**
+     * Every new Info box line goes to ~/.kotomate/logs/combatlog-YYYYMMDD.txt with its time and what it was read as,
+     * so the real log text can be checked afterwards (OCR quality, line formats, the combo rhythm).
+     */
+    private void writeCombatLine(long atMs, com.kotomate.modules.combatlog.CombatLogReader.Line l) {
+        try {
+            java.nio.file.Path dir = ProfileConfig.defaultPath().resolveSibling("logs");
+            Files.createDirectories(dir);
+            java.time.LocalDateTime t = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(atMs),
+                    java.time.ZoneId.systemDefault());
+            String file = "combatlog-" + t.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + ".txt";
+            String row = t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS")) + "  " + l.text()
+                    + "  =>  " + l.meaning() + System.lineSeparator();
+            Files.writeString(dir.resolve(file), row, java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException e) {
+            if (!combatFileWarned) {
+                combatFileWarned = true;
+                Log.warn("Savaş logu", "satır dosyası yazılamadı: " + e.getMessage());
+            }
+        }
+    }
+
+    private volatile boolean combatFileWarned;
 
     /** Every {@code intervalMs} the Info box is OCR'd on a virtual thread (one read at a time). */
     private void onFrameForCombatLog(CapturedFrame frame) {
@@ -1835,6 +2021,7 @@ public class AppContext {
         lastFrame = frame;
         onFrameForChat(frame);
         onFrameForCombatLog(frame);
+        tuneTick(frame.timestampMs());
         blackBox.offerFrame(frame);
         watch(frame);
         sessionCheck(System.currentTimeMillis());

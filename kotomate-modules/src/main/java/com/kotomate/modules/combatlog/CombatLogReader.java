@@ -54,7 +54,7 @@ public final class CombatLogReader {
         List<CombatEvent> events = new ArrayList<>();
         for (int i = 0; i < fresh.size(); i++) {
             Optional<CombatEvent> e = CombatLogParser.parse(fresh.get(i), atMs + i);
-            remember(new Line(fresh.get(i), e.map(CombatLogReader::meaning).orElse("?")));
+            remember(new Line(fresh.get(i), e.map(CombatLogReader::meaning).orElse("?")), atMs + i);
             e.ifPresent(ev -> {
                 events.add(ev);
                 stats.add(ev);
@@ -73,7 +73,22 @@ public final class CombatLogReader {
         return events;
     }
 
-    private void remember(Line l) {
+    private volatile java.util.function.BiConsumer<Long, Line> lineSink;
+
+    /** Receives every new line with its read time (for a diagnosis file); null: none. */
+    public void setLineSink(java.util.function.BiConsumer<Long, Line> sink) {
+        this.lineSink = sink;
+    }
+
+    private void remember(Line l, long atMs) {
+        var sink = lineSink;
+        if (sink != null) {
+            try {
+                sink.accept(atMs, l);
+            } catch (RuntimeException ignored) {
+                // a diagnosis file must never stop the reading
+            }
+        }
         synchronized (recent) {
             recent.addLast(l);
             while (recent.size() > RECENT) recent.removeFirst();

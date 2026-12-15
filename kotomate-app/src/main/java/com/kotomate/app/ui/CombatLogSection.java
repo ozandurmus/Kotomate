@@ -38,6 +38,10 @@ final class CombatLogSection {
     private final Label perSkill = muted("");
     private final Label session = muted("");
     private final VBox lines = new VBox(2);
+    private final TextField tuneLimit = new TextField("5");
+    private final TextField tuneTrial = new TextField("25");
+    private final Label tuneState = muted("");
+    private final VBox tuneRows = new VBox(2);
     private final Section section;
     private boolean showing;
 
@@ -62,6 +66,22 @@ final class CombatLogSection {
             ctx.resetCombatStats();
             refresh();
         });
+        tuneLimit.setPrefColumnCount(4);
+        tuneTrial.setPrefColumnCount(4);
+        tuneState.setWrapText(true);
+        Button tuneStart = tonal("Oto-ayar Başlat", () -> {
+            tuneState.setText(ctx.startTune(parseD(tuneLimit.getText().replace(',', '.'), 5),
+                    (int) parseD(tuneTrial.getText(), 25)));
+            refreshTune();
+        });
+        Button tuneApply = mini("Uygula", () -> {
+            tuneState.setText(ctx.applyTune());
+            refreshTune();
+        });
+        Button tuneStop = mini("Durdur", () -> {
+            tuneState.setText(ctx.stopTune());
+            refreshTune();
+        });
         live.setWrapText(true);
         live.getStyleClass().add("km-field-label");
         perSkill.setWrapText(true);
@@ -80,9 +100,21 @@ final class CombatLogSection {
                 field("Sekme: ortalamanın %'si altı", percent), field("Alt sınır (hasar)", floor),
                 field("Pencere (sn)", window),
                 sectionLabel("Canlı"), state, live, perSkill, session, row(6, reset),
-                sectionLabel("Son satırlar"), lines);
+                sectionLabel("Son satırlar"), lines,
+                sectionLabel("Oto-ayar"),
+                help("Farm çalışırken süreleri kendisi dener: her deneme \"Deneme (sn)\" kadar sürer, hasar/sn ve "
+                        + "sekme+başarısız oranını ölçer. Önce skill bekleme (ikon okunmuyorsa), Skill→R gecikmesi ve "
+                        + "R arası adım adım kısaltılır; sekme \"Sekme sınırı\"nı geçince bir adım geri alınır. Sonra "
+                        + "R sayısı 1 ve 2 denenir. Mob yoksa deneme tekrarlanır. Bitince en iyi değerler (sınır "
+                        + "altında en çok hasar/sn) kullanılır: kalıcı yapmak için \"Uygula\", eski değerlere "
+                        + "dönmek için \"Durdur\"."),
+                field("Sekme sınırı %", tuneLimit), field("Deneme (sn)", tuneTrial),
+                row(6, tuneStart, tuneApply, tuneStop), tuneState, tuneRows);
         Timeline tick = new Timeline(new KeyFrame(Duration.seconds(1), e -> {
-            if (showing) refresh();
+            if (showing) {
+                refresh();
+                refreshTune();
+            }
         }));
         tick.setCycleCount(Timeline.INDEFINITE);
         tick.play();
@@ -153,6 +185,35 @@ final class CombatLogSection {
             Label t = muted(l.text() + "  →  " + l.meaning());
             t.setWrapText(true);
             lines.getChildren().add(t);
+        }
+    }
+
+    private void refreshTune() {
+        AppContext.TuneStatus t = ctx.tuneStatus();
+        tuneRows.getChildren().clear();
+        if (t.trials().isEmpty() && !t.active()) {
+            if (!t.message().isEmpty()) tuneState.setText(t.message());
+            return;
+        }
+        String head = t.active()
+                ? String.format(Locale.ROOT, "Deneniyor: %s · kalan %d sn%nŞimdiki: %s", t.phase(),
+                t.trialLeftMs() / 1000, t.currentValues())
+                : t.message();
+        if (!t.bestValues().isEmpty()) head += System.lineSeparator() + "En iyi: " + t.bestValues();
+        if (t.active() && !t.message().isEmpty()) head += System.lineSeparator() + t.message();
+        tuneState.setText(head);
+        for (var r : t.trials()) {
+            StringBuilder sb = new StringBuilder();
+            for (var k : t.knobs()) {
+                Long v = r.values().get(k.key());
+                if (v == null) continue;
+                if (!sb.isEmpty()) sb.append(", ");
+                sb.append(k.label()).append(' ').append(v);
+            }
+            Label l = muted(String.format(Locale.ROOT, "%d) %.0f hasar/sn · %.2f skill/sn · sekme %%%.0f %s — %s",
+                    r.no(), r.dps(), r.skillsPerSec(), r.sekmeRate() * 100, r.ok() ? "✓" : "✗", sb));
+            l.setWrapText(true);
+            tuneRows.getChildren().add(l);
         }
     }
 
