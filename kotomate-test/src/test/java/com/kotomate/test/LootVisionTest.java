@@ -87,4 +87,22 @@ class LootVisionTest {
         assertNotNull(onStone);
         assertEquals(329, onStone.x(), 6);
     }
+
+    @Test
+    void aLooseBoxIsTrimmedToTheChest() throws IOException {
+        CapturedFrame sand = load("chest-sand.png");
+        CapturedFrame loose = crop(sand, 80, 240, 120, 110);
+        int[] t = LootVision.trimChest(loose);
+        assertNotNull(t);
+        int cx = 80 + t[0] + t[2] / 2;
+        int cy = 240 + t[1] + t[3] / 2;
+        assertEquals(135, cx, 10);
+        assertEquals(294, cy, 12);
+        assertTrue(t[2] < 80 && t[3] < 90, "tight: " + t[2] + "x" + t[3]);
+        // The trimmed picture still finds the chest.
+        CapturedFrame chest = LootVision.crop(loose, t[0], t[1], t[2], t[3]);
+        LootVision.Chest c = LootVision.findChest(sand, List.of(chest), 0.75);
+        assertNotNull(c);
+        assertEquals(135, c.x(), 8);
+    }
 }

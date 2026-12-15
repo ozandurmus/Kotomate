@@ -67,22 +67,33 @@ public final class LootVision {
     }
 
     /** Chest picture sizes tried (the camera may be closer or farther than when it was learned). */
-    static final double[] SCALES = {0.8, 0.9, 1.0, 1.12, 1.25};
+    static final double[] SCALES = {0.85, 1.0, 1.18};
+    /** Frames wider than this are searched at half size (4x faster; a chest is still 20+ px there). */
+    static final int HALF_SIZE_ABOVE = 500;
 
     /** Best chest match of any sample at any scale, or null when none was compared. */
     public static Chest bestChest(CapturedFrame frame, List<CapturedFrame> samples) {
         if (frame == null || samples == null) return null;
+        double f = frame.width() > HALF_SIZE_ABOVE ? 0.5 : 1.0;
         Chest best = null;
         try (BytePointer fp = new BytePointer(frame.pixels());
-             Mat src = new Mat(frame.height(), frame.width(), CV_8UC3, fp)) {
+             Mat full = new Mat(frame.height(), frame.width(), CV_8UC3, fp);
+             Mat src = new Mat()) {
+            if (f < 1.0) {
+                try (Size half = new Size((int) Math.round(frame.width() * f), (int) Math.round(frame.height() * f))) {
+                    resize(full, src, half, 0, 0, INTER_AREA);
+                }
+            } else {
+                full.copyTo(src);
+            }
             for (CapturedFrame s : samples) {
                 if (s == null) continue;
                 try (BytePointer tp = new BytePointer(s.pixels());
                      Mat base = new Mat(s.height(), s.width(), CV_8UC3, tp)) {
                     for (double scale : SCALES) {
-                        int w = (int) Math.round(s.width() * scale);
-                        int h = (int) Math.round(s.height() * scale);
-                        if (w < 8 || h < 8 || w > frame.width() || h > frame.height()) continue;
+                        int w = (int) Math.round(s.width() * scale * f);
+                        int h = (int) Math.round(s.height() * scale * f);
+                        if (w < 8 || h < 8 || w > src.cols() || h > src.rows()) continue;
                         try (Mat templ = new Mat();
                              Size size = new Size(w, h);
                              Mat result = new Mat();
@@ -97,7 +108,9 @@ public final class LootVision {
                             double score = maxVal.get(0);
                             if (Double.isNaN(score) || Double.isInfinite(score)) continue;
                             if (best == null || score > best.score()) {
-                                best = new Chest(maxLoc.x() + w / 2, maxLoc.y() + h / 2, score, w, h);
+                                best = new Chest((int) Math.round((maxLoc.x() + w / 2.0) / f),
+                                        (int) Math.round((maxLoc.y() + h / 2.0) / f), score,
+                                        (int) Math.round(w / f), (int) Math.round(h / f));
                             }
                         }
                     }
@@ -105,6 +118,103 @@ public final class LootVision {
             }
         }
         return best;
+    }
+
+    /** Copy of the {@code w}x{@code h} box at ({@code x}, {@code y}); null when it is not fully inside. */
+    public static CapturedFrame crop(CapturedFrame f, int x, int y, int w, int h) {
+        if (f == null || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > f.width() || y + h > f.height()) return null;
+        byte[] out = new byte[w * h * 3];
+        for (int row = 0; row < h; row++) {
+            System.arraycopy(f.pixels(), f.pixelOffset(x, y + row), out, row * w * 3, w * 3);
+        }
+        return new CapturedFrame(w, h, f.timestampMs(), out);
+    }
+
+    /** Cell size of the chest finder inside a drawn box. */
+    static final int CELL = 4;
+
+    /**
+     * The chest inside a box the user drew (which may hold a lot of ground, the character or UI): the chest is grey
+     * metal on coloured ground, so low-saturation pixels that are neither black nor white are grouped in
+     * {@value #CELL}px cells, and the biggest group nearest the box centre is taken. Returns {x, y, w, h} inside
+     * {@code box} (with 3 px margin), or null when no grey object is found.
+     */
+    public static int[] trimChest(CapturedFrame box) {
+        if (box == null) return null;
+        int cw = box.width() / CELL;
+        int ch = box.height() / CELL;
+        if (cw < 3 || ch < 3) return null;
+        boolean[] on = new boolean[cw * ch];
+        for (int cy = 0; cy < ch; cy++) {
+            for (int cx = 0; cx < cw; cx++) {
+                int n = 0;
+                for (int y = cy * CELL; y < cy * CELL + CELL; y++) {
+                    for (int x = cx * CELL; x < cx * CELL + CELL; x++) {
+                        int r = box.red(x, y);
+                        int g = box.green(x, y);
+                        int b = box.blue(x, y);
+                        int mx = Math.max(r, Math.max(g, b));
+                        int mn = Math.min(r, Math.min(g, b));
+                        if (mx >= 30 && mx <= 235 && (mx - mn) < 0.22 * mx) n++;
+                    }
+                }
+                on[cy * cw + cx] = n >= 3;
+            }
+        }
+        int[] label = new int[cw * ch];
+        int[] best = null;
+        double bestScore = 0;
+        int next = 0;
+        double diag = Math.hypot(cw, ch);
+        int[] stack = new int[cw * ch];
+        for (int start = 0; start < on.length; start++) {
+            if (!on[start] || label[start] != 0) continue;
+            next++;
+            int sp = 0;
+            stack[sp++] = start;
+            label[start] = next;
+            int count = 0;
+            int x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+            long sx = 0, sy = 0;
+            while (sp > 0) {
+                int c = stack[--sp];
+                int cx = c % cw;
+                int cy = c / cw;
+                count++;
+                sx += cx;
+                sy += cy;
+                x0 = Math.min(x0, cx);
+                y0 = Math.min(y0, cy);
+                x1 = Math.max(x1, cx);
+                y1 = Math.max(y1, cy);
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = cx + dx;
+                        int ny = cy + dy;
+                        if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+                        int k = ny * cw + nx;
+                        if (on[k] && label[k] == 0) {
+                            label[k] = next;
+                            stack[sp++] = k;
+                        }
+                    }
+                }
+            }
+            if (count < 6) continue;
+            double dist = Math.hypot(sx / (double) count - cw / 2.0, sy / (double) count - ch / 2.0);
+            double score = count / (1.0 + 6.0 * dist / diag);
+            if (score > bestScore) {
+                bestScore = score;
+                best = new int[]{x0, y0, x1, y1};
+            }
+        }
+        if (best == null) return null;
+        int x = Math.max(0, best[0] * CELL - 3);
+        int y = Math.max(0, best[1] * CELL - 3);
+        int r = Math.min(box.width(), (best[2] + 1) * CELL + 3);
+        int b = Math.min(box.height(), (best[3] + 1) * CELL + 3);
+        if (r - x < 12 || b - y < 12) return null;
+        return new int[]{x, y, r - x, b - y};
     }
 
     /** The chest when the best match reaches {@code threshold}, else null. */

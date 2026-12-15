@@ -108,6 +108,15 @@ public final class LootModule implements AutomationModule {
     private volatile boolean busy;
     private long busySince;
     private Long lastCheck;
+    /** Runs a chest search; inline by default, the app runs it on its own thread so the main loop never waits. */
+    private volatile java.util.function.Consumer<Runnable> scanner = Runnable::run;
+    private volatile boolean scanning;
+    /** A search started before the last loot ended may show the chest just looted: it is dropped. */
+    private volatile long lootEndedAt = Long.MIN_VALUE;
+    private final java.util.concurrent.atomic.AtomicReference<Scan> found = new java.util.concurrent.atomic.AtomicReference<>();
+
+    private record Scan(Candidate candidate, long at) {
+    }
 
     public LootModule(InputProvider input, Supplier<LootConfig> config, Eyes eyes, LongConsumer pause) {
         if (input == null) throw new IllegalArgumentException("input must not be null");
@@ -117,6 +126,14 @@ public final class LootModule implements AutomationModule {
         this.config = config;
         this.eyes = eyes;
         this.pause = pause != null ? pause : RepairSwapModule::sleep;
+    }
+
+    /**
+     * Where chest searches run (one at a time). A search takes a few hundred ms; on its own thread the main loop
+     * (potions, combo) never waits for it, and its result is used on the next evaluation.
+     */
+    public void setScanner(java.util.function.Consumer<Runnable> scanner) {
+        this.scanner = scanner != null ? scanner : Runnable::run;
     }
 
     /** For tests: the time used for the blocked spots inside the action. */
@@ -158,10 +175,27 @@ public final class LootModule implements AutomationModule {
             busy = false;
         }
         long every = inKill ? Math.min(cfg.checkMs(), KILL_CHECK_MS) : cfg.checkMs();
-        if (lastCheck != null && now - lastCheck < every) return;
-        lastCheck = now;
-        Candidate c = eyes.bestChest();
-        if (c == null) return;
+        if (!scanning && (lastCheck == null || now - lastCheck >= every)) {
+            lastCheck = now;
+            scanning = true;
+            long at = clock.getAsLong();
+            try {
+                scanner.accept(() -> {
+                    try {
+                        found.set(new Scan(eyes.bestChest(), at));
+                    } catch (RuntimeException e) {
+                        Log.warn("Loot", "sandık araması hata verdi: " + e.getMessage());
+                    } finally {
+                        scanning = false;
+                    }
+                });
+            } catch (RuntimeException e) {
+                scanning = false;
+            }
+        }
+        Scan scan = found.getAndSet(null);
+        if (scan == null || scan.candidate() == null || scan.at() < lootEndedAt) return;
+        Candidate c = scan.candidate();
         double threshold = cfg.learn() && inKill ? Math.min(cfg.chestThreshold(), cfg.learnThreshold())
                 : cfg.chestThreshold();
         if (c.score() < threshold || blocked(c.at(), clock.getAsLong())) return;
@@ -251,6 +285,7 @@ public final class LootModule implements AutomationModule {
                 input.tap(KeyCode.ESCAPE);
             }
         } finally {
+            lootEndedAt = clock.getAsLong();
             busy = false;
         }
     }

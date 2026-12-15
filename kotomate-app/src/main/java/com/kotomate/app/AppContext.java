@@ -692,8 +692,13 @@ public class AppContext {
         if (sel == null || sel.crop() == null) return "Seçim iptal";
         if (sel.width() < 10 || sel.height() < 10) return "Kutu çok küçük; sandığın tamamını seç";
         if (lootChestSamples.size() >= LOOT_MAX_CHESTS) return "En fazla " + LOOT_MAX_CHESTS + " sandık örneği olur; önce temizle";
-        addLootChest(sel.crop());
-        return "Sandık örneği eklendi (" + lootChestSamples.size() + ")";
+        // Only the chest itself: a box with much ground, the character or UI in it matches the ground, not the chest.
+        CapturedFrame crop = sel.crop();
+        int[] t = LootVision.trimChest(crop);
+        if (t != null) crop = LootVision.crop(crop, t[0], t[1], t[2], t[3]);
+        addLootChest(crop);
+        return "Sandık örneği eklendi (" + lootChestSamples.size() + ", " + crop.width() + "×" + crop.height()
+                + " px" + (t == null ? ", kırpılamadı: sandığa sıkı çiz" : ", sadece sandık kırpıldı") + ")";
     }
 
     private synchronized boolean addLootChest(CapturedFrame crop) {
