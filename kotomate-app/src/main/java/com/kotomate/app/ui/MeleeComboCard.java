@@ -131,6 +131,8 @@ final class MeleeComboCard {
     private final List<Node> listOnly = new ArrayList<>();
     private final Node node;
     private Section secKombo;
+    /** The saved buff area, where the frame opens next time. */
+    private com.kotomate.core.config.ProfileConfig.Rect buffArea;
     private Section secBuff;
     private Section secCenter;
     private Section secSetup;
@@ -398,11 +400,20 @@ final class MeleeComboCard {
 
         onCommit(buffThreshold, commit);
         buffThreshold.setPrefColumnCount(4);
-        Button pickArea = mini("Buff alanı seç", () -> pickPoint.accept("Buff alanının SOL ÜST köşesi",
-                a -> pickPoint.accept("Buff alanının SAĞ ALT köşesi", b -> Thread.ofVirtual().start(() -> {
-                    String msg = ctx.setBuffArea(cls, a.screen(), b.screen());
-                    javafx.application.Platform.runLater(() -> buffState.setText(msg));
-                }))));
+        // A ready-made frame is dragged over the buff icons, like the skill bar and HP / MP frames.
+        Button pickArea = new Button("Çerçeveyi buff alanına yerleştir");
+        pickArea.getStyleClass().add("km-pill");
+        pickArea.setMaxWidth(Double.MAX_VALUE);
+        pickArea.setOnAction(e -> {
+            FrameOverlay.Placement start = buffArea == null ? FrameOverlay.guess(260, 60)
+                    : new FrameOverlay.Placement(buffArea.x(), buffArea.y(), buffArea.width(), buffArea.height(),
+                    false);
+            FrameOverlay.showBar("Buff alanı", start, pl -> Thread.ofVirtual().start(() -> {
+                String msg = ctx.setBuffArea(cls, new Point2D(pl.x(), pl.y()),
+                        new Point2D(pl.x() + pl.width(), pl.y() + pl.height()));
+                javafx.application.Platform.runLater(() -> buffState.setText(msg));
+            }));
+        });
         Button check = mini("Kontrol et", () -> Thread.ofVirtual().start(() -> {
             Map<String, Double> v = ctx.checkBuffs(cls);
             double th = parseD(buffThreshold.getText().replace(',', '.'), 0.8);
@@ -431,11 +442,11 @@ final class MeleeComboCard {
         });
         secBuff = section(cls + ".buff", "Bufflar", false,
                 buffRows, addBuff, row(8, resetBuffs),
-                row(8, pickArea, check), field("Buff eşiği", buffThreshold), buffState,
+                pickArea, buffState, row(8, check), field("Buff eşiği", buffThreshold),
                 help("Buff: süre (sn) dolmadan yaklaşık 0,5 sn önce tekrar basılır. Oyundaki buff süresini yaz "
                         + "(Berserker 20 sn, Wolf ...). Sadece açık olanlar basılır. Buff algılama (ADSE gibi): "
-                        + "\"Buff alanı seç\" ile ekranın buff ikonlarının çıktığı yeri seç (sol üst, sonra sağ alt "
-                        + "köşe). Buff açıkken satırını açıp \"İkonu öğren\" ile ikonun ortasına tıkla. İkonu "
+                        + "\"Çerçeveyi buff alanına yerleştir\"e bas, gelen çerçeveyi ekranda buff ikonlarının "
+                        + "çıktığı yerin üstüne sürükle, kenarlarından çekip bütün ikonları kaplat, Tamam de. Buff açıkken satırını açıp \"İkonu öğren\" ile ikonun ortasına tıkla. İkonu "
                         + "öğrenilmiş buff süreye bakılmadan, ikonu alanda yoksa basılır (1,5 sn'de bir en fazla). "
                         + "Aynı \"Grup\" yazılı bufflar (Frenzy / Outrage) tek sayılır: biri açıkken hiçbiri "
                         + "basılmaz. İkonu öğrenilmemiş buff süreyle devam eder."));
@@ -630,6 +641,7 @@ final class MeleeComboCard {
         groupModel.addAll(bc.detect().groups());
         buffThreshold.setText(String.format(java.util.Locale.ROOT, "%.2f", bc.detect().threshold()));
         var area = bc.detect().area();
+        buffArea = area;
         if (buffState.getText().isEmpty() || buffState.getText().startsWith("Buff alanı")) {
             buffState.setText(area == null ? "Buff alanı seçilmedi (bufflar süreyle)"
                     : "Buff alanı: " + area.x() + ", " + area.y() + " " + area.width() + "x" + area.height());
