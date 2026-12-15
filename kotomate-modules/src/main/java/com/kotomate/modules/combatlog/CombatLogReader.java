@@ -23,6 +23,14 @@ public final class CombatLogReader {
     private final Function<CapturedFrame, List<String>> ocr;
     private final LogLineTracker tracker = new LogLineTracker();
     private final ComboStats stats;
+    /** How many of the last new lines {@link #recentLines()} keeps. */
+    public static final int RECENT = 8;
+
+    /** A new line as read, and what it was understood as ("?" when nothing). */
+    public record Line(String text, String meaning) {
+    }
+
+    private final java.util.ArrayDeque<Line> recent = new java.util.ArrayDeque<>();
     private Long lastLogAt;
     private boolean seenLogged;
 
@@ -46,6 +54,7 @@ public final class CombatLogReader {
         List<CombatEvent> events = new ArrayList<>();
         for (int i = 0; i < fresh.size(); i++) {
             Optional<CombatEvent> e = CombatLogParser.parse(fresh.get(i), atMs + i);
+            remember(new Line(fresh.get(i), e.map(CombatLogReader::meaning).orElse("?")));
             e.ifPresent(ev -> {
                 events.add(ev);
                 stats.add(ev);
@@ -64,8 +73,37 @@ public final class CombatLogReader {
         return events;
     }
 
+    private void remember(Line l) {
+        synchronized (recent) {
+            recent.addLast(l);
+            while (recent.size() > RECENT) recent.removeFirst();
+        }
+    }
+
+    /** The last {@link #RECENT} new lines, oldest first (any thread). */
+    public List<Line> recentLines() {
+        synchronized (recent) {
+            return List.copyOf(recent);
+        }
+    }
+
+    /** Short Turkish description of an event, for checking the OCR by eye. */
+    public static String meaning(CombatEvent e) {
+        return switch (e) {
+            case CombatEvent.SkillUsed u -> "skill: " + u.skill();
+            case CombatEvent.Damage d -> "hasar " + d.amount() + (d.target().isEmpty() ? "" : " → " + d.target());
+            case CombatEvent.ResourceUsed r -> r.amount() + " " + r.kind();
+            case CombatEvent.AttackStart a -> "saldırı başladı" + (a.target().isEmpty() ? "" : ": " + a.target());
+            case CombatEvent.AttackStop a -> "saldırı durdu";
+            case CombatEvent.SkillFailed f -> "skill başarısız";
+        };
+    }
+
     /** A new run: forget the previous read and the numbers. */
     public void reset() {
+        synchronized (recent) {
+            recent.clear();
+        }
         tracker.reset();
         stats.reset();
         lastLogAt = null;

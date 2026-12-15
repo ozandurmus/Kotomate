@@ -179,6 +179,25 @@ class CombatLogTest {
     }
 
     @Test
+    void theLastLinesAreKeptWithWhatTheyWereReadAs() {
+        List<List<String>> reads = new ArrayList<>();
+        for (int i = 0; i < 10; i++) reads.add(List.of("Zombie received " + (1000 + i) + " damage"));
+        reads.add(List.of("Using Sever", "garbled ~~ line"));
+        CombatLogReader r = new CombatLogReader(img -> reads.removeFirst(), null);
+        CapturedFrame box = solid(2, 2, 0, 0, 0);
+        for (int i = 0; i < 11; i++) r.read(box, i * 200L);
+        List<CombatLogReader.Line> recent = r.recentLines();
+        assertEquals(CombatLogReader.RECENT, recent.size());
+        assertEquals(new CombatLogReader.Line("garbled ~~ line", "?"), recent.getLast());
+        assertEquals("skill: Sever", recent.get(recent.size() - 2).meaning());
+        assertEquals("hasar 1009 → Zombie", recent.get(recent.size() - 3).meaning());
+        r.reset();
+        assertTrue(r.recentLines().isEmpty());
+        assertEquals("120 MP", CombatLogReader.meaning(new ResourceUsed(120, "MP", 0)));
+        assertEquals("skill başarısız", CombatLogReader.meaning(new SkillFailed(0)));
+    }
+
+    @Test
     void logTextImageMakesBrightTextBlackAndTheBoxWhite() {
         CapturedFrame dark = solid(2, 2, 30, 40, 50);
         CapturedFrame red = solid(2, 2, 220, 30, 30);

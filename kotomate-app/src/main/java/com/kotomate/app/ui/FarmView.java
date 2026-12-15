@@ -54,6 +54,7 @@ public final class FarmView extends ProfileView {
     private final MeleeComboCard asasCard;
     private final MeleeComboCard warriorCard;
     private final MeleeComboCard archerCard;
+    private final CombatLogSection combatLog;
     private final Node mageTiming;
     private final Node mageCombo;
     private final Section mobSection;
@@ -142,8 +143,9 @@ public final class FarmView extends ProfileView {
                 this::push, this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultArcherConfig().combo().skills(),
                 () -> ProfileConfig.defaultArcherConfig().buffs(), List::of, onPickCoordRegion, pickPoint);
+        combatLog = new CombatLogSection(ctx);
         node = page("Farm", hotkey, farmEnabled, general, mageCombo, asasCard.node(), warriorCard.node(),
-                archerCard.node(), mobSection.node());
+                archerCard.node(), combatLog.node(), mobSection.node());
         applyClassVisibility();
     }
 
@@ -203,6 +205,7 @@ public final class FarmView extends ProfileView {
         asasCard.setVisible(asasSelected());
         warriorCard.setVisible(warriorSelected());
         archerCard.setVisible(archerSelected());
+        combatLog.setVisible(asasSelected() || warriorSelected());
     }
 
     private void commit() {

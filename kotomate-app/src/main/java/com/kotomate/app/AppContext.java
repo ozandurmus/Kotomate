@@ -1038,6 +1038,29 @@ public class AppContext {
         }
     }
 
+    /** "Log Alanı Seç": the dragged frame's screen box becomes the Info box area (frame = screen coordinates). */
+    public String setCombatLogArea(int x, int y, int width, int height) {
+        if (width < 8 || height < 8) return "Alan çok küçük";
+        setCombatLogConfig(combatLogConfig.withArea(new Rect(x, y, width, height)));
+        combatLog.reset();
+        return "Log alanı: " + x + ", " + y + " " + width + "x" + height;
+    }
+
+    /** "Sıfırla": the numbers and the remembered lines start over. */
+    public void resetCombatStats() {
+        combatLog.reset();
+    }
+
+    /** The last lines read from the Info box with what they were understood as (to check the OCR). */
+    public List<com.kotomate.modules.combatlog.CombatLogReader.Line> combatRecentLines() {
+        return combatLog.recentLines();
+    }
+
+    /** True while the Info box is being read (option on, area set, Asas / Warrior farm on). */
+    public boolean combatLogRunning() {
+        return running && combatLogActive();
+    }
+
     /** The live combo numbers measured from the Info box (empty until something was read). */
     public com.kotomate.modules.combatlog.ComboStats.Snapshot combatStats() {
         return combatLog.stats().snapshot(System.currentTimeMillis());
