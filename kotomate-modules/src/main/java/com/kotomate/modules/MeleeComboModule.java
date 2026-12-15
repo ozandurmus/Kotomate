@@ -78,6 +78,20 @@ public class MeleeComboModule implements AutomationModule {
      * game; it is pressed once more.
      */
     static final long ORDER_RECHECK_MS = 300;
+    /**
+     * "Sıralı kombo": a skill's icon is trusted only after it was seen to darken after its presses: a read between
+     * {@link #ICON_WATCH_FROM_MS} and {@link #ICON_WATCH_TO_MS} after a press under the ready threshold minus
+     * {@link #ICON_DARK_DROP}, in at least half of the last {@link #ICON_TRUST_PRESSES}+ presses. Until then (and
+     * when it never darkens: the learned picture matches the cooling icon too) the skill goes by its CD timer and
+     * is never pressed twice.
+     */
+    static final long ICON_WATCH_FROM_MS = 300;
+    static final long ICON_WATCH_TO_MS = 1_500;
+    static final double ICON_DARK_DROP = 0.10;
+    static final int ICON_TRUST_PRESSES = 3;
+    /** "Sıralı kombo": Z at most this often (a target is kept between skills), and this short a pause after it. */
+    static final long ORDER_Z_MIN_MS = 1_000;
+    static final long ORDER_Z_GAP_MS = 80;
     /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
     static final long BUFF_RETRY_MS = 1_500;
     /** Safety cap on the R presses of one MRX turn. */
@@ -105,6 +119,11 @@ public class MeleeComboModule implements AutomationModule {
     private SkillSlot orderPressed;
     private long orderPressedAt;
     private boolean orderRetried;
+    /** "Sıralı kombo" icon check per skill: {watched presses, presses after which the icon darkened}. */
+    private final Map<String, int[]> iconWatch = new HashMap<>();
+    /** Skills whose last press is being watched, and whether the icon has darkened since it. */
+    private final Map<String, Boolean> iconDarkSincePress = new HashMap<>();
+    private final java.util.Set<String> iconWarned = new java.util.HashSet<>();
     private final LongConsumer pause;
     private final Map<String, Long> skillLastAt = new HashMap<>();
     private final Map<String, Long> darkSince = new HashMap<>();
@@ -583,11 +602,12 @@ public class MeleeComboModule implements AutomationModule {
                              boolean z) {
         List<SkillSlot> list = o.skills().stream().filter(SkillSlot::enabled).toList();
         if (list.isEmpty()) return;
+        watchIcons(asas, list, snapshot, now);
         if (orderPressed != null && now - orderPressedAt >= ORDER_RECHECK_MS) {
             SkillSlot p = orderPressed;
             orderPressed = null;
             java.util.OptionalDouble icon = icon(asas, p, snapshot);
-            if (!orderRetried && icon.isPresent() && icon.getAsDouble() >= asas.readyThreshold()) {
+            if (!orderRetried && iconTrusted(p) && icon.isPresent() && icon.getAsDouble() >= asas.readyThreshold()) {
                 Log.info(name, p.name() + " basılmadı (ikon parlak), tekrar basılıyor");
                 if (pressOrdered(asas, o, p, now, queue, z)) orderRetried = true;
                 return;
@@ -622,8 +642,8 @@ public class MeleeComboModule implements AutomationModule {
     /** (Z,) the skill (bar key when needed), {@code skillToRMs}, R x {@code rCount}; notes the press time. */
     private boolean pressOrdered(AsasConfig asas, ComboStyle.Ordered o, SkillSlot s, long now, ActionQueue queue,
                                  boolean z) {
-        boolean zNow = z && (spamZAt == null || now - spamZAt >= o.zMs());
-        long gap = asas.keyGapMs();
+        boolean zNow = z && (spamZAt == null || now - spamZAt >= Math.max(o.zMs(), ORDER_Z_MIN_MS));
+        long gap = Math.min(asas.keyGapMs(), ORDER_Z_GAP_MS);
         KeyCode slot = KeyCode.valueOf(s.slotKey());
         boolean barOnChange = asas.barKeyOnChange();
         boolean queued = offer(tag + "-" + s.name(), queue, steps -> {
@@ -643,6 +663,22 @@ public class MeleeComboModule implements AutomationModule {
         if (queued) {
             long at = now + (zNow ? gap : 0);
             skillLastAt.put(id(s), at);
+            if (readable(asas, s)) {
+                Boolean dark = iconDarkSincePress.put(id(s), false);
+                if (dark != null) {
+                    int[] c = iconWatch.computeIfAbsent(id(s), k -> new int[2]);
+                    c[0]++;
+                    if (dark) c[1]++;
+                    if (c[0] > 20) {
+                        c[0] /= 2;
+                        c[1] /= 2;
+                    }
+                    if (c[0] >= ICON_TRUST_PRESSES && !iconTrusted(s) && iconWarned.add(id(s))) {
+                        Log.warn(name, s.name() + ": ikon basıştan sonra kararmıyor (ikon ayrımı zayıf) — CD "
+                                + "süresiyle basılıyor; skill ikonlarını yeniden öğret");
+                    }
+                }
+            }
             orderPressed = s;
             orderPressedAt = at;
             if (zNow) spamZAt = now;
@@ -650,10 +686,34 @@ public class MeleeComboModule implements AutomationModule {
         return queued;
     }
 
-    /** Ready by its icon when it is on the read bar (see {@link #readReady}), else by its own cooldown timer. */
+    /** Notes, for each skill watched since its press, whether its icon has darkened (see {@link #ICON_WATCH_FROM_MS}). */
+    private void watchIcons(AsasConfig asas, List<SkillSlot> list, Snapshot snapshot, long now) {
+        for (SkillSlot s : list) {
+            String id = id(s);
+            Long last = skillLastAt.get(id);
+            if (last == null || !iconDarkSincePress.containsKey(id)) continue;
+            long since = now - last;
+            if (since < ICON_WATCH_FROM_MS || since > ICON_WATCH_TO_MS) continue;
+            java.util.OptionalDouble icon = icon(asas, s, snapshot);
+            if (icon.isPresent() && icon.getAsDouble() < asas.readyThreshold() - ICON_DARK_DROP) {
+                iconDarkSincePress.put(id, true);
+            }
+        }
+    }
+
+    /** The icon of {@code s} has been seen to darken after most of its recent presses. */
+    private boolean iconTrusted(SkillSlot s) {
+        int[] c = iconWatch.get(id(s));
+        return c != null && c[0] >= ICON_TRUST_PRESSES && c[1] * 2 >= c[0];
+    }
+
+    /**
+     * Ready by its icon when it is on the read bar and the icon is trusted (see {@link #readReady},
+     * {@link #ICON_WATCH_FROM_MS}), else by its own cooldown timer.
+     */
     private boolean orderReady(AsasConfig asas, SkillSlot s, Snapshot snapshot, long now) {
         boolean timer = timerReady(s, now);
-        java.util.OptionalDouble icon = icon(asas, s, snapshot);
+        java.util.OptionalDouble icon = iconTrusted(s) ? icon(asas, s, snapshot) : java.util.OptionalDouble.empty();
         if (icon.isEmpty()) {
             darkSince.remove(id(s));
             return timer;
@@ -662,7 +722,8 @@ public class MeleeComboModule implements AutomationModule {
     }
 
     private static java.util.OptionalDouble icon(AsasConfig asas, SkillSlot s, Snapshot snapshot) {
-        return readable(asas, s) ? snapshot.bar(SLOT_PROBE + s.slotKey()) : java.util.OptionalDouble.empty();
+        return readable(asas, s) && snapshot != null ? snapshot.bar(SLOT_PROBE + s.slotKey())
+                : java.util.OptionalDouble.empty();
     }
 
     private boolean cancelReady(AsasConfig asas, ComboStyle.Cancel c, Snapshot snapshot, long since) {

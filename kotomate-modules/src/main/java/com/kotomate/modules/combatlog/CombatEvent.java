@@ -24,7 +24,26 @@ public sealed interface CombatEvent {
     record AttackStop(long atMs) implements CombatEvent {
     }
 
-    /** "Skill failed" (cast refused: too early, out of range ...). */
-    record SkillFailed(long atMs) implements CombatEvent {
+    /**
+     * "Skill failed" (cast refused: too early, out of range ...). {@code reason}: "" for a combo failure,
+     * {@link #TOO_FAR} ("Skill failed - Too far": the distance, not the combo) or {@link #NOT_ATTACK} ("Sprint
+     * failed": not an attack skill); only "" counts as a failed combo skill.
+     */
+    record SkillFailed(long atMs, String reason) implements CombatEvent {
+        public static final String TOO_FAR = "uzak";
+        public static final String NOT_ATTACK = "saldırı skili değil";
+
+        public SkillFailed {
+            reason = reason == null ? "" : reason;
+        }
+
+        public SkillFailed(long atMs) {
+            this(atMs, "");
+        }
+
+        /** Counts as a failed combo skill (a "sekme"). */
+        public boolean comboFailure() {
+            return reason.isEmpty();
+        }
     }
 }

@@ -1144,7 +1144,7 @@ public class AppContext {
     /** Each trial starts measuring this long after its values were set (the old rhythm has to end first). */
     static final long TUNE_WARMUP_MS = 3_000;
     /** A trial with fewer skill uses than this measured nothing (no mob around): it is run again. */
-    static final int TUNE_MIN_USES = 5;
+    static final int TUNE_MIN_USES = 10;
 
     /** What the "Oto-ayar" panel shows. */
     public record TuneStatus(boolean active, boolean done, String phase, long trialLeftMs, String currentValues,
@@ -1248,11 +1248,13 @@ public class AppContext {
         var m = com.kotomate.modules.combatlog.ComboTuner.Measure.between(trialStartSnap, stats, now - trialStartMs);
         boolean counted = tuner.finishTrial(m);
         if (!counted) {
-            tuneMessage = "Deneme az skill ölçtü (mob yok?), tekrar deneniyor";
+            tuneMessage = "Deneme az skill ya da çok düşük hasar ölçtü (mob yok / loot / koşu?), tekrar deneniyor";
         } else {
             var t = tuner.trials().getLast();
             tuneMessage = String.format(java.util.Locale.ROOT, "Deneme %d: %.0f hasar/sn, sekme %%%.0f%s", t.no(),
-                    t.dps(), t.sekmeRate() * 100, t.ok() ? "" : " (sınır üstü)");
+                    t.dps(), t.sekmeRate() * 100, t.ok() ? "" : " (sınır üstü)")
+                    + (t.no() == 1 ? String.format(java.util.Locale.ROOT, " — başlangıç; sekme sınırı %%%.0f",
+                    tuner.limit() * 100) : "");
             Log.info("Oto-ayar", tuneMessage + " — " + ComboTuneTarget.describe(tuneKnobs, t.values()));
         }
         if (tuner.done()) {

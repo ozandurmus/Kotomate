@@ -16,6 +16,10 @@ import java.util.Map;
  *       trial over the limit (or at its minimum) it goes back to its last good value and the next knob starts;</li>
  *   <li>a "choice" knob (R count 1 / 2) tries each other value once and keeps the better.</li>
  * </ol>
+ * A trial is within the limit when its sekme + failed rate is at most the limit, or at most the baseline's rate plus
+ * the limit when the baseline itself is over it (the sekme the game always has, e.g. mobs dying under the skill,
+ * is not the timings' fault). A trial with under {@link #LOW_DPS} of the baseline's damage per second (no mob,
+ * looting, running) is run once more before it counts.
  * The best trial is the one with the most damage per second within the limit. Pure logic, no timing of its own:
  * the caller applies {@link #current()}, lets the farm run, and reports each finished trial with
  * {@link #finishTrial}. Not thread safe.
@@ -67,6 +71,9 @@ public final class ComboTuner {
         }
     }
 
+    /** A trial under this share of the baseline's damage per second is run once more (see the class comment). */
+    static final double LOW_DPS = 0.3;
+
     private final List<Knob> knobs;
     private final double sekmeLimit;
     private final int minUses;
@@ -79,6 +86,9 @@ public final class ComboTuner {
     /** Value of the choice knob when its turn started (that one is not tried again). */
     private Long choiceBase;
     private double goodDps;
+    private Double baselineSekme;
+    private double baselineDps;
+    private boolean repeated;
     private boolean done;
 
     /**
@@ -112,6 +122,16 @@ public final class ComboTuner {
         return List.copyOf(trials);
     }
 
+    /** Sekme + failed rate of the baseline trial; null before it. */
+    public Double baselineSekme() {
+        return baselineSekme;
+    }
+
+    /** The sekme + failed rate a trial may have: the limit, or the baseline's rate plus the limit when higher. */
+    public double limit() {
+        return baselineSekme == null ? sekmeLimit : Math.max(sekmeLimit, baselineSekme + sekmeLimit);
+    }
+
     /** The knob being tried now ("" for the baseline or when done). */
     public String phase() {
         if (done) return "bitti";
@@ -136,11 +156,18 @@ public final class ComboTuner {
     public boolean finishTrial(Measure m) {
         if (done) return true;
         if (m.skillUses() < minUses) return false;
-        boolean ok = m.sekmeRate() <= sekmeLimit;
+        if (baselineSekme != null && !repeated && m.dps() < baselineDps * LOW_DPS) {
+            repeated = true;
+            return false;
+        }
+        repeated = false;
+        boolean ok = baselineSekme == null || m.sekmeRate() <= limit();
         trials.add(new Trial(trials.size() + 1, current(), m.dps(), m.sekmeRate(), m.skillsPerSec(), m.skillUses(),
                 ok));
         if (knob < 0) {
-            // Baseline: even when over the limit, the search starts from here (lowering is then stopped at once).
+            // Baseline: the values in use, the reference of the search (within the limit by definition).
+            baselineSekme = m.sekmeRate();
+            baselineDps = m.dps();
             goodDps = m.dps();
             nextKnob();
             return true;

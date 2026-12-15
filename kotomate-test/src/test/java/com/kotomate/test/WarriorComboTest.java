@@ -545,20 +545,51 @@ class WarriorComboTest {
     }
 
     @Test
-    void orderedComboFollowsTheIconAndPressesADroppedSkillOnceMore() {
+    void orderedComboTrustsTheIconOnlyAfterSeeingItDarkenThenPressesADroppedSkillOnceMore() {
         RecordingInput in = new RecordingInput();
         WarriorConfig w = order(true, false, true, List.of(A));
         WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
         ActionQueue q = new ActionQueue(8);
-        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(0, Map.of("DIGIT_1", 0.97))));
+        Map<String, Double> bright = Map.of("DIGIT_1", 0.97);
+        Map<String, Double> dark = Map.of("DIGIT_1", 0.20);
+        assertEquals(List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(0, bright)));
+        // Not trusted yet: still bright after the press is NOT a dropped key (no second press), R while waiting.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(350, bright)));
+        // Dark after the press (seen), then bright before the CD: the timer decides while the icon is learned.
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(700, dark)));
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(1_400, bright)));
+        // Three presses that each darkened the icon: from the fourth press on the icon is trusted.
+        long t = 3_100;
+        for (int i = 0; i < 3; i++, t += 3_100) {
+            assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(t, bright)));
+            turn(m, in, q, icons(t + 400, dark));
+        }
         // Still bright 300 ms after the press: the game did not take it, pressed once more.
-        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(350, Map.of("DIGIT_1", 0.97))));
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(t, bright)));
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(t + 350, bright)));
         // Not a third time right away: R while waiting.
-        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(700, Map.of("DIGIT_1", 0.97))));
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(t + 700, bright)));
         // Dark: cooling down.
-        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(1_100, Map.of("DIGIT_1", 0.20))));
-        // Bright again long before the 3.1 s fallback: the icon decides.
-        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(1_500, Map.of("DIGIT_1", 0.97))));
+        assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(t + 1_100, dark)));
+        // Bright again long before the 3.1 s fallback: the trusted icon decides.
+        assertEquals(List.of(KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, icons(t + 1_500, bright)));
+    }
+
+    @Test
+    void orderedComboIgnoresAnIconThatNeverDarkens() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = order(true, false, true, List.of(A));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        Map<String, Double> bright = Map.of("DIGIT_1", 0.97);
+        for (long t = 0; t < 5 * 3_100; t += 3_100) {
+            assertEquals(t == 0 ? List.of(KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R) : List.of(KeyCode.DIGIT_1, KeyCode.R),
+                    turn(m, in, q, icons(t, bright)));
+            // Bright all the time (the learned picture matches the cooling icon): never a second press, the
+            // 3.1 s timer decides.
+            assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(t + 350, bright)));
+            assertEquals(List.of(KeyCode.R), turn(m, in, q, icons(t + 1_500, bright)));
+        }
     }
 
     @Test

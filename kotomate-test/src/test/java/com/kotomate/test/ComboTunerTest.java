@@ -77,11 +77,28 @@ class ComboTunerTest {
     }
 
     @Test
-    void baselineOverTheLimitStopsLoweringAndHasNoBest() {
-        ComboTuner t = run(new ComboTuner(knobs(), start(), 0.05, 5), v -> new Measure(900, 0.5, 1, 20));
-        assertNull(t.best());
-        assertEquals(start(), t.current());
+    void baselineOverTheLimitRaisesTheLimitToTheBaselinePlusTheLimit() {
+        // The game always shows 30 % (mobs dying under the skill ...); under 60 ms delay it is 50 %.
+        ComboTuner t = run(new ComboTuner(List.of(Knob.lower("delay", "Skill→R", 0, 20)), start(), 0.05, 5),
+                v -> new Measure(1000 - v.get("delay"), v.get("delay") < 60 ? 0.5 : 0.3, 1, 20));
+        assertEquals(0.3, t.baselineSekme(), 1e-9);
+        assertEquals(0.35, t.limit(), 1e-9);
+        assertTrue(t.trials().getFirst().ok());
+        assertEquals(60L, t.best().values().get("delay"));
         assertEquals(start(), t.original());
+    }
+
+    @Test
+    void aTrialFarBelowTheBaselineDamageIsRunOnceMore() {
+        ComboTuner t = new ComboTuner(knobs(), start(), 0.05, 5);
+        t.finishTrial(new Measure(1000, 0.01, 1, 20));
+        Map<String, Long> trying = t.current();
+        // Looting / no mob: 10 % of the baseline damage, run again with the same values.
+        assertFalse(t.finishTrial(new Measure(100, 0.0, 1, 20)));
+        assertEquals(trying, t.current());
+        // The second time it counts.
+        assertTrue(t.finishTrial(new Measure(100, 0.0, 1, 20)));
+        assertEquals(2, t.trials().size());
     }
 
     @Test

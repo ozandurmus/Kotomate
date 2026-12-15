@@ -25,8 +25,21 @@ public final class CombatLogParser {
     private static final Pattern USED = Pattern.compile("us[e3]d|c[o0]nsum");
     private static final Pattern USING = Pattern.compile("^\\W*us[il1|!]n[gq9]\\s*:?\\s*(.+)$");
     private static final Pattern YOU = Pattern.compile("^\\W*y[o0][uv]\\b");
+    private static final Pattern TOO_FAR = Pattern.compile("t[o0]{1,2}\\s*f[a4]r");
+    /**
+     * Skills and items whose "Using ..." line is not an attack: movement and buff skills, potions, scrolls and
+     * quest items (Sprint, Water of Favors, Potion of Sagacity ...). Their lines do not count as combo skills.
+     */
+    private static final Pattern NOT_ATTACK = Pattern.compile(
+            "spr[il1|!]?n+[il1|!]?t|spnnt|p[o0]t+[il1|!]?[o0]n|w[a4]t[e3]r|scr[o0]l|m[il1|]n[o0]r|h[e3][a4]l|"
+                    + "cur[e3]|r[e3]c[o0]v|g[a4]t[e3]|t[o0]wn|sw[il1|]ft|f[e3][e3]t|[e3]xp[e3]r[il1|]");
 
     private CombatLogParser() {
+    }
+
+    /** False for a skill name that is not an attack (Sprint, potions, scrolls, quest items ...). */
+    public static boolean attackSkill(String name) {
+        return name != null && !NOT_ATTACK.matcher(lower(name)).find();
     }
 
     /** The event of {@code line}, or empty when it is none of the known lines (or unreadable). */
@@ -39,8 +52,12 @@ public final class CombatLogParser {
 
         Matcher dmg = DAMAGE_WORD.matcher(low);
         if (dmg.find()) return damage(text, low, dmg.start(), atMs);
-        if (FAILED.matcher(low).find() && !low.contains("attack")) {
-            return Optional.of(new CombatEvent.SkillFailed(atMs));
+        Matcher failed = FAILED.matcher(low);
+        if (failed.find() && !low.contains("attack")) {
+            String reason = TOO_FAR.matcher(low).find() ? CombatEvent.SkillFailed.TOO_FAR
+                    : NOT_ATTACK.matcher(low.substring(0, failed.start())).find() ? CombatEvent.SkillFailed.NOT_ATTACK
+                    : "";
+            return Optional.of(new CombatEvent.SkillFailed(atMs, reason));
         }
         if (STOP.matcher(low).find()) return Optional.of(new CombatEvent.AttackStop(atMs));
         if (BEGIN.matcher(low).find()) {

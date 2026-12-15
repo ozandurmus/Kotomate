@@ -41,7 +41,8 @@ final class ComboTuneTarget {
             WarriorConfig w = p.warrior();
             boolean icons = w.combo().readCooldown();
             if (w.order().on()) {
-                if (!icons) k.add(Knob.lower(CD, "Skill bekleme (CD)", 1_500, 200));
+                // Also with icon reading: an icon that does not darken is ignored and the CD timer decides.
+                k.add(Knob.lower(CD, "Skill bekleme (CD)", 1_500, 200));
                 k.add(Knob.lower(SKILL_TO_R, "Skill→R gecikmesi", 0, 20));
                 k.add(Knob.lower(R_GAP, "R arası", 0, 20));
                 k.add(Knob.choice(R_COUNT, "R sayısı", List.of(1L, 2L)));

@@ -105,12 +105,14 @@ public final class CombatLogReader {
     /** Short Turkish description of an event, for checking the OCR by eye. */
     public static String meaning(CombatEvent e) {
         return switch (e) {
-            case CombatEvent.SkillUsed u -> "skill: " + u.skill();
+            case CombatEvent.SkillUsed u -> (CombatLogParser.attackSkill(u.skill()) ? "skill: " : "kullanım (sayılmaz): ")
+                    + u.skill();
             case CombatEvent.Damage d -> "hasar " + d.amount() + (d.target().isEmpty() ? "" : " → " + d.target());
             case CombatEvent.ResourceUsed r -> r.amount() + " " + r.kind();
             case CombatEvent.AttackStart a -> "saldırı başladı" + (a.target().isEmpty() ? "" : ": " + a.target());
             case CombatEvent.AttackStop a -> "saldırı durdu";
-            case CombatEvent.SkillFailed f -> "skill başarısız";
+            case CombatEvent.SkillFailed f -> f.comboFailure() ? "skill başarısız"
+                    : "skill başarısız (" + f.reason() + ", sayılmaz)";
         };
     }
 

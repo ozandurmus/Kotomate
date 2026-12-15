@@ -39,7 +39,7 @@ final class CombatLogSection {
     private final Label session = muted("");
     private final VBox lines = new VBox(2);
     private final TextField tuneLimit = new TextField("5");
-    private final TextField tuneTrial = new TextField("25");
+    private final TextField tuneTrial = new TextField("45");
     private final Label tuneState = muted("");
     private final VBox tuneRows = new VBox(2);
     private final Section section;
@@ -71,7 +71,7 @@ final class CombatLogSection {
         tuneState.setWrapText(true);
         Button tuneStart = tonal("Oto-ayar Başlat", () -> {
             tuneState.setText(ctx.startTune(parseD(tuneLimit.getText().replace(',', '.'), 5),
-                    (int) parseD(tuneTrial.getText(), 25)));
+                    (int) parseD(tuneTrial.getText(), 45)));
             refreshTune();
         });
         Button tuneApply = mini("Uygula", () -> {
@@ -103,9 +103,11 @@ final class CombatLogSection {
                 sectionLabel("Son satırlar"), lines,
                 sectionLabel("Oto-ayar"),
                 help("Farm çalışırken süreleri kendisi dener: her deneme \"Deneme (sn)\" kadar sürer, hasar/sn ve "
-                        + "sekme+başarısız oranını ölçer. Önce skill bekleme (ikon okunmuyorsa), Skill→R gecikmesi ve "
+                        + "sekme+başarısız oranını ölçer. Önce skill bekleme (Sıralı kombo), Skill→R gecikmesi ve "
                         + "R arası adım adım kısaltılır; sekme \"Sekme sınırı\"nı geçince bir adım geri alınır. Sonra "
-                        + "R sayısı 1 ve 2 denenir. Mob yoksa deneme tekrarlanır. Bitince en iyi değerler (sınır "
+                        + "R sayısı 1 ve 2 denenir. İlk deneme şimdiki ayarı ölçer; o zaten sınırın üstündeyse (mob ölürken vurulan skiller vb.) sınır "
+                        + "\"başlangıç + sekme sınırı\" olur. Mob yoksa ya da hasar çok düşükse (loot, koşu) deneme "
+                        + "tekrarlanır. Sprint, iksir ve \"Too far\" hataları sekme sayılmaz. Deneme ne kadar uzunsa ölçüm o kadar güvenilir. Bitince en iyi değerler (sınır "
                         + "altında en çok hasar/sn) kullanılır: kalıcı yapmak için \"Uygula\", eski değerlere "
                         + "dönmek için \"Durdur\"."),
                 field("Sekme sınırı %", tuneLimit), field("Deneme (sn)", tuneTrial),

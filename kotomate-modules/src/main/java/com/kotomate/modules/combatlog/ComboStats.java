@@ -101,6 +101,8 @@ public final class ComboStats {
         if (firstAt == null) firstAt = at;
         prune(at);
         switch (e) {
+            case CombatEvent.SkillUsed u when !CombatLogParser.attackSkill(u.skill()) ->
+                    lastSkillHit = true; // a potion / Sprint / quest item: the next damage is not a skill's
             case CombatEvent.SkillUsed u -> {
                 lastSkill = u.skill();
                 lastSkillAt = at;
@@ -120,6 +122,7 @@ public final class ComboStats {
                     items.add(new Item(at, Kind.R_HIT, null, d.amount(), false));
                 }
             }
+            case CombatEvent.SkillFailed f when !f.comboFailure() -> lastSkillHit = true;
             case CombatEvent.SkillFailed f -> {
                 lastSkillHit = true; // a damage line after it is not the skill's
                 items.add(new Item(at, Kind.FAILED, lastSkill, 0, true));
