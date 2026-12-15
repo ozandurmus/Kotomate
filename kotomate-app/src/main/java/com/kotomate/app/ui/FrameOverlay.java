@@ -20,11 +20,13 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
  * A ready-made, see-through frame that floats over the game: the user drags it onto the real skill bar (or the HP /
- * MP bar), stretches it from its corner until it fits, and confirms. The frame then reports where it sits on the
+ * MP bar), pulls any edge or corner until it fits, and confirms. The frame then reports where it sits on the
  * screen, so nothing has to be clicked point by point on a screenshot. With {@code cells > 1} it is drawn as a strip
  * of numbered slots whose length stays a multiple of the cell count, so every slot has the same whole-pixel pitch.
  */
@@ -51,6 +53,20 @@ public final class FrameOverlay {
     private double pressY;
     private double startW;
     private double startH;
+    private double startX;
+    private double startY;
+    /** Kept for the whole life of the frame: rebuilding a node while it is dragged ends the drag. */
+    private final Rectangle body = new Rectangle();
+    private final List<Line> dividers = new ArrayList<>();
+    private final List<Text> numbers = new ArrayList<>();
+    private final List<Rectangle> edges = new ArrayList<>();
+    private final List<Rectangle> knobs = new ArrayList<>();
+    /** Handles as {left, right, top, bottom} pulls: four edges, then four corners. */
+    private static final int[][] PULLS = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1},
+            {1, 0, 1, 0}, {0, 1, 1, 0}, {1, 0, 0, 1}, {0, 1, 0, 1}};
+    private static final Cursor[] CURSORS = {Cursor.W_RESIZE, Cursor.E_RESIZE, Cursor.N_RESIZE, Cursor.S_RESIZE,
+            Cursor.NW_RESIZE, Cursor.NE_RESIZE, Cursor.SW_RESIZE, Cursor.SE_RESIZE};
+    private static final double GRAB = 10;
 
     private FrameOverlay(String title, int cells, Placement start, Consumer<Placement> onDone) {
         this.cells = Math.max(1, cells);
@@ -88,7 +104,8 @@ public final class FrameOverlay {
 
         pane.setStyle("-fx-background-color: transparent;");
         pane.getChildren().addAll(drawing, toolbar);
-        makeMovable(drawing);
+        buildFrame();
+        makeMovable(body);
         makeMovable(toolbar);
 
         Scene scene = new Scene(pane, Color.TRANSPARENT);
@@ -174,57 +191,121 @@ public final class FrameOverlay {
         });
     }
 
-    private void layout() {
-        drawing.getChildren().clear();
-        drawing.setLayoutX(PAD);
-        drawing.setLayoutY(PAD + BAR_H);
+    /** Creates the frame's shapes once; {@link #layout()} only moves and sizes them. */
+    private void buildFrame() {
         // Almost invisible fill: the game shows through, but the frame can still be grabbed anywhere.
-        Rectangle body = new Rectangle(w, h, Color.rgb(62, 207, 142, 0.06));
+        body.setFill(Color.rgb(62, 207, 142, 0.06));
         body.setStroke(EDGE);
         body.setStrokeWidth(2);
         body.setCursor(Cursor.MOVE);
         drawing.getChildren().add(body);
-        if (cells > 1) {
-            double pitch = (vertical ? h : w) / cells;
-            for (int i = 1; i < cells; i++) {
-                Line l = vertical ? new Line(0, i * pitch, w, i * pitch) : new Line(i * pitch, 0, i * pitch, h);
-                l.setStroke(EDGE);
-                l.setStrokeWidth(1);
-                l.setMouseTransparent(true);
-                drawing.getChildren().add(l);
-            }
-            for (int i = 0; i < cells; i++) {
-                Text t = new Text(Integer.toString((i + 1) % 10));
-                t.setFont(Font.font("Segoe UI", FontWeight.BOLD, 10));
-                t.setFill(Color.WHITE);
-                t.setStroke(Color.BLACK);
-                t.setStrokeWidth(0.4);
-                t.setMouseTransparent(true);
-                t.setX(vertical ? 3 : i * pitch + 3);
-                t.setY(vertical ? i * pitch + 11 : 11);
-                drawing.getChildren().add(t);
-            }
+        for (int i = 1; i < cells; i++) {
+            Line l = new Line();
+            l.setStroke(EDGE);
+            l.setStrokeWidth(1);
+            l.setMouseTransparent(true);
+            dividers.add(l);
         }
-        Rectangle grip = new Rectangle(w - 5, h - 5, 12, 12);
-        grip.setFill(Color.WHITE);
-        grip.setStroke(Color.BLACK);
-        grip.setCursor(Cursor.SE_RESIZE);
-        grip.setOnMousePressed(e -> {
-            pressX = e.getScreenX();
-            pressY = e.getScreenY();
-            startW = w;
-            startH = h;
-            e.consume();
-        });
-        grip.setOnMouseDragged(e -> {
-            resize(startW + e.getScreenX() - pressX, startH + e.getScreenY() - pressY);
-            e.consume();
-        });
-        drawing.getChildren().add(grip);
-        hint.setText((int) w + " × " + (int) h + "  ·  köşeden boyutla, ok tuşları 1 px");
+        for (int i = 0; cells > 1 && i < cells; i++) {
+            Text t = new Text(Integer.toString((i + 1) % 10));
+            t.setFont(Font.font("Segoe UI", FontWeight.BOLD, 10));
+            t.setFill(Color.WHITE);
+            t.setStroke(Color.BLACK);
+            t.setStrokeWidth(0.4);
+            t.setMouseTransparent(true);
+            numbers.add(t);
+        }
+        drawing.getChildren().addAll(dividers);
+        drawing.getChildren().addAll(numbers);
+        for (int i = 0; i < PULLS.length; i++) {
+            int[] pull = PULLS[i];
+            // A wide, barely visible strip along the edge to grab, and a white knob that shows where to pull.
+            Rectangle edge = new Rectangle();
+            edge.setFill(Color.rgb(255, 255, 255, 0.01));
+            Rectangle knob = new Rectangle(9, 9, Color.WHITE);
+            knob.setStroke(Color.BLACK);
+            for (Rectangle r : List.of(edge, knob)) {
+                r.setCursor(CURSORS[i]);
+                r.setOnMousePressed(e -> {
+                    pressX = e.getScreenX();
+                    pressY = e.getScreenY();
+                    startW = w;
+                    startH = h;
+                    startX = stage.getX();
+                    startY = stage.getY();
+                    e.consume();
+                });
+                r.setOnMouseDragged(e -> {
+                    double dx = e.getScreenX() - pressX;
+                    double dy = e.getScreenY() - pressY;
+                    resize(startW + (pull[1] - pull[0]) * dx, startH + (pull[3] - pull[2]) * dy);
+                    // Pulling the left or top edge keeps the opposite edge where it was.
+                    if (pull[0] == 1) stage.setX(startX + startW - w);
+                    if (pull[2] == 1) stage.setY(startY + startH - h);
+                    e.consume();
+                });
+            }
+            edges.add(edge);
+            knobs.add(knob);
+        }
+        // Corners above edges, so a corner wins where they overlap.
+        drawing.getChildren().addAll(edges.subList(0, 4));
+        drawing.getChildren().addAll(edges.subList(4, 8));
+        drawing.getChildren().addAll(knobs);
+    }
+
+    private void layout() {
+        drawing.setLayoutX(PAD);
+        drawing.setLayoutY(PAD + BAR_H);
+        body.setWidth(w);
+        body.setHeight(h);
+        double pitch = (vertical ? h : w) / cells;
+        for (int i = 0; i < dividers.size(); i++) {
+            Line l = dividers.get(i);
+            double at = (i + 1) * pitch;
+            l.setStartX(vertical ? 0 : at);
+            l.setEndX(vertical ? w : at);
+            l.setStartY(vertical ? at : 0);
+            l.setEndY(vertical ? at : h);
+        }
+        for (int i = 0; i < numbers.size(); i++) {
+            numbers.get(i).setX(vertical ? 3 : i * pitch + 3);
+            numbers.get(i).setY(vertical ? i * pitch + 11 : 11);
+        }
+        double g = GRAB / 2;
+        for (int i = 0; i < PULLS.length; i++) {
+            int[] p = PULLS[i];
+            boolean corner = i >= 4;
+            boolean horizontalEdge = p[2] + p[3] == 1 && !corner;
+            Rectangle edge = edges.get(i);
+            double cx = p[0] == 1 ? 0 : p[1] == 1 ? w : w / 2;
+            double cy = p[2] == 1 ? 0 : p[3] == 1 ? h : h / 2;
+            if (corner) {
+                edge.setX(cx - g);
+                edge.setY(cy - g);
+                edge.setWidth(GRAB);
+                edge.setHeight(GRAB);
+            } else if (horizontalEdge) {
+                edge.setX(0);
+                edge.setY(cy - g);
+                edge.setWidth(w);
+                edge.setHeight(GRAB);
+            } else {
+                edge.setX(cx - g);
+                edge.setY(0);
+                edge.setWidth(GRAB);
+                edge.setHeight(h);
+            }
+            Rectangle knob = knobs.get(i);
+            knob.setX(cx - 4.5);
+            knob.setY(cy - 4.5);
+            // On a thin bar the middle knobs of the short sides would cover it: keep the corners only.
+            knob.setVisible(corner || (horizontalEdge ? w >= 60 : h >= 40));
+        }
+        hint.setText((int) w + " × " + (int) h + "  ·  kenar ya da köşeden çek, ok tuşları 1 px");
         toolbar.setLayoutX(PAD);
         toolbar.setLayoutY(0);
-        double paneW = Math.max(w + 2 * PAD + 8, 470);
+        double paneW = Math.max(w + 2 * PAD + 8, 520);
         pane.setPrefSize(paneW, h + 2 * PAD + BAR_H + 8);
         stage.setWidth(paneW);
         stage.setHeight(h + 2 * PAD + BAR_H + 8);
