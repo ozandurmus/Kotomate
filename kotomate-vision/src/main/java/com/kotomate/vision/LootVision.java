@@ -71,7 +71,16 @@ public final class LootVision {
     /** Frames wider than this are searched at half size (4x faster; a chest is still 20+ px there). */
     static final int HALF_SIZE_ABOVE = 500;
 
-    /** Best chest match of any sample at any scale, or null when none was compared. */
+    /** A chest spot must have at least this share of grey (low-saturation) pixels: bare ground has almost none. */
+    public static final double MIN_GREY = 0.12;
+    /** Peaks tried per picture and size before giving up (the best one may be ground that fails the grey check). */
+    static final int PEAKS = 6;
+
+    /**
+     * Best chest match of any sample at any scale, or null when none was compared or none passed the grey check:
+     * a spot counts only when enough of it is grey like the chest's metal bands ({@link #MIN_GREY}), so textured
+     * ground that happens to correlate is not taken for a chest.
+     */
     public static Chest bestChest(CapturedFrame frame, List<CapturedFrame> samples) {
         if (frame == null || samples == null) return null;
         double f = frame.width() > HALF_SIZE_ABOVE ? 0.5 : 1.0;
@@ -96,28 +105,78 @@ public final class LootVision {
                         if (w < 8 || h < 8 || w > src.cols() || h > src.rows()) continue;
                         try (Mat templ = new Mat();
                              Size size = new Size(w, h);
-                             Mat result = new Mat();
-                             DoublePointer minVal = new DoublePointer(1);
-                             DoublePointer maxVal = new DoublePointer(1);
-                             Point minLoc = new Point();
-                             Point maxLoc = new Point();
-                             Mat none = new Mat()) {
+                             Mat result = new Mat()) {
                             resize(base, templ, size, 0, 0, INTER_AREA);
                             matchTemplate(src, templ, result, TM_CCOEFF_NORMED);
-                            minMaxLoc(result, minVal, maxVal, minLoc, maxLoc, none);
-                            double score = maxVal.get(0);
-                            if (Double.isNaN(score) || Double.isInfinite(score)) continue;
-                            if (best == null || score > best.score()) {
-                                best = new Chest((int) Math.round((maxLoc.x() + w / 2.0) / f),
-                                        (int) Math.round((maxLoc.y() + h / 2.0) / f), score,
-                                        (int) Math.round(w / f), (int) Math.round(h / f));
-                            }
+                            Chest c = bestGreyPeak(frame, result, w, h, f);
+                            if (c != null && (best == null || c.score() > best.score())) best = c;
                         }
                     }
                 }
             }
         }
         return best;
+    }
+
+    /** Highest peaks of a match result, best first, until one sits on a grey spot. */
+    private static Chest bestGreyPeak(CapturedFrame frame, Mat result, int w, int h, double f) {
+        if (result.type() != CV_32FC1) return null;
+        try (FloatIndexer idx = result.createIndexer()) {
+            int rw = result.cols();
+            int rh = result.rows();
+            for (int k = 0; k < PEAKS; k++) {
+                float bestV = -2;
+                int bx = -1;
+                int by = -1;
+                for (int y = 0; y < rh; y++) {
+                    for (int x = 0; x < rw; x++) {
+                        float v = idx.get(y, x);
+                        if (Float.isFinite(v) && v <= 1.0001f && v > bestV) {
+                            bestV = v;
+                            bx = x;
+                            by = y;
+                        }
+                    }
+                }
+                if (bx < 0 || bestV <= 0) return null;
+                int cx = (int) Math.round((bx + w / 2.0) / f);
+                int cy = (int) Math.round((by + h / 2.0) / f);
+                int fw = (int) Math.round(w / f);
+                int fh = (int) Math.round(h / f);
+                if (greyShare(frame, cx, cy, fw, fh) >= MIN_GREY) return new Chest(cx, cy, bestV, fw, fh);
+                // Not grey: blank this peak's neighbourhood and look at the next one.
+                for (int y = Math.max(0, by - h / 2); y < Math.min(rh, by + h / 2 + 1); y++) {
+                    for (int x = Math.max(0, bx - w / 2); x < Math.min(rw, bx + w / 2 + 1); x++) idx.put(y, x, -2f);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Grey metal: neither black nor white, and with little colour. */
+    static boolean grey(int r, int g, int b) {
+        int mx = Math.max(r, Math.max(g, b));
+        int mn = Math.min(r, Math.min(g, b));
+        return mx >= 30 && mx <= 235 && (mx - mn) < 0.22 * mx;
+    }
+
+    /** Share of grey pixels in the middle 70% of the box centred on (cx, cy). */
+    public static double greyShare(CapturedFrame f, int cx, int cy, int w, int h) {
+        int iw = Math.max(1, (int) (w * 0.7));
+        int ih = Math.max(1, (int) (h * 0.7));
+        int x0 = Math.max(0, cx - iw / 2);
+        int y0 = Math.max(0, cy - ih / 2);
+        int x1 = Math.min(f.width(), cx - iw / 2 + iw);
+        int y1 = Math.min(f.height(), cy - ih / 2 + ih);
+        int n = 0;
+        int g = 0;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                n++;
+                if (grey(f.red(x, y), f.green(x, y), f.blue(x, y))) g++;
+            }
+        }
+        return n == 0 ? 0 : (double) g / n;
     }
 
     /** Copy of the {@code w}x{@code h} box at ({@code x}, {@code y}); null when it is not fully inside. */

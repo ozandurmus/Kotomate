@@ -105,4 +105,14 @@ class LootVisionTest {
         assertNotNull(c);
         assertEquals(135, c.x(), 8);
     }
+
+    @Test
+    void groundWithoutAChestIsNotTakenForOne() throws IOException {
+        CapturedFrame win = load("window-open.png");
+        CapturedFrame sand = load("chest-sand.png");
+        List<CapturedFrame> samples = List.of(crop(win, 309, 312, 40, 46), crop(sand, 112, 266, 46, 56));
+        LootVision.Chest c = LootVision.findChest(LootVision.crop(sand, 0, 340, 783, 312), samples, 0.75);
+        assertNull(c, "bare sand: " + c);
+        assertTrue(LootVision.greyShare(sand, 400, 500, 50, 50) < LootVision.MIN_GREY, "sand is not grey");
+    }
 }

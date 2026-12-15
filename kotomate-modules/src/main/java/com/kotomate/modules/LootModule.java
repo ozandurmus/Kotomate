@@ -44,7 +44,11 @@ public final class LootModule implements AutomationModule {
     /** A loot action that never reported back frees the module after this long. */
     static final long STUCK_MS = 20_000;
     /** After a kill the chest is searched for this long at the fast rate (and, learning, with the low threshold). */
-    public static final long KILL_WINDOW_MS = 4_000;
+    public static final long KILL_WINDOW_MS = 6_000;
+    /** Two searches must see the chest within this many pixels of each other (a chest does not jump around). */
+    static final int CONFIRM_PX = 25;
+    /** ... and this close in time. */
+    static final long CONFIRM_MS = 2_500;
     /** Search interval inside the kill window. */
     static final long KILL_CHECK_MS = 300;
     /** Learning mode saves the screen this long after each kill. */
@@ -103,6 +107,8 @@ public final class LootModule implements AutomationModule {
     private final AtomicInteger learned = new AtomicInteger();
     private final AtomicInteger kills = new AtomicInteger();
     private Boolean lastAlive;
+    private Candidate lastSeen;
+    private long lastSeenAt;
     private Long killAt;
     private int recorded;
     private volatile boolean busy;
@@ -163,6 +169,9 @@ public final class LootModule implements AutomationModule {
             lastAlive = alive;
         }
         boolean inKill = killAt != null && now - killAt <= KILL_WINDOW_MS;
+        // When kills can be seen (target region set), chests are looked for only right after one: between kills
+        // there is nothing new to loot, and every search is a chance to click something that only looks alike.
+        boolean searchNow = alive == null || inKill;
         if (cfg.learn() && killAt != null) {
             while (recorded < RECORD_AT_MS.length && now - killAt >= RECORD_AT_MS[recorded]) {
                 eyes.record("kill-" + killAt + "-" + RECORD_AT_MS[recorded]);
@@ -175,6 +184,11 @@ public final class LootModule implements AutomationModule {
             busy = false;
         }
         long every = inKill ? Math.min(cfg.checkMs(), KILL_CHECK_MS) : cfg.checkMs();
+        if (!searchNow) {
+            lastSeen = null;
+            found.set(null);
+            return;
+        }
         if (!scanning && (lastCheck == null || now - lastCheck >= every)) {
             lastCheck = now;
             scanning = true;
@@ -199,6 +213,18 @@ public final class LootModule implements AutomationModule {
         double threshold = cfg.learn() && inKill ? Math.min(cfg.chestThreshold(), cfg.learnThreshold())
                 : cfg.chestThreshold();
         if (c.score() < threshold || blocked(c.at(), clock.getAsLong())) return;
+        // Seen twice at the same spot: a chance look-alike in one frame is not clicked.
+        Candidate prev = lastSeen;
+        long prevAt = lastSeenAt;
+        lastSeen = c;
+        lastSeenAt = scan.at();
+        if (prev == null || scan.at() - prevAt > CONFIRM_MS
+                || Math.hypot(prev.at().x() - c.at().x(), prev.at().y() - c.at().y()) > CONFIRM_PX) {
+            return;
+        }
+        lastSeen = null;
+        Log.info("Loot", String.format("sandık görüldü %d,%d (benzerlik %%%d)", c.at().x(), c.at().y(),
+                Math.round(c.score() * 100)));
         busy = true;
         busySince = now;
         if (!queue.offer(new Action("loot", PRIORITY, () -> run(cfg, c, new ActionSteps(pause, queue, PRIORITY))))) {
@@ -291,12 +317,16 @@ public final class LootModule implements AutomationModule {
     }
 
     private List<SlotView> waitForWindow(LootConfig cfg, Point2D chest, ActionSteps steps) {
+        // Counted both in poll steps and in real time: reading the window takes time too, so a chest that does not
+        // open costs at most openWaitMs, not openWaitMs plus every read.
         long waited = 0;
+        long start = System.nanoTime();
         while (true) {
             steps.pause(OPEN_POLL_MS);
             waited += OPEN_POLL_MS;
             List<SlotView> s = eyes.slots(chest);
-            if (!s.isEmpty() || waited >= cfg.openWaitMs()) return s;
+            long real = (System.nanoTime() - start) / 1_000_000L;
+            if (!s.isEmpty() || waited >= cfg.openWaitMs() || real >= cfg.openWaitMs()) return s;
         }
     }
 

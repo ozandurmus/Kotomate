@@ -79,6 +79,47 @@ class LootModuleTest {
         while ((a = q.poll()) != null) a.action().run();
     }
 
+    /** Two searches 700 ms apart: a chest must be seen twice at the same spot before it is clicked. */
+    private static void twice(LootModule m, long t, ActionQueue q) {
+        m.evaluate(snap(t), q);
+        m.evaluate(snap(t + 700), q);
+    }
+
+    @Test
+    void oneSightingIsNotEnoughAndBetweenKillsNothingIsSearched() {
+        Rec in = new Rec();
+        FakeScreen s = new FakeScreen();
+        s.input = in;
+        s.full = new boolean[]{true};
+        LootModule m = new LootModule(in, LootModuleTest::on, s, ms -> { });
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(1000), q);
+        assertNull(q.poll(), "seen once");
+        s.alive = true;
+        m.evaluate(snap(5000), q);
+        m.evaluate(snap(6000), q);
+        assertNull(q.poll(), "target alive, no kill yet: no search");
+        s.alive = false;
+        m.evaluate(snap(7000), q);
+        m.evaluate(snap(7300), q);
+        assertNotNull(q.poll(), "right after the kill, seen twice");
+    }
+
+    @Test
+    void aJumpingLookAlikeIsNeverClicked() {
+        Rec in = new Rec();
+        FakeScreen s = new FakeScreen();
+        s.input = in;
+        s.full = new boolean[]{true};
+        LootModule m = new LootModule(in, LootModuleTest::on, s, ms -> { });
+        ActionQueue q = new ActionQueue(10);
+        for (int i = 0; i < 6; i++) {
+            s.chest = new Point2D(300 + 100 * i, 400);
+            m.evaluate(snap(1000 + 700L * i), q);
+        }
+        assertNull(q.poll());
+    }
+
     private static LootConfig on() {
         return LootConfig.defaults().withEnabled(true);
     }
@@ -91,7 +132,7 @@ class LootModuleTest {
         s.full = new boolean[]{true, false, true, false, false, false};
         LootModule m = new LootModule(in, LootModuleTest::on, s, ms -> { });
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(1000), q);
+        twice(m, 1000, q);
         runAll(q);
         assertEquals(List.of("left:500,400", "left:550,300", "left:550,402"), in.events);
         assertEquals(1, m.openedCount());
@@ -119,13 +160,13 @@ class LootModuleTest {
         LootModule m = new LootModule(in, LootModuleTest::on, s, ms -> { });
         m.setClock(() -> 5_000);
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(1000), q);
+        twice(m, 1000, q);
         runAll(q);
         assertEquals(1, m.missedCount());
         m.evaluate(snap(2000), q);
         assertNull(q.poll(), "blocked for blockMs");
         s.chest = new Point2D(800, 400);
-        m.evaluate(snap(3000), q);
+        twice(m, 3000, q);
         assertNotNull(q.poll(), "another chest elsewhere is clicked");
     }
 
@@ -138,7 +179,7 @@ class LootModuleTest {
         s.full = new boolean[]{true, false, false};
         LootModule m = new LootModule(in, () -> on().withCloseWithEsc(true), s, ms -> { });
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(1000), q);
+        twice(m, 1000, q);
         runAll(q);
         assertEquals(List.of("left:500,400", "left:550,300", "left:550,300", "key:ESCAPE"), in.events);
         assertEquals(0, m.pickedCount());
@@ -179,6 +220,7 @@ class LootModuleTest {
         assertNull(q.poll(), "0.60 is below the normal threshold");
         s.alive = false;
         m.evaluate(snap(1800), q);
+        m.evaluate(snap(2100), q);
         assertEquals(1, m.killCount());
         runAll(q);
         assertEquals(1, m.openedCount());
@@ -215,7 +257,7 @@ class LootModuleTest {
         s.score = 0.95;
         LootModule m = new LootModule(in, () -> on().withLearn(true), s, ms -> { });
         ActionQueue q = new ActionQueue(10);
-        m.evaluate(snap(1000), q);
+        twice(m, 1000, q);
         runAll(q);
         assertEquals(1, m.openedCount());
         assertTrue(s.learnedList.isEmpty());
