@@ -178,6 +178,14 @@ public class AppContext {
     private final TesseractCliChatReader chatReader = new TesseractCliChatReader();
     private final BarReader barReader = new BarReader();
     private final AtomicBoolean chatBusy = new AtomicBoolean();
+    // ---- Combat log ("Savaş logu"): Info box OCR for the Asas / Warrior combo measurement ----
+    private volatile com.kotomate.core.config.CombatLogConfig combatLogConfig =
+            com.kotomate.core.config.CombatLogConfig.load();
+    private final com.kotomate.modules.combatlog.CombatLogReader combatLog =
+            new com.kotomate.modules.combatlog.CombatLogReader(chatReader::readLinesScaled,
+                    new com.kotomate.modules.combatlog.ComboStats(combatSettings(combatLogConfig)));
+    private final AtomicBoolean combatLogBusy = new AtomicBoolean();
+    private volatile long lastCombatLogMs = Long.MIN_VALUE;
     private volatile long lastChatOcrMs = Long.MIN_VALUE;
     private final Set<AutomationModule> disabledModules = new CopyOnWriteArraySet<>();
     private volatile boolean running;
@@ -1005,7 +1013,83 @@ public class AppContext {
             }
         }
         out.putAll(buffProbes(frame));
+        out.putAll(combatLogProbes(frame.timestampMs()));
         return out;
+    }
+
+    // ---- Combat log ("Savaş logu") ----------------------------------------------------------------
+
+    /** Snapshot probe prefix of the combat log numbers: combat.dps, combat.sekmeRate ... */
+    public static final String COMBAT_PROBE = "combat.";
+
+    public com.kotomate.core.config.CombatLogConfig combatLogConfig() {
+        return combatLogConfig;
+    }
+
+    /** Saves the combat log settings (combatlog.properties); the measurement window follows at once. */
+    public synchronized void setCombatLogConfig(com.kotomate.core.config.CombatLogConfig cfg) {
+        if (cfg == null) return;
+        combatLogConfig = cfg;
+        combatLog.stats().setSettings(combatSettings(cfg));
+        try {
+            cfg.save();
+        } catch (java.io.IOException e) {
+            Log.warn("Savaş logu", "Ayar kaydedilemedi: " + e.getMessage());
+        }
+    }
+
+    /** The live combo numbers measured from the Info box (empty until something was read). */
+    public com.kotomate.modules.combatlog.ComboStats.Snapshot combatStats() {
+        return combatLog.stats().snapshot(System.currentTimeMillis());
+    }
+
+    private static com.kotomate.modules.combatlog.ComboStats.Settings combatSettings(
+            com.kotomate.core.config.CombatLogConfig c) {
+        var d = com.kotomate.modules.combatlog.ComboStats.Settings.DEFAULT;
+        return new com.kotomate.modules.combatlog.ComboStats.Settings(c.windowS() * 1_000L, c.sekmePercent(),
+                c.sekmeFloor(), d.attributeMs(), d.minSamples());
+    }
+
+    /** Reading runs while an Asas or Warrior farm is on and the Info box area is set. */
+    private boolean combatLogActive() {
+        Melee m = meleeSelected();
+        return combatLogConfig.ready() && profile.farm().enabled() && (m == Melee.ASAS || m == Melee.WARRIOR)
+                && meleeCombo().active();
+    }
+
+    /** The numbers as snapshot probes (combat.dps, combat.skillsPerSec, combat.sekmeRate ...) while reading. */
+    private Map<String, Double> combatLogProbes(long now) {
+        if (!combatLogActive()) return Map.of();
+        var st = combatLog.stats().snapshot(now);
+        if (st.spanMs() <= 0) return Map.of();
+        Map<String, Double> m = new HashMap<>();
+        m.put(COMBAT_PROBE + "skillsPerSec", st.skillsPerSec());
+        m.put(COMBAT_PROBE + "dps", st.dps());
+        m.put(COMBAT_PROBE + "avgSkillDamage", st.avgSkillDamage());
+        m.put(COMBAT_PROBE + "avgRDamage", st.avgRDamage());
+        m.put(COMBAT_PROBE + "sekmeRate", st.sekmeRate());
+        m.put(COMBAT_PROBE + "sekme", (double) (st.sekme() + st.failed()));
+        return m;
+    }
+
+    /** Every {@code intervalMs} the Info box is OCR'd on a virtual thread (one read at a time). */
+    private void onFrameForCombatLog(CapturedFrame frame) {
+        if (!combatLogActive()) return;
+        com.kotomate.core.config.CombatLogConfig c = combatLogConfig;
+        long now = frame.timestampMs();
+        if (lastCombatLogMs != Long.MIN_VALUE && now - lastCombatLogMs < c.intervalMs()) return;
+        CapturedFrame crop = crop(frame, c.area());
+        if (crop == null || !combatLogBusy.compareAndSet(false, true)) return;
+        lastCombatLogMs = now;
+        Thread.ofVirtual().start(() -> {
+            try {
+                combatLog.read(crop, now);
+            } catch (RuntimeException e) {
+                Log.warn("Savaş logu", "okuma hatası: " + e.getMessage());
+            } finally {
+                combatLogBusy.set(false);
+            }
+        });
     }
 
     // ---- Buff detection (Asas, Warrior and Archer) ----------------------------------------------
@@ -1722,6 +1806,7 @@ public class AppContext {
     private void onFrame(CapturedFrame frame) {
         lastFrame = frame;
         onFrameForChat(frame);
+        onFrameForCombatLog(frame);
         blackBox.offerFrame(frame);
         watch(frame);
         sessionCheck(System.currentTimeMillis());
@@ -2772,6 +2857,7 @@ public class AppContext {
         weaponSwapModule.reset();
         tpModule.resetChat(); // chat already on screen at start is old: no TP for stale requests
         chatSeenLogged = false;
+        combatLog.reset();
         noTargetWatch.reset();
         sessionEnded = false;
         sessionStopAtFor = "";
