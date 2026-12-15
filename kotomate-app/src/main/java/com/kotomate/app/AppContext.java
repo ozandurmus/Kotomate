@@ -346,6 +346,8 @@ public class AppContext {
                     System.getProperty("user.home") + "/.kotomate/templates"));
             if (Files.isDirectory(external)) {
                 for (TemplateLoader.TemplateFile tf : TemplateLoader.loadFromDirectory(external).templates()) {
+                    // "icon_" files are pictures for the panel only, never matched on screen.
+                    if (tf.name().startsWith("icon_")) continue;
                     byName.put(tf.name(), tf);
                 }
             }
@@ -1171,6 +1173,24 @@ public class AppContext {
         return sb.toString();
     }
 
+    /**
+     * Template name of the learned skill bar picture for a skill of {@code cls} on {@code barKey} / {@code slotKey},
+     * or null when that bar is not the one whose icons are learned (Warrior learns only its "read" bar).
+     */
+    public String skillIconName(Melee cls, String barKey, String slotKey) {
+        if (cls == null || barKey == null || slotKey == null) return null;
+        return switch (cls) {
+            case WARRIOR -> barKey.equals(profile.warrior().combo().readBar()) ? warriorSlotTemplate(slotKey) : null;
+            case ARCHER -> archerSlotTemplate(barKey, slotKey);
+            case ASAS -> asasSlotTemplate(barKey, slotKey);
+        };
+    }
+
+    /** Template name of the learned buff icon of {@code cls}. */
+    public static String buffIconName(Melee cls, String buffName) {
+        return buffTemplate(cls, buffName);
+    }
+
     static String warriorSlotTemplate(String slotKey) {
         return "warrior_slot_" + slotKey;
     }
@@ -1204,6 +1224,50 @@ public class AppContext {
         if (warriorSelected()) return warriorSlotTemplate(slotKey);
         String page = meleeCombo().readBar();
         return archerSelected() ? archerSlotTemplate(page, slotKey) : asasSlotTemplate(page, slotKey);
+    }
+
+    /**
+     * Skill bar calibration from the drag-on frame: the frame covers all slots of the picked class' bar, so slot 1
+     * and the slot pitch follow from its rectangle. Learns the ready icons right away (all skills must be ready).
+     * Never call on the FX thread.
+     */
+    public String onSkillBarFramePlaced(int x, int y, int width, int height, boolean vertical) {
+        int n = ProfileConfig.AsasConfig.SLOT_KEYS.size();
+        int pitch = (vertical ? height : width) / n;
+        if (pitch < 8) return "Çerçeve çok küçük";
+        ProfileConfig.Point2D first = vertical ? new ProfileConfig.Point2D(x + width / 2, y + pitch / 2)
+                : new ProfileConfig.Point2D(x + pitch / 2, y + height / 2);
+        ProfileConfig.Point2D second = vertical ? new ProfileConfig.Point2D(first.x(), first.y() + pitch)
+                : new ProfileConfig.Point2D(first.x() + pitch, first.y());
+        onAsasSlotPicked(1, first);
+        onAsasSlotPicked(2, second);
+        int learned = learnAsasSlots();
+        return learned <= 0 ? "Bar kaydedildi ama ikonlar okunamadı"
+                : "Bar kaydedildi, " + learned + " skill ikonu okundu (slot aralığı " + pitch + " px)";
+    }
+
+    /** The saved skill bar of the picked class as a frame {x, y, width, height, vertical 0/1}, or null. */
+    public int[] skillBarFrame() {
+        ProfileConfig.AsasConfig a = meleeCombo();
+        if (!a.barCalibrated()) return null;
+        int n = ProfileConfig.AsasConfig.SLOT_KEYS.size();
+        boolean vertical = a.slotStep().x() == 0;
+        int pitch = Math.abs(vertical ? a.slotStep().y() : a.slotStep().x());
+        return vertical ? new int[]{a.barSlot1().x() - pitch / 2, a.barSlot1().y() - pitch / 2, pitch, pitch * n, 1}
+                : new int[]{a.barSlot1().x() - pitch / 2, a.barSlot1().y() - pitch / 2, pitch * n, pitch, 0};
+    }
+
+    /** HP / MP bar calibration from the drag-on frame (screen rectangle). Never call on the FX thread. */
+    public String onBarFramePlaced(String barName, int x, int y, int width, int height) {
+        CapturedFrame crop = captureSource.captureRegion(x, y, width, height);
+        if (crop == null) return "Ekran yakalanamadı";
+        try {
+            onBarCalibrated(barName, new CalibrationDialog.CapturedSelection(barName, x, y, crop.width(),
+                    crop.height(), crop));
+        } catch (RuntimeException e) {
+            return "Bar okunamadı: " + e.getMessage();
+        }
+        return barName.toUpperCase(java.util.Locale.ROOT) + " barı kaydedildi";
     }
 
     /** Skill bar calibration: {@code which} 1 sets slot 1's centre, 2 sets the spacing from slot 1 to slot 2. */
@@ -1244,6 +1308,11 @@ public class AppContext {
             if (sample == null) continue;
             try {
                 FrameSaver.save(sample, slotTemplate(k));
+                // The whole slot, only for showing the skill's own picture next to its name in the panel.
+                int pitch = (int) Math.round(Math.hypot(a.slotStep().x(), a.slotStep().y()));
+                int full = Math.max(size, pitch - 4);
+                CapturedFrame picture = SlotProbe.cropCentered(frame, c.x(), c.y(), full, full);
+                if (picture != null) FrameSaver.save(picture, "icon_" + slotTemplate(k));
             } catch (IOException e) {
                 Log.error("AppContext", "skill ikonu kaydedilemedi: " + e.getMessage(), e);
             }

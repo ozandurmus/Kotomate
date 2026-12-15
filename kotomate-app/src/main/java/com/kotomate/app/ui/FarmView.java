@@ -1,7 +1,6 @@
 package com.kotomate.app.ui;
 
 import com.kotomate.app.AppContext;
-import com.kotomate.app.CalibrationDialog.CapturedSelection;
 import com.kotomate.app.CalibrationDialog.PointPick;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.FarmConfig;
@@ -18,6 +17,8 @@ import javafx.scene.control.TextField;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
+
+import com.kotomate.app.ui.UiKit.Section;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,10 +54,11 @@ public final class FarmView extends ProfileView {
     private final MeleeComboCard asasCard;
     private final MeleeComboCard warriorCard;
     private final MeleeComboCard archerCard;
-    private final LootCard lootCard;
-    private final Node mageRow1;
-    private final Node mageRow2;
+    private final Node mageTiming;
     private final Node mageCombo;
+    private final Section mobSection;
+    private final Section mageSection;
+    private int openSkill = -1;
     private final Node node;
 
     /** Result of a coordinate-region pick, shown under the centre buttons (FX thread). */
@@ -80,8 +82,7 @@ public final class FarmView extends ProfileView {
     }
 
     public FarmView(AppContext ctx, Consumer<Profile> sink, Runnable onPickMob, Runnable onPickNovaPoint,
-                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint,
-                    BiConsumer<String, Consumer<CapturedSelection>> pickRegion) {
+                    Runnable onPickCoordRegion, BiConsumer<String, Consumer<PointPick>> pickPoint, String hotkey) {
         super(ctx, sink);
         mainBar.setOnAction(e -> commit());
         farmEnabled.setOnAction(e -> commit());
@@ -97,25 +98,24 @@ public final class FarmView extends ProfileView {
             applyClassVisibility();
             commit();
         });
-        mageRow1 = row(10, zEnabled, new Label("Z Hızı (ms)"), zSpeed);
-        mageRow2 = row(10, new Label("Skill Hızı (ms)"), skillSpeed);
-        VBox general = card(title("Farm"),
-                row(10, farmEnabled, new Label("Sınıf"), charClass, new Label("Ana Skill Bar"), mainBar),
-                mageRow1, mageRow2);
-        Button addMob = tonal("+ Canavar İsmi Seç (Ekrandan)", () -> {
+        VBox general = card(field("Sınıf", charClass), field("Ana skill barı", mainBar));
+        mageTiming = new VBox(6, sw(zEnabled), field("Z hızı (ms)", zSpeed), field("Skill hızı (ms)", skillSpeed));
+        Button addMob = add("+ Canavar ismi seç (ekrandan)", () -> {
             if (onPickMob != null) onPickMob.run();
         });
-        VBox mobs = card(title("Hedef Canavarlar (Multi-Mob)"), requireMatch, addMob, mobList);
-        Button addSkill = tonal("+ Skill Ekle", () -> {
+        mobSection = section("farm.mobs", "Hedef canavarlar", false, sw(requireMatch), mobList, addMob);
+        Button addSkill = add("+ Skill ekle", () -> {
             skillModel.add(new SkillSlot("Yeni Skill", valueOr(mainBar, "F1"), "DIGIT_1", 1000, true));
+            openSkill = skillModel.size() - 1;
             rebuildSkillRows();
             commit();
         });
-        Button addNova = tonal("+ Nova Noktası Seç (Ekrandan)", () -> {
+        Button addNova = add("+ Nova noktası seç (ekrandan)", () -> {
             if (onPickNovaPoint != null) onPickNovaPoint.run();
         });
-        VBox combo = card(title("Mage Skill Kombo Sırası"), skillRows, addSkill, novaSwBox, addNova, novaChips);
-        mageCombo = combo;
+        mageSection = section("farm.mage", "Mage kombo sırası", true, skillRows, addSkill, mageTiming,
+                sw(novaSwBox), novaChips, addNova);
+        mageCombo = mageSection.node();
         asasCard = new MeleeComboCard(ctx, "Asas Kombo (CD Öncelikli)",
                 "Her tur: Z, R, cooldown'u bitmiş ilk skill (listedeki sırayla), R. Kullanılan skill "
                         + "kendi CD'si dolana kadar atlanır, sıradaki hazır olan basılır; hiçbiri hazır değilse sadece Z+R. "
@@ -142,9 +142,8 @@ public final class FarmView extends ProfileView {
                 this::push, this::commit, this::refreshing, () -> valueOr(mainBar, "F1"),
                 () -> ProfileConfig.defaultArcherConfig().combo().skills(),
                 () -> ProfileConfig.defaultArcherConfig().buffs(), List::of, onPickCoordRegion, pickPoint);
-        lootCard = new LootCard(ctx, pickRegion, pickPoint);
-        node = scroll(new VBox(12, general, mobs, combo, asasCard.node(), warriorCard.node(), archerCard.node(),
-                lootCard.node()));
+        node = page("Farm", hotkey, farmEnabled, general, mageCombo, asasCard.node(), warriorCard.node(),
+                archerCard.node(), mobSection.node());
         applyClassVisibility();
     }
 
@@ -182,7 +181,6 @@ public final class FarmView extends ProfileView {
         asasCard.showBarState(p.asas(), cls == AppContext.Melee.ASAS || cls == null ? learned : 0);
         warriorCard.showBarState(p.warrior().combo(), cls == AppContext.Melee.WARRIOR ? learned : 0);
         archerCard.showBarState(p.archer().combo(), cls == AppContext.Melee.ARCHER ? learned : 0);
-        lootCard.show(ctx.lootConfig());
         applyClassVisibility();
     }
 
@@ -200,10 +198,8 @@ public final class FarmView extends ProfileView {
 
     private void applyClassVisibility() {
         boolean melee = asasSelected() || warriorSelected() || archerSelected();
-        for (Node n : List.of(mageRow1, mageRow2, mageCombo)) {
-            n.setVisible(!melee);
-            n.setManaged(!melee);
-        }
+        mageCombo.setVisible(!melee);
+        mageCombo.setManaged(!melee);
         asasCard.setVisible(asasSelected());
         warriorCard.setVisible(warriorSelected());
         archerCard.setVisible(archerSelected());
@@ -232,23 +228,18 @@ public final class FarmView extends ProfileView {
         for (int i = 0; i < skillModel.size(); i++) {
             final int idx = i;
             SkillSlot s = skillModel.get(i);
-            Button up = new Button("↑");
-            Button down = new Button("↓");
-            up.setDisable(i == 0);
-            down.setDisable(i == skillModel.size() - 1);
-            up.setOnAction(e -> move(idx, idx - 1));
-            down.setOnAction(e -> move(idx, idx + 1));
+            boolean open = openSkill == idx;
             TextField name = new TextField(s.name());
-            name.setPrefColumnCount(10);
+            name.setPrefColumnCount(12);
             ComboBox<String> bar = combo(BAR_KEYS);
             bar.setValue(s.barKey());
             ComboBox<String> slot = combo(SLOTS);
             slot.setValue(slotLabel(s.slotKey()));
             TextField cd = new TextField(Long.toString(s.cooldownMs()));
             cd.setPrefColumnCount(6);
-            CheckBox on = new CheckBox("Aktif");
+            CheckBox on = new CheckBox();
             on.setSelected(s.enabled());
-            CheckBox area = new CheckBox("Alan");
+            CheckBox area = new CheckBox("Alan skili (Nova noktasına atılır)");
             area.setSelected(s.areaSkill());
             Runnable update = () -> {
                 if (refreshing()) return;
@@ -264,18 +255,34 @@ public final class FarmView extends ProfileView {
             slot.setOnAction(e -> update.run());
             on.setOnAction(e -> update.run());
             area.setOnAction(e -> update.run());
-            Button del = danger("Sil", () -> {
-                skillModel.remove(idx);
+            VBox editor = null;
+            if (open) {
+                Button up = mini("↑ Yukarı", () -> move(idx, idx - 1));
+                Button down = mini("↓ Aşağı", () -> move(idx, idx + 1));
+                up.setDisable(i == 0);
+                down.setDisable(i == skillModel.size() - 1);
+                Button del = danger("Sil", () -> {
+                    skillModel.remove(idx);
+                    openSkill = -1;
+                    rebuildSkillRows();
+                    commit();
+                });
+                editor = new VBox(6, fieldWide("Ad", name), field("Bar ve slot", bar, slot),
+                        field("Bekleme (ms)", cd), sw(area), row(6, up, down, del));
+            }
+            String meta = s.barKey() + " · " + slotLabel(s.slotKey()) + " · " + s.cooldownMs() + " ms"
+                    + (s.areaSkill() ? " · alan" : "");
+            skillRows.getChildren().add(new SkillTile((i + 1) + ".", null, s.name(), meta, on, open, () -> {
+                openSkill = openSkill == idx ? -1 : idx;
                 rebuildSkillRows();
-                commit();
-            });
-            skillRows.getChildren().add(row(8, up, down, name, bar, slot, new Label("Bekleme ms"), cd, on, area,
-                    del));
+            }, editor).node());
         }
+        mageSection.summary(skillModel.stream().filter(SkillSlot::enabled).count() + " skill açık");
     }
 
     private void move(int from, int to) {
         Collections.swap(skillModel, from, to);
+        if (openSkill == from) openSkill = to;
         rebuildSkillRows();
         commit();
     }
@@ -295,11 +302,14 @@ public final class FarmView extends ProfileView {
         if (mobs.isEmpty()) mobList.getChildren().add(muted("Henüz canavar seçilmedi"));
         for (MobTarget m : mobs) {
             ImageView iv = new ImageView(loadThumb(m.templateName()));
-            iv.setFitHeight(28);
+            iv.setFitHeight(20);
             iv.setPreserveRatio(true);
             Label name = new Label(m.name());
-            name.setMinWidth(120);
-            CheckBox on = new CheckBox("Aktif");
+            name.setMaxWidth(Double.MAX_VALUE);
+            name.setMinWidth(30);
+            javafx.scene.layout.HBox.setHgrow(name, javafx.scene.layout.Priority.ALWAYS);
+            CheckBox on = new CheckBox();
+            on.getStyleClass().add("km-switch");
             on.setSelected(m.enabled());
             on.setOnAction(e -> {
                 if (refreshing()) return;
@@ -311,7 +321,13 @@ public final class FarmView extends ProfileView {
                 }
                 push(p.withFarm(p.farm().withMobs(list)));
             });
-            mobList.getChildren().add(row(10, iv, name, on, danger("Sil", () -> ctx.removeMob(m.templateName()))));
+            javafx.scene.layout.HBox line = new javafx.scene.layout.HBox(8, iv, name, on,
+                    danger("Sil", () -> ctx.removeMob(m.templateName())));
+            line.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            line.getStyleClass().add("km-tile");
+            mobList.getChildren().add(line);
         }
+        long on = mobs.stream().filter(MobTarget::enabled).count();
+        mobSection.summary(mobs.isEmpty() ? "Seçili canavar yok: her hedefe saldırır" : on + " canavar açık");
     }
 }

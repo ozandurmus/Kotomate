@@ -43,7 +43,7 @@ public final class RepairView extends ProfileView {
     private final Label manualHint = muted("");
     private final InventoryAnchorCard inventory;
     // recovery weapon swap
-    private final CheckBox swapOn = new CheckBox("Aktif");
+    private final CheckBox swapOn = new CheckBox("Recovery silahı aktif");
     private final ComboBox<String> swapBar = combo(List.of("MP", "HP"));
     private final TextField swapLow = new TextField();
     private final TextField swapHigh = new TextField();
@@ -54,8 +54,12 @@ public final class RepairView extends ProfileView {
     private final ImageView recoveryThumb = new ImageView();
     private final Label swapInfo = muted("");
     private final Node node;
+    private UiKit.Section watchSection;
+    private UiKit.Section swapSection;
+    private UiKit.Section recoverySection;
 
-    public RepairView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
+    public RepairView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint,
+                      String hotkey) {
         super(ctx, sink);
         inventory = new InventoryAnchorCard(ctx, pickPoint);
         threshold.setPrefColumnCount(4);
@@ -65,7 +69,9 @@ public final class RepairView extends ProfileView {
         liveView.setSmooth(false);
         liveView.setFitHeight(64);
         liveBar.getStyleClass().add("km-hp");
-        liveBar.setPrefWidth(220);
+        liveBar.setMaxWidth(Double.MAX_VALUE);
+        javafx.scene.layout.HBox.setHgrow(liveBar, javafx.scene.layout.Priority.ALWAYS);
+        noShrink(liveLabel);
         liveLabel.getStyleClass().add("km-vital-value");
         for (CheckBox c : List.of(enabled, useHammer, returnMain, swapEnabled, toggleInv)) c.setOnAction(e -> commit());
         hammerBar.setOnAction(e -> commit());
@@ -74,33 +80,34 @@ public final class RepairView extends ProfileView {
         onCommit(probeSize, this::commit);
         onCommit(cooldown, this::commit);
 
-        Button pickWeapon = tonal("Silah Slotunu Seç (Ekrandan)", () -> pickPoint.accept(
+        Button pickWeapon = mini("Seç", () -> pickPoint.accept(
                 "Takılı Silahın Ortasını Seç", pick -> Thread.ofVirtual().start(
                         () -> ctx.onRepairWeaponPicked(pick.screen()))));
-        VBox live = new VBox(6, sectionLabel("CANLI ÖNİZLEME"), liveView, row(10, liveBar, liveLabel));
+        javafx.scene.layout.HBox reading = new javafx.scene.layout.HBox(8, liveBar, liveLabel);
+        reading.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        VBox live = new VBox(6, liveView, reading);
         live.getStyleClass().add("km-live");
-        VBox watch = card(title("Rpr & Değiştir"), enabled,
-                muted("Silah kırılınca ikonunda kırmızı ton oluşur. Silah slotunun ortasını seçin; kırmızı oranı "
-                        + "eşiği geçince tamir / değiştirme yapılır."),
-                row(10, pickWeapon, weaponCoords),
-                row(10, new Label("Kırık eşiği (%)"), threshold, new Label("Kutu (px)"), probeSize,
-                        new Label("Bekleme (ms)"), cooldown),
-                live);
+        watchSection = section("rpr.watch", "Silah kırılma takibi", true,
+                step("Takılı silah slotu", weaponCoords, pickWeapon), live,
+                field("Kırık eşiği (%)", threshold), field("Kutu (px)", probeSize), field("Bekleme (ms)", cooldown),
+                help("Silah kırılınca ikonunda kırmızı ton oluşur. Takılı silah slotunun ortasını seçin; kırmızı "
+                        + "oranı eşiği geçince tamir / değiştirme yapılır."));
+        UiKit.Section hammer = section("rpr.hammer", "Tamir kağıdı", false,
+                sw(useHammer), field("Bar ve slot", hammerBar, hammerSlot), sw(returnMain));
 
-        VBox hammer = card(title("Tamir"), useHammer,
-                row(10, new Label("Skill Bar"), hammerBar, new Label("Slot"), hammerSlot, returnMain));
-
-        Button addItem = tonal("+ Yedek İtem Seç (Ekrandan)", () -> pickPoint.accept(
+        Button addItem = add("+ Yedek item seç (ekrandan)", () -> pickPoint.accept(
                 "Envanterdeki Yedek İtemi Seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
                         () -> ctx.onSwapItemPicked(pick.screen()))));
-        Button equipNow = new Button("Listeyi Şimdi Giy (İtem Değiştir)");
+        Button equipNow = new Button("Listeyi şimdi giy");
+        equipNow.setMaxWidth(Double.MAX_VALUE);
+        manualHint.setWrapText(true);
         equipNow.getStyleClass().add("km-pill");
         // Kotomate minimises itself first so the keys reach the game, not this window.
         equipNow.setOnAction(e -> GameFocus.yieldThen(equipNow, ctx::equipSwapItemsNow, ok -> manualHint.setText(ok
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve en az bir yedek item ekleyin.")));
-        VBox swap = card(title("Yedek İtemler"), swapEnabled, toggleInv,
-                muted("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."),
-                addItem, swapList, row(10, equipNow, manualHint));
+        swapSection = section("rpr.swap", "Yedek itemler", false,
+                sw(swapEnabled), sw(toggleInv), swapList, addItem, equipNow, manualHint,
+                note("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."));
         for (ImageView v : List.of(mainThumb, recoveryThumb)) {
             v.setPreserveRatio(true);
             v.setSmooth(false);
@@ -113,23 +120,26 @@ public final class RepairView extends ProfileView {
         swapBar.setOnAction(e -> commitSwap());
         onCommit(swapLow, this::commitSwap);
         onCommit(swapHigh, this::commitSwap);
-        Button pickSwapSlot = tonal("Yedek Silah Slotu", () -> pickPoint.accept(
+        Button pickSwapSlot = mini("Seç", () -> pickPoint.accept(
                 "Envanterde bekleyen diğer silah (envanter açıkken)", pick -> Thread.ofVirtual().start(
                         () -> ctx.onWeaponSwapSlotPicked(pick.screen()))));
-        Button pickMain = tonal("Ana Silah Örneği", () -> pickPoint.accept(
+        Button pickMain = mini("Ana silah", () -> pickPoint.accept(
                 "Ana silah TAKILIYKEN takılı silah slotu", pick -> learnWeapon(false, pick)));
-        Button pickRecovery = tonal("Recovery Silah Örneği", () -> pickPoint.accept(
+        Button pickRecovery = mini("Recovery silah", () -> pickPoint.accept(
                 "Recovery silah TAKILIYKEN takılı silah slotu", pick -> learnWeapon(true, pick)));
-        VBox recovery = card(title("Recovery Silahı (HP / MP'ye göre)"),
-                row(10, swapOn, swapBar, new Label("şunun altına düşünce tak (%)"), swapLow,
-                        new Label("şunun üstüne çıkınca ana silaha dön (%)"), swapHigh),
-                muted("Örn. Mage: MP %30 altında MP recovery asası, %90 üstünde ana asa. Takılı olmayan silah hep"),
-                muted("aynı envanter slotunda durur; sağ tık iki silahı yer değiştirir."),
-                row(10, pickSwapSlot, swapSlot, swapDrag),
-                row(10, pickMain, mainThumb, pickRecovery, recoveryThumb, wornSlot),
-                muted("Örnekler isteğe bağlı: takılı silahı tanıyıp yanlışsa düzeltir, doğruysa hiç tıklamaz."),
-                swapInfo);
-        node = scroll(new VBox(12, watch, inventory.node(), hammer, swap, recovery));
+        swapInfo.setWrapText(true);
+        recoverySection = section("rpr.recovery", "Recovery silahı (HP / MP'ye göre)", false,
+                sw(swapOn), field("İzlenen bar", swapBar),
+                field("Şunun altına düşünce tak (%)", swapLow),
+                field("Şunun üstüne çıkınca ana silaha dön (%)", swapHigh),
+                step("Envanterde bekleyen silah slotu", swapSlot, pickSwapSlot), sw(swapDrag),
+                step("Silah örnekleri (isteğe bağlı)", wornSlot, pickMain, pickRecovery),
+                row(8, mainThumb, recoveryThumb), swapInfo,
+                help("Örn. Mage: MP %30 altında MP recovery asası, %90 üstünde ana asa. Takılı olmayan silah hep "
+                        + "aynı envanter slotunda durur; sağ tık iki silahı yer değiştirir. Örnekler isteğe bağlı: "
+                        + "takılı silahı tanıyıp yanlışsa düzeltir, doğruysa hiç tıklamaz."));
+        node = page("Tamir", hotkey, enabled, watchSection.node(), hammer.node(), swapSection.node(),
+                recoverySection.node(), inventory.node());
     }
 
     @Override
@@ -143,7 +153,9 @@ public final class RepairView extends ProfileView {
         RepairConfig r = p.repair();
         enabled.setSelected(r.enabled());
         Point2D w = r.weaponSlot();
-        weaponCoords.setText(w == null ? "(seçilmedi)" : "(" + w.x() + ", " + w.y() + ")");
+        weaponCoords.setText(w == null ? "seçilmedi" : "Tamam");
+        watchSection.summary(w == null ? "Silah slotu seçilmedi" : "Silah slotu tamam · eşik %"
+                + Math.round(r.brokenThreshold() * 100));
         threshold.setText(Long.toString(Math.round(r.brokenThreshold() * 100)));
         probeSize.setText(Integer.toString(r.probeSize()));
         cooldown.setText(Long.toString(r.cooldownMs()));

@@ -33,7 +33,7 @@ import static com.kotomate.app.ui.UiKit.*;
  * named profiles.
  */
 public final class SafetyView extends ProfileView {
-    private final CheckBox dryRun = new CheckBox("Kuru çalıştırma (oyuna tuş / tık gönderme)");
+    private final CheckBox dryRun = new CheckBox("Kuru çalıştırma: oyuna tuş / tık gönderme");
     private final VBox dryFeed = new VBox(2);
     private final Label dryCount = muted("");
     private final CheckBox blackBox = new CheckBox("Kara kutu kaydı açık");
@@ -80,42 +80,46 @@ public final class SafetyView extends ProfileView {
         freezeSeconds.setPrefColumnCount(4);
         onCommit(freezeSeconds, this::commit);
         tgToken.setPromptText("Bot token (BotFather)");
-        tgToken.setPrefColumnCount(26);
+        tgToken.setPrefColumnCount(20);
         tgChat.setPromptText("Chat ID");
         tgChat.setPrefColumnCount(12);
         discord.setPromptText("Discord webhook adresi");
-        discord.setPrefColumnCount(36);
+        discord.setPrefColumnCount(20);
         for (TextField f : List.of(tgToken, tgChat, discord)) onCommit(f, this::commit);
         watchLine.getStyleClass().add("km-vital-value");
 
-        VBox dry = card(title("Kuru Çalıştırma"), dryRun,
-                muted("Bot her şeyi normal izler ve karar verir ama oyuna hiçbir şey göndermez; basacağı tuşlar"),
-                muted("ve tıklar aşağıya yazılır. İlk canlı testte eşiklerin doğru tetiklendiğini risksiz görün."),
-                dryCount, dryFeed);
+        dryCount.setWrapText(true);
+        UiKit.Section dry = section("safe.dry", "Kuru çalıştırma", true, sw(dryRun), dryCount, dryFeed,
+                help("Bot her şeyi normal izler ve karar verir ama oyuna hiçbir şey göndermez; basacağı tuşlar ve "
+                        + "tıklar buraya yazılır. İlk canlı testte eşiklerin doğru tetiklendiğini risksiz görün."));
         dryFeed.getStyleClass().add("km-live");
 
-        Button openDir = tonal("Klasörü Aç", this::openBlackBoxDir);
-        Button saveNow = tonal("Şimdi Kaydet", () -> Thread.ofVirtual().start(() -> {
+        Button openDir = mini("Klasörü aç", this::openBlackBoxDir);
+        Button saveNow = mini("Şimdi kaydet", () -> Thread.ofVirtual().start(() -> {
             Path p = ctx.blackBox().dumpNow("elle kayit");
             Platform.runLater(() -> blackBoxInfo.setText(p == null ? "Kaydedilemedi." : "Kaydedildi: " + p));
         }));
-        VBox box = card(title("Kara Kutu"), blackBox,
-                muted("Son 5 saniyenin ekranı ve olay kaydı bellekte tutulur. Kritik can, F12, ölüm, kopma ya da"),
-                muted("envanter açılamazsa klasöre yazılır. Sorun olunca o klasörü gönderin."),
-                row(10, saveNow, openDir), blackBoxInfo);
+        blackBoxInfo.setWrapText(true);
+        UiKit.Section box = section("safe.box", "Kara kutu", false, sw(blackBox), row(6, saveNow, openDir),
+                blackBoxInfo,
+                help("Son 5 saniyenin ekranı ve olay kaydı bellekte tutulur. Kritik can, F12, ölüm, kopma ya da "
+                        + "envanter açılamazsa klasöre yazılır. Sorun olunca o klasörü gönderin."));
 
-        Button pickDeath = tonal("Ölüm Penceresini Seç", () -> pickPoint.accept(
+        Button pickDeath = mini("Seç", () -> pickPoint.accept(
                 "Ölüm penceresinin sabit bir yeri (yazı / buton)", p -> learn("death", p)));
-        Button pickDc = tonal("Kopma Penceresini Seç", () -> pickPoint.accept(
+        Button pickDc = mini("Seç", () -> pickPoint.accept(
                 "Bağlantı koptu penceresinin sabit bir yeri", p -> learn("disconnect", p)));
-        VBox watch = card(title("Ölüm ve Kopma"), deathByHp,
-                row(10, freeze, freezeSeconds, new Label("sn değişmezse")),
-                muted("İsteğe bağlı: ekrana çıkan pencereyi bir kez seçin; görülünce bot duraklar."),
-                row(10, pickDeath, deathCoords, deathThumb, danger("Sil", () -> clear("death"))),
-                row(10, pickDc, dcCoords, dcThumb, danger("Sil", () -> clear("disconnect"))),
-                watchLine);
+        watchLine.setWrapText(true);
+        UiKit.Section watch = section("safe.watch", "Ölüm, kopma ve donma", false,
+                sw(deathByHp), sw(freeze), field("Donma süresi (sn değişmezse)", freezeSeconds),
+                step("Ölüm penceresi (isteğe bağlı)", deathCoords, pickDeath, danger("Sil", () -> clear("death"))),
+                deathThumb,
+                step("Kopma penceresi (isteğe bağlı)", dcCoords, pickDc,
+                        danger("Sil", () -> clear("disconnect"))),
+                dcThumb, watchLine,
+                note("Ekrana çıkan pencereyi bir kez seçin; görülünce bot duraklar."));
 
-        Button test = tonal("Test Gönder", () -> {
+        Button test = mini("Test gönder", () -> {
             commit();
             alertResult.setText("Gönderiliyor...");
             Thread.ofVirtual().start(() -> {
@@ -123,7 +127,7 @@ public final class SafetyView extends ProfileView {
                 Platform.runLater(() -> alertResult.setText(r));
             });
         });
-        Button findChat = tonal("Chat ID Bul", () -> {
+        Button findChat = mini("Chat ID bul", () -> {
             String token = tgToken.getText();
             alertResult.setText("Aranıyor...");
             Thread.ofVirtual().start(() -> {
@@ -139,47 +143,52 @@ public final class SafetyView extends ProfileView {
                 });
             });
         });
-        VBox notify = card(title("Telefona Bildirim"), alerts,
-                muted("Ölüm, kopma, donma, uzun kritik can ya da envanter hatasında mesaj gelir."),
-                muted("Telegram: BotFather ile bot açın, token'ı girin, bota bir mesaj yazıp Chat ID Bul'a basın."),
-                row(10, new Label("Telegram"), tgToken, tgChat, findChat),
-                row(10, new Label("Discord"), discord),
-                row(10, test, alertResult));
-        Button summaryNow = tonal("Özet Gönder", () -> {
+        alertResult.setWrapText(true);
+        UiKit.Section notify = section("safe.notify", "Telefona bildirim", false,
+                sw(alerts), fieldWide("Telegram bot token", tgToken), fieldWide("Telegram chat ID", tgChat),
+                row(6, findChat), fieldWide("Discord webhook", discord), sw(photos), sw(commands),
+                row(6, test), alertResult,
+                help("Ölüm, kopma, donma, uzun kritik can ya da envanter hatasında mesaj gelir. Telegram: BotFather "
+                        + "ile bot açın, token'ı girin, bota bir mesaj yazıp \"Chat ID bul\"a basın. Komutlar "
+                        + "yalnız ayarlı Chat ID'den kabul edilir; bot açılmadan önce yazılanlar yok sayılır."));
+        Button summaryNow = mini("Özet gönder", () -> {
             commit();
             ctx.sendSummaryNow();
         });
-        VBox session = card(title("Oturum"),
-                row(10, new Label("En çok"), maxMinutes, new Label("dk çalış"), new Label("  ya da saat"), stopAt,
-                        new Label("olunca dur (0 / boş = sınırsız)")),
-                muted("Süre dolunca town ayarlıysa town atar, yoksa duraklar; telefona özet gelir."),
-                row(10, new Label("Her"), summaryMinutes, new Label("dk telefona özet gönder (0 = kapalı)")),
-                row(10, new Label("Hedef mob"), noTarget,
-                        new Label("sn görülmezse duraklat (Farm: Sadece Seçili Canavarlara Saldır açıkken; 0 = kapalı)")),
-                row(10, new Label("Nova tıkı rastgele ±"), novaJitter, new Label("piksel kaydır (0-60)")),
-                photos, commands,
-                muted("Komutlar yalnız ayarlı Chat ID'den kabul edilir; bot açılmadan önce yazılanlar yok sayılır."),
-                row(10, summaryNow), statsLine);
+        statsLine.setWrapText(true);
+        UiKit.Section session = section("safe.session", "Oturum sınırları", false,
+                statsLine,
+                field("En çok çalışma (dk, 0 = sınırsız)", maxMinutes),
+                field("Şu saatte dur (SS:dd, boş = yok)", stopAt),
+                field("Telefona özet aralığı (dk, 0 = kapalı)", summaryMinutes),
+                field("Hedef mob görülmezse duraklat (sn, 0 = kapalı)", noTarget),
+                field("Nova tıkını rastgele kaydır (± px, 0-60)", novaJitter),
+                row(6, summaryNow),
+                help("Süre dolunca town ayarlıysa town atar, yoksa duraklar; telefona özet gelir. Hedef mob "
+                        + "kuralı Farm'da \"Sadece Seçili Canavarlara Saldır\" açıkken çalışır."));
 
-        profileList.setPrefWidth(180);
+        profileList.setMaxWidth(Double.MAX_VALUE);
         profileList.setOnShowing(e -> refreshProfiles());
         profileList.setOnAction(e -> {
             if (profileList.getValue() != null) profileName.setText(profileList.getValue());
         });
         profileName.setPromptText("Profil adı");
         profileName.setPrefColumnCount(14);
-        Button saveProfile = tonal("Kaydet", () -> profileOp("kaydedildi", () -> ctx.saveNamedProfile(
+        Button saveProfile = mini("Kaydet", () -> profileOp("kaydedildi", () -> ctx.saveNamedProfile(
                 profileName.getText())));
-        Button loadProfile = tonal("Yükle", () -> profileOp("yüklendi", () -> ctx.loadNamedProfile(
+        Button loadProfile = mini("Yükle", () -> profileOp("yüklendi", () -> ctx.loadNamedProfile(
                 profileList.getValue() != null ? profileList.getValue() : profileName.getText())));
         Button deleteProfile = danger("Sil", () -> profileOp("silindi", () -> ctx.deleteNamedProfile(
                 profileList.getValue() != null ? profileList.getValue() : profileName.getText())));
-        VBox profiles = card(title("Profiller"),
-                muted("Tüm ayarların (bar, pot, farm, TP, tamir, VIP, güvenlik) kopyasını adıyla saklayın;"),
-                muted("örneğin farm yeri ya da karakter başına bir profil. Örnek resimler ortak kalır."),
-                row(10, profileList, profileName, saveProfile, loadProfile, deleteProfile), profileResult);
+        profileResult.setWrapText(true);
+        UiKit.Section profiles = section("safe.profiles", "Profiller", false,
+                fieldWide("Kayıtlı profiller", profileList), fieldWide("Profil adı", profileName),
+                row(6, saveProfile, loadProfile, deleteProfile), profileResult,
+                help("Tüm ayarların (bar, pot, farm, TP, tamir, VIP, güvenlik) kopyasını adıyla saklayın; örneğin "
+                        + "farm yeri ya da karakter başına bir profil. Örnek resimler ortak kalır."));
         refreshProfiles();
-        node = scroll(new VBox(12, dry, session, box, watch, notify, profiles));
+        node = page("Güvenlik", "", null, dry.node(), session.node(), watch.node(), notify.node(), box.node(),
+                profiles.node());
     }
 
     private interface IoAction {

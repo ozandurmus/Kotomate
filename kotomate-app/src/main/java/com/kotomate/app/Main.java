@@ -80,12 +80,13 @@ public class Main extends Application {
         window.setRegionPicker(calibDialog::showForBar);
 
         stage.setTitle(context.productConfig().name() + " — " + context.productConfig().tagline());
-        Scene scene = new Scene(window.getRoot(), 920, 640);
+        // A slim, full-height panel docked to a screen edge, so the game stays visible beside it.
+        stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
+        Scene scene = new Scene(window.getRoot(), MainWindow.PANEL_WIDTH, 720);
         var css = Main.class.getResource("/kotomate-material.css");
         if (css != null) scene.getStylesheets().add(css.toExternalForm());
         stage.setScene(scene);
-        stage.setMinWidth(860);
-        stage.setMinHeight(560);
+        window.attach(stage);
         // Closing the main window ends the app, even while the control panel or region boxes are still shown
         // (other open stages would otherwise keep JavaFX, and the process, alive in the background).
         stage.setOnCloseRequest(e -> Platform.exit());

@@ -24,8 +24,9 @@ final class InventoryAnchorCard {
     private final Label coords = new Label("(seçilmedi)");
     private final ImageView thumb = new ImageView();
     private final Label live = new Label("Envanter: --");
-    private final Label buttonCoords = new Label("(seçilmedi: I tuşu kullanılır)");
-    private final VBox node;
+    private final Label buttonCoords = new Label("I tuşu");
+    private final javafx.scene.Node node;
+    private final UiKit.Section section;
 
     InventoryAnchorCard(AppContext ctx, BiConsumer<String, Consumer<PointPick>> pickPoint) {
         this.ctx = ctx;
@@ -33,23 +34,25 @@ final class InventoryAnchorCard {
         thumb.setSmooth(false);
         thumb.setFitHeight(32);
         live.getStyleClass().add("km-vital-value");
-        Button pick = tonal("Envanter Referansı Seç", () -> pickPoint.accept(
+        Button pick = mini("Seç", () -> pickPoint.accept(
                 "Envanter AÇIKKEN pencerenin sabit bir yeri (başlık / köşe)",
                 p -> Thread.ofVirtual().start(() -> {
                     boolean ok = ctx.onInventoryAnchorPicked(p.screen(), p.local(), p.frame());
                     if (!ok) Platform.runLater(() -> live.setText("Seçim ekran dışında, tekrar deneyin."));
                 })));
-        Button pickButton = tonal("Envanter Butonunu Seç", () -> pickPoint.accept(
+        Button pickButton = mini("Seç", () -> pickPoint.accept(
                 "Oyunun alt barındaki envanter butonu (çanta)",
                 p -> Thread.ofVirtual().start(() -> ctx.onInventoryButtonPicked(p.screen()))));
-        Button clearButton = tonal("I Tuşunu Kullan", () -> Thread.ofVirtual().start(
+        Button clearButton = mini("I tuşu", () -> Thread.ofVirtual().start(
                 () -> ctx.onInventoryButtonPicked(null)));
-        node = card(title("Envanter Kontrolü"),
-                muted("Silah ve slotlar yalnızca envanter açıkken görünür."),
-                muted("Envanteri açın, penceresinde değişmeyen bir yeri seçin. Kapalıyken okuma yapılmaz."),
-                row(10, pick, coords, thumb), live,
-                muted("Envanter kapalıysa açmak için: seçilen envanter butonuna tıklanır, seçilmediyse I basılır."),
-                row(10, pickButton, buttonCoords, clearButton));
+        live.setWrapText(true);
+        section = section("inv.anchor", "Kurulum: envanter", false,
+                step("Envanter referansı", coords, pick), thumb, live,
+                step("Envanter butonu (isteğe bağlı)", buttonCoords, pickButton, clearButton),
+                help("Silah ve slotlar yalnızca envanter açıkken görünür. Envanteri açın, penceresinde değişmeyen "
+                        + "bir yeri (başlık / köşe) seçin; kapalıyken okuma yapılmaz. Envanter kapalıysa açmak için "
+                        + "seçilen envanter butonuna tıklanır, seçilmediyse I basılır."));
+        node = section.node();
     }
 
     Node node() {
@@ -58,10 +61,11 @@ final class InventoryAnchorCard {
 
     void refresh() {
         Point2D a = ctx.profile().inventoryAnchor();
-        coords.setText(a == null ? "(seçilmedi)" : "(" + a.x() + ", " + a.y() + ")");
+        coords.setText(a == null ? "seçilmedi" : "Tamam");
+        section.summary(a == null ? "Envanter referansı seçilmedi" : "Envanter referansı tamam");
         thumb.setImage(ctx.inventoryAnchorSample() == null ? null : toImage(ctx.inventoryAnchorSample()));
         Point2D b = ctx.profile().repair().inventoryButton();
-        buttonCoords.setText(b == null ? "(seçilmedi: I tuşu kullanılır)" : "(" + b.x() + ", " + b.y() + ")");
+        buttonCoords.setText(b == null ? "I tuşu" : "Buton seçili");
     }
 
     void showLive(AppContext.ProbePreview p) {

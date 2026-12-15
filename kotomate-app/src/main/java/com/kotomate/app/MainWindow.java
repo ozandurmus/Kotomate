@@ -2,83 +2,131 @@ package com.kotomate.app;
 
 import com.kotomate.app.ui.AutopotView;
 import com.kotomate.app.ui.FarmView;
+import com.kotomate.app.ui.LootView;
 import com.kotomate.app.ui.MageTpView;
 import com.kotomate.app.ui.ProfileView;
 import com.kotomate.app.ui.RepairView;
 import com.kotomate.app.ui.SafetyView;
+import com.kotomate.app.ui.UiKit.Section;
 import com.kotomate.app.ui.VipView;
 import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.core.fsm.FSMState;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.core.snapshot.SnapshotPublisher;
+import com.kotomate.input.WindowControl;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
+import javafx.event.ActionEvent;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.control.TextInputControl;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
 import javafx.util.Duration;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.prefs.Preferences;
 
-import static com.kotomate.app.ui.UiKit.card;
+import static com.kotomate.app.ui.UiKit.field;
+import static com.kotomate.app.ui.UiKit.mini;
 import static com.kotomate.app.ui.UiKit.muted;
 import static com.kotomate.app.ui.UiKit.noShrink;
-import static com.kotomate.app.ui.UiKit.title;
+import static com.kotomate.app.ui.UiKit.note;
+import static com.kotomate.app.ui.UiKit.page;
+import static com.kotomate.app.ui.UiKit.section;
+import static com.kotomate.app.ui.UiKit.step;
+import static com.kotomate.app.ui.UiKit.svg;
+import static com.kotomate.app.ui.UiKit.sw;
+import static com.kotomate.app.ui.UiKit.tonal;
 
 /**
- * Main window shell: top bar, vitals strip, setup banner, collapsible sidebar and the page views
- * ({@link FarmView}, {@link AutopotView}, {@link MageTpView}). All UI updates run on the FX thread.
+ * The slim side panel: a fixed header (state, HP / MP, start / stop, setup problems), icon tabs and one page per
+ * feature ({@link FarmView}, {@link AutopotView}, {@link MageTpView} ...). It docks to a screen edge at full height so
+ * the game stays visible next to it, and folds into a narrow rail of feature switches. While the bot runs, clicking
+ * it does not take the keyboard from the game; only a text field or a list does, until the edit is committed. All UI
+ * updates run on the FX thread.
  */
 public class MainWindow {
     private static final int FARM_VIEW = 0;
     private static final int AUTOPOT_VIEW = 1;
     private static final int REPAIR_VIEW = 3;
     private static final int VIP_VIEW = 4;
-    private static final int SAFETY_VIEW = 5;
+    private static final int SAFETY_VIEW = 6;
+    /** Panel width, and the width of its folded rail. */
+    public static final double PANEL_WIDTH = 360;
+    static final double RAIL_WIDTH = 64;
+
+    private static final String[] TAB_NAMES = {"Farm", "Pot", "TP", "Tamir", "Kasa", "Loot", "Güvenlik", "Araçlar"};
+    private static final String[] TAB_ICONS = {
+            "M5 19l10-10M13 5h6v6M5 15l4 4",
+            "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3",
+            "M12 3v7m0 0l-3-3m3 3l3-3M12 21v-7m0 0l-3 3m3-3l3 3M3 12h4M17 12h4",
+            "M14 6l4 4M4 20l9-9M13 5l6 6 2-2-6-6z",
+            "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
+            "M8 8V6a4 4 0 018 0v2M5 8h14l-1 12H6z",
+            "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+            "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"};
 
     private final AppContext ctx;
-    private final BorderPane root = new BorderPane();
+    private final StackPane root = new StackPane();
+    private final BorderPane full = new BorderPane();
+    private final VBox rail = new VBox();
     private final AtomicReference<Snapshot> pendingSnapshot = new AtomicReference<>();
     private final AtomicBoolean previewBusy = new AtomicBoolean();
+    private final Preferences prefs = Preferences.userNodeForPackage(MainWindow.class);
 
-    // top bar + vitals
+    // header
     private final ProgressBar hpBar = new ProgressBar(0);
     private final ProgressBar mpBar = new ProgressBar(0);
     private final Label hpLabel = new Label("--%");
     private final Label mpLabel = new Label("--%");
-    private final Button startButton = new Button("▶ BAŞLAT");
-    private final Button pauseButton = new Button("Duraklat (F12)");
-    private final Label statusLabel = new Label("Durduruldu");
+    private final Button startButton = new Button("BAŞLAT · F10");
+    private final Button pauseButton = new Button("Duraklat · F12");
+    private final Label statusLabel = new Label("");
     private final Label stateChip = new Label("HAZIR");
-    private final Label dryRunChip = new Label("KURU ÇALIŞTIRMA");
-    private final Label queueLabel = new Label("Kuyruk: 0");
+    private final Circle stateDot = new Circle(5, Color.web("#71717a"));
+    private final Label dryRunChip = new Label("KURU");
+    private final Label lastLabel = new Label("Son işlem: —");
+    private final Button bannerChip = new Button();
     private final VBox banner = new VBox(4);
 
-    // sidebar + pages
-    private final VBox sidebar = new VBox();
-    private final Label farmDot = dot();
-    private final Label potDot = dot();
-    private final Label tpDot = dot();
-    private final Label repairDot = dot();
-    private final Label vipDot = dot();
+    // rail
+    private final Circle railDot = new Circle(6, Color.web("#71717a"));
+    private final Button railStart = new Button("▶");
+    private final Label railHp = new Label("--");
+    private final Label railMp = new Label("--");
+    private final Map<AppContext.Feature, Button> railSwitches = new EnumMap<>(AppContext.Feature.class);
+
+    // tabs + pages
     private final List<Button> navButtons = new ArrayList<>();
     private final StackPane content = new StackPane();
     private final List<Node> pages = new ArrayList<>();
@@ -87,8 +135,11 @@ public class MainWindow {
     private final RepairView repairView;
     private final VipView vipView;
     private final SafetyView safetyView;
-    private com.kotomate.app.ui.ControlPanel panel;
-    private boolean iconListener;
+    private Stage stage;
+    private boolean railMode;
+    private boolean editing;
+    private double dragX;
+    private double dragY;
     private int selectedView;
 
     private boolean committing;
@@ -118,36 +169,52 @@ public class MainWindow {
         BiConsumer<String, Consumer<CalibrationDialog.PointPick>> pick = (title, cb) -> {
             if (pointPicker != null) pointPicker.accept(title, cb);
         };
+        BiConsumer<String, Consumer<CalibrationDialog.CapturedSelection>> pickBox = (title, cb) -> {
+            if (regionPicker != null) regionPicker.accept(title, cb);
+        };
+        Map<AppContext.Feature, AppContext.Hotkey> keys = ctx.featureHotkeys();
         FarmView farm = farmView = new FarmView(ctx, sink, () -> run(onPickMob), () -> run(onPickNovaPoint),
-                () -> run(onPickCoordRegion), pick, (title, cb) -> {
-                    if (regionPicker != null) regionPicker.accept(title, cb);
-                });
-        autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick);
+                () -> run(onPickCoordRegion), pick, key(keys, AppContext.Feature.FARM));
+        autopotView = new AutopotView(ctx, sink, bar -> accept(onPickBar, bar), pick, key(keys, AppContext.Feature.POT));
         MageTpView tp = new MageTpView(ctx, sink, () -> run(onPickChatRegion), nick -> accept(onPickPartySlot, nick),
-                () -> run(onPickPartyRegion));
-        repairView = new RepairView(ctx, sink, pick);
-        vipView = new VipView(ctx, sink, pick);
+                () -> run(onPickPartyRegion), key(keys, AppContext.Feature.TP));
+        repairView = new RepairView(ctx, sink, pick, key(keys, AppContext.Feature.RPR));
+        vipView = new VipView(ctx, sink, pick, key(keys, AppContext.Feature.VIP));
+        LootView loot = new LootView(ctx, sink, pickBox, pick, key(keys, AppContext.Feature.LOOT));
         safetyView = new SafetyView(ctx, sink, pick);
-        profileViews.addAll(List.of(farm, autopotView, tp, repairView, vipView, safetyView));
+        profileViews.addAll(List.of(farm, autopotView, tp, repairView, vipView, loot, safetyView));
         for (ProfileView v : profileViews) pages.add(v.node());
+        pages.add(buildToolsPage(keys));
         content.getChildren().addAll(pages);
 
-        root.getStyleClass().add("km-root");
-        root.setTop(new VBox(buildTopBar(), buildVitalsBar()));
-        root.setLeft(buildSidebar());
-        banner.getStyleClass().add("km-banner");
-        VBox center = new VBox(10, banner, content);
-        VBox.setVgrow(content, Priority.ALWAYS);
-        root.setCenter(center);
-        BorderPane.setMargin(center, new Insets(14));
+        full.getStyleClass().add("km-root");
+        rail.getStyleClass().add("km-root");
+        full.setTop(new VBox(buildHeader(), buildTabs()));
+        full.setCenter(content);
+        lastLabel.setWrapText(true);
+        statusLabel.setWrapText(true);
+        VBox footer = new VBox(2, statusLabel, lastLabel);
+        footer.getStyleClass().add("km-footer");
+        full.setBottom(footer);
+        buildRail(keys);
+        rail.setVisible(false);
+        rail.setManaged(false);
+        root.getChildren().addAll(full, rail);
 
         refreshFromProfile(ctx.profile());
         ctx.addProfileListener(p -> {
             if (!committing) Platform.runLater(() -> refreshFromProfile(p));
+            else Platform.runLater(this::updateDots);
         });
         select(0);
+        setStatusText("");
         if (publisher != null) publisher.subscribe(this::updateStatus);
         startLivePreview();
+    }
+
+    private static String key(Map<AppContext.Feature, AppContext.Hotkey> keys, AppContext.Feature f) {
+        AppContext.Hotkey h = keys.get(f);
+        return h == null ? "" : h.toString();
     }
 
     private static void run(Runnable r) {
@@ -160,26 +227,50 @@ public class MainWindow {
 
     // ---- build --------------------------------------------------------------------------------
 
-    private HBox buildTopBar() {
-        Button toggle = new Button("☰");
-        toggle.getStyleClass().add("km-icon-button");
-        toggle.setOnAction(e -> {
-            boolean show = !sidebar.isVisible();
-            sidebar.setVisible(show);
-            sidebar.setManaged(show);
-        });
-        Label appTitle = new Label("Kotomate");
-        appTitle.getStyleClass().add("km-title");
-        noShrink(appTitle);
-
-        stateChip.getStyleClass().addAll("km-chip", "km-chip-idle");
+    private VBox buildHeader() {
+        stateChip.getStyleClass().add("km-state");
         noShrink(stateChip);
-        dryRunChip.getStyleClass().addAll("km-chip", "km-chip-pause");
+        dryRunChip.getStyleClass().add("km-chip");
         noShrink(dryRunChip);
+        dryRunChip.setTooltip(new Tooltip("Kuru çalıştırma açık: oyuna tuş gönderilmiyor (Güvenlik sekmesi)"));
         dryRunChip.setOnMouseClicked(e -> select(SAFETY_VIEW));
+        Button fold = iconButton("»", "Şeride küçült", () -> setRail(true));
+        Button minimise = iconButton("–", "Simge durumuna küçült", () -> {
+            if (stage != null) stage.setIconified(true);
+        });
+        Button close = iconButton("✕", "Kotomate'i kapat", Platform::exit);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox top = new HBox(8, stateDot, stateChip, dryRunChip, spacer, fold, minimise, close);
+        top.setAlignment(Pos.CENTER_LEFT);
+        makeDraggable(top);
+        Tooltip.install(stateChip, new Tooltip("Sürükleyerek taşıyın"));
 
-        startButton.getStyleClass().add("km-pill");
-        noShrink(startButton);
+        hpBar.getStyleClass().add("km-hp");
+        mpBar.getStyleClass().add("km-mp");
+        Label hp = new Label("HP");
+        Label mp = new Label("MP");
+        hp.getStyleClass().add("km-vital-name");
+        mp.getStyleClass().add("km-vital-name");
+        hpLabel.getStyleClass().add("km-vital-value");
+        mpLabel.getStyleClass().add("km-vital-value");
+        GridPane vitals = new GridPane();
+        vitals.setHgap(8);
+        vitals.setVgap(6);
+        vitals.addRow(0, hp, hpBar, hpLabel);
+        vitals.addRow(1, mp, mpBar, mpLabel);
+        ColumnConstraints name = new ColumnConstraints(22);
+        ColumnConstraints bar = new ColumnConstraints();
+        bar.setHgrow(Priority.ALWAYS);
+        bar.setFillWidth(true);
+        ColumnConstraints value = new ColumnConstraints(40);
+        value.setHalignment(javafx.geometry.HPos.RIGHT);
+        vitals.getColumnConstraints().addAll(name, bar, value);
+        hpBar.setMaxWidth(Double.MAX_VALUE);
+        mpBar.setMaxWidth(Double.MAX_VALUE);
+
+        startButton.getStyleClass().add("km-start");
+        HBox.setHgrow(startButton, Priority.ALWAYS);
         startButton.setOnAction(e -> {
             if (running) {
                 run(onStop);
@@ -188,76 +279,108 @@ public class MainWindow {
                 setRunning(true);
             }
         });
-        pauseButton.getStyleClass().addAll("km-pill", "km-pill-tonal");
-        noShrink(pauseButton);
+        pauseButton.getStyleClass().add("km-pause");
+        pauseButton.setMinWidth(120);
         pauseButton.setDisable(true);
         pauseButton.setOnAction(e -> run(paused ? onResume : onPause));
+        HBox actions = new HBox(8, startButton, pauseButton);
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(12, toggle, appTitle, spacer, dryRunChip, stateChip, startButton, pauseButton);
-        bar.getStyleClass().add("km-topbar");
-        return bar;
+        bannerChip.getStyleClass().add("km-banner-chip");
+        bannerChip.setMaxWidth(Double.MAX_VALUE);
+        banner.getStyleClass().add("km-banner");
+        banner.setVisible(false);
+        banner.setManaged(false);
+        bannerChip.setOnAction(e -> {
+            boolean show = !banner.isVisible();
+            banner.setVisible(show);
+            banner.setManaged(show);
+            paintBannerChip();
+        });
+        VBox header = new VBox(top, vitals, actions, bannerChip, banner);
+        header.getStyleClass().add("km-header");
+        return header;
     }
 
-    private HBox buildVitalsBar() {
-        hpBar.getStyleClass().add("km-hp");
-        mpBar.getStyleClass().add("km-mp");
-        Label hp = new Label("HP");
-        Label mp = new Label("MP");
-        hp.getStyleClass().add("km-vital-name");
-        mp.getStyleClass().add("km-vital-name");
-        for (Label l : List.of(hp, mp, hpLabel, mpLabel, queueLabel, statusLabel)) noShrink(l);
-        hpLabel.getStyleClass().add("km-vital-value");
-        mpLabel.getStyleClass().add("km-vital-value");
-        queueLabel.getStyleClass().add("km-muted");
-        statusLabel.getStyleClass().add("km-muted");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(10, hp, hpBar, hpLabel, mp, mpBar, mpLabel, spacer, queueLabel, statusLabel);
-        bar.getStyleClass().add("km-vitals");
-        return bar;
+    private static Button iconButton(String text, String tip, Runnable action) {
+        Button b = new Button(text);
+        b.getStyleClass().add("km-icon-button");
+        b.setTooltip(new Tooltip(tip));
+        b.setOnAction(e -> action.run());
+        return b;
     }
 
-    private VBox buildSidebar() {
-        sidebar.getStyleClass().add("km-sidebar");
-        String[] names = {"Farm", "Autopot", "Mage TP", "Rpr & Değiştir", "VIP Kasa", "Güvenlik"};
-        Label[] dots = {farmDot, potDot, tpDot, repairDot, vipDot, null};
-        for (int i = 0; i < names.length; i++) {
+    private HBox buildTabs() {
+        HBox bar = new HBox(2);
+        bar.getStyleClass().add("km-tabs");
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
-            Button b = new Button(names[i]);
-            b.getStyleClass().add("km-nav");
+            Button b = new Button(TAB_NAMES[i], svg(TAB_ICONS[i], 18));
+            b.getStyleClass().add("km-tab");
+            b.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(b, Priority.ALWAYS);
             b.setOnAction(e -> select(idx));
             navButtons.add(b);
-            Label d = dots[i] != null ? dots[i] : dot();
-            HBox row = new HBox(6, d, b);
-            row.setAlignment(Pos.CENTER_LEFT);
-            HBox.setHgrow(b, Priority.ALWAYS);
-            sidebar.getChildren().add(row);
+            bar.getChildren().add(b);
+        }
+        return bar;
+    }
+
+    private void buildRail(Map<AppContext.Feature, AppContext.Hotkey> keys) {
+        rail.getStyleClass().add("km-rail");
+        railStart.getStyleClass().add("km-rail-start");
+        railStart.setTooltip(new Tooltip("Başlat / Durdur (F10)"));
+        railStart.setOnAction(e -> startButton.fire());
+        railHp.getStyleClass().add("km-rail-value");
+        railMp.getStyleClass().add("km-rail-value");
+        railHp.setStyle("-fx-text-fill: #ff8589;");
+        railMp.setStyle("-fx-text-fill: #8fb4ff;");
+        Region drag = new Region();
+        drag.setMinHeight(14);
+        StackPane grip = new StackPane(drag, railDot);
+        makeDraggable(grip);
+        rail.getChildren().addAll(grip, railStart, railHp, railMp);
+        Map<AppContext.Feature, String> icons = new EnumMap<>(AppContext.Feature.class);
+        icons.put(AppContext.Feature.POT, TAB_ICONS[1]);
+        icons.put(AppContext.Feature.MINOR, "M12 5v14M5 12h14");
+        icons.put(AppContext.Feature.FARM, TAB_ICONS[0]);
+        icons.put(AppContext.Feature.TP, TAB_ICONS[2]);
+        icons.put(AppContext.Feature.RPR, TAB_ICONS[3]);
+        icons.put(AppContext.Feature.VIP, TAB_ICONS[4]);
+        icons.put(AppContext.Feature.SILAH, "M6 18L18 6M15 5l4 4M5 15l4 4");
+        icons.put(AppContext.Feature.LOOT, TAB_ICONS[5]);
+        for (AppContext.Feature f : AppContext.Feature.values()) {
+            Button b = new Button(f.label(), svg(icons.get(f), 18));
+            b.getStyleClass().add("km-rail-button");
+            AppContext.Hotkey hk = keys.get(f);
+            b.setTooltip(new Tooltip(f.label() + " aç / kapat" + (hk == null ? "" : " (" + hk + ")")));
+            b.setOnAction(e -> Thread.ofVirtual().start(() -> ctx.toggleFeature(f)));
+            railSwitches.put(f, b);
+            rail.getChildren().add(b);
         }
         Region grow = new Region();
         VBox.setVgrow(grow, Priority.ALWAYS);
-        Label viewTitle = new Label("GÖRÜNÜM");
-        viewTitle.getStyleClass().add("km-section-label");
-        // The old one-line "Mini HUD" is replaced by the control panel (also opened by BAŞLAT).
-        Button hudBox = new Button("Kontrol Paneli");
-        hudBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
-        hudBox.setOnAction(e -> {
-            panel().show();
-            panel.update(running ? "İZLİYOR" : "HAZIR", paused, running, "--%", "--%",
-                    ctx.profile().safety().dryRun() ? "KURU | " : "");
-        });
-        Button mapBox = new Button("Harita");
-        mapBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
-        mapBox.setOnAction(e -> {
+        Button unfold = iconButton("«", "Paneli aç", () -> setRail(false));
+        unfold.setPrefWidth(50);
+        rail.getChildren().addAll(grow, unfold);
+    }
+
+    /** "Araçlar" page: map, coordinate, the repair trip, how the panel sits on the screen, and the hot keys. */
+    private Node buildToolsPage(Map<AppContext.Feature, AppContext.Hotkey> keys) {
+        Button mapBox = tonal("Haritayı aç", () -> {
             if (mapWindow == null) mapWindow = new com.kotomate.app.map.MapWindow(ctx);
             mapWindow.show();
         });
-        Button routeBox = new Button("Tamir rotası");
-        routeBox.getStyleClass().addAll("km-pill", "km-pill-tonal");
-        Label routeState = new Label("Tamir rotası: bekliyor");
-        routeState.setWrapText(true);
-        routeState.getStyleClass().add("km-hint");
+        Button coordPick = mini("Seç", () -> run(onPickCoordRegion));
+        coordLive.setWrapText(true);
+        coordLive.getStyleClass().add("km-hint");
+        Timeline coordTicker = new Timeline(new KeyFrame(Duration.millis(1000), e -> requestCoordLive()));
+        coordTicker.setCycleCount(Timeline.INDEFINITE);
+        coordTicker.play();
+        Section map = section("tools.map", "Harita ve koordinat", true,
+                step("Koordinat alanı (ekrandaki koordinat yazısı)", null, coordPick), coordLive, mapBox);
+
+        Button routeBox = tonal("Tamir rotasını başlat", () -> { });
+        Label routeState = note("Tamir rotası: bekliyor");
         routeBox.setOnAction(e -> {
             if (ctx.repairRouteActive()) {
                 ctx.stopRepairRoute();
@@ -272,7 +395,7 @@ public class MainWindow {
             var m = ctx.repairRoute();
             if (m == null) return;
             boolean active = ctx.repairRouteActive();
-            routeBox.setText(active ? "Tamir rotasını durdur" : "Tamir rotası");
+            routeBox.setText(active ? "Tamir rotasını durdur" : "Tamir rotasını başlat");
             if (active || m.step() == com.kotomate.modules.RepairRouteModule.Step.DONE
                     || m.step() == com.kotomate.modules.RepairRouteModule.Step.ABORT) {
                 routeState.setText(routeStatus(m, ctx.profile().safety().dryRun()));
@@ -280,49 +403,157 @@ public class MainWindow {
         }));
         routeTicker.setCycleCount(Timeline.INDEFINITE);
         routeTicker.play();
-        CheckBox regionsBox = new CheckBox("Bölgeleri Göster");
+        Section route = section("tools.route", "Tamir rotası", true, routeBox, routeState,
+                note("Town atar, NPC'ye yürür, eşyaları tamir eder ve geri döner."));
+
+        CheckBox onTop = new CheckBox("Panel her zaman üstte");
+        onTop.setSelected(prefs.getBoolean("onTop", true));
+        onTop.setOnAction(e -> {
+            prefs.putBoolean("onTop", onTop.isSelected());
+            if (stage != null) stage.setAlwaysOnTop(onTop.isSelected());
+        });
+        CheckBox regionsBox = new CheckBox("Seçili bölgeleri ekranda göster");
         regionsBox.selectedProperty().addListener((o, a, on) -> accept(onToggleRegions, on));
+        Button side = tonal("Diğer kenara taşı", () -> {
+            prefs.putBoolean("left", !prefs.getBoolean("left", false));
+            prefs.remove("x");
+            dock();
+        });
+        Section view = section("tools.view", "Görünüm", true, sw(onTop), sw(regionsBox), side,
+                note("Üstteki durum satırından sürükleyerek de taşınır. » ile ince şeride küçülür."));
+
         String kill = ctx.killKeyText();
-        Label hint = new Label((kill.isEmpty() ? "" : kill + " Durdur/Devam · ")
-                + "F12 Acil durdur · F10 Başlat/Durdur · Alt+1…7 özellik aç/kapa");
-        hint.setWrapText(true);
-        hint.getStyleClass().add("km-hint");
-        Button coordPick = new Button("Koordinat Alanı Seç");
-        coordPick.getStyleClass().addAll("km-pill", "km-pill-tonal");
-        coordPick.setMaxWidth(Double.MAX_VALUE);
-        coordPick.setOnAction(e -> run(onPickCoordRegion));
-        coordLive.setWrapText(true);
-        coordLive.getStyleClass().add("km-hint");
-        Timeline coordTicker = new Timeline(new KeyFrame(Duration.millis(1000), e -> requestCoordLive()));
-        coordTicker.setCycleCount(Timeline.INDEFINITE);
-        coordTicker.play();
-        VBox viewBox = new VBox(8, viewTitle, hudBox, mapBox, routeBox, routeState, coordPick, coordLive, regionsBox,
-                hint);
-        viewBox.setPadding(new Insets(0, 6, 0, 10));
-        sidebar.getChildren().addAll(grow, viewBox);
-        return sidebar;
-    }
-
-    private List<String> stylesheets() {
-        List<String> all = new ArrayList<>(root.getStylesheets());
-        if (root.getScene() != null) all.addAll(root.getScene().getStylesheets());
-        return all;
-    }
-
-    private static Label dot() {
-        Label l = new Label("●");
-        l.getStyleClass().add("km-dot");
-        l.setVisible(false);
-        return l;
+        VBox hot = new VBox(4);
+        hot.getChildren().add(field("Başlat / Durdur", muted("F10")));
+        hot.getChildren().add(field("Acil durdur", muted("F12")));
+        if (!kill.isEmpty()) hot.getChildren().add(field("Durdur / Devam", muted(kill)));
+        for (AppContext.Feature f : AppContext.Feature.values()) {
+            AppContext.Hotkey hk = keys.get(f);
+            if (hk != null) hot.getChildren().add(field(f.label() + " aç / kapat", muted(hk.toString())));
+        }
+        Section hotkeys = section("tools.keys", "Kısayollar", false, hot,
+                note("Kısayollar ~/.kotomate/hotkeys.properties dosyasından değiştirilir."));
+        return page("Araçlar", "", null, map.node(), route.node(), view.node(), hotkeys.node());
     }
 
     private void select(int index) {
         selectedView = index;
         for (int i = 0; i < pages.size(); i++) pages.get(i).setVisible(i == index);
         for (int i = 0; i < navButtons.size(); i++) {
-            navButtons.get(i).getStyleClass().remove("km-nav-selected");
-            if (i == index) navButtons.get(i).getStyleClass().add("km-nav-selected");
+            navButtons.get(i).getStyleClass().remove("km-tab-selected");
+            if (i == index) navButtons.get(i).getStyleClass().add("km-tab-selected");
         }
+    }
+
+    // ---- window ---------------------------------------------------------------------------------
+
+    /** Binds the panel to its (undecorated) stage: size, screen edge, always on top and the focus rules. */
+    public void attach(Stage stage) {
+        this.stage = stage;
+        stage.setAlwaysOnTop(prefs.getBoolean("onTop", true));
+        dock();
+        Scene scene = stage.getScene();
+        // While the bot runs the panel does not take the keyboard; a text field or a list borrows it for one edit.
+        scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
+            if (running && !editing && isEditor(e.getTarget())) {
+                editing = true;
+                WindowControl.setNoActivate(stage.getTitle(), false);
+                WindowControl.activate(stage.getTitle());
+            }
+        });
+        scene.addEventFilter(ActionEvent.ACTION, e -> {
+            if (running && editing && isEditor(e.getTarget())) Platform.runLater(this::giveFocusBack);
+        });
+        stage.focusedProperty().addListener((o, was, now) -> {
+            if (!now && running && editing) {
+                editing = false;
+                WindowControl.setNoActivate(stage.getTitle(), true);
+            }
+        });
+    }
+
+    private void giveFocusBack() {
+        if (!running || stage == null) return;
+        editing = false;
+        root.requestFocus();
+        WindowControl.setNoActivate(stage.getTitle(), true);
+        Thread.ofVirtual().start(WindowControl::activateGame);
+    }
+
+    private static boolean isEditor(Object target) {
+        for (Node n = target instanceof Node t ? t : null; n != null; n = n.getParent()) {
+            if (n instanceof TextInputControl || n instanceof ComboBoxBase<?>) return true;
+        }
+        return false;
+    }
+
+    /** Full height at the remembered spot, by default against the right (or left) edge of the main screen. */
+    private void dock() {
+        if (stage == null) return;
+        double w = railMode ? RAIL_WIDTH : PANEL_WIDTH;
+        Rectangle2D main = Screen.getPrimary().getVisualBounds();
+        double x = prefs.getDouble("x", Double.NaN);
+        Rectangle2D b = main;
+        if (!Double.isNaN(x)) {
+            for (Screen s : Screen.getScreens()) {
+                Rectangle2D v = s.getVisualBounds();
+                if (x + w / 2 >= v.getMinX() && x + w / 2 < v.getMaxX()) b = v;
+            }
+        }
+        boolean left = prefs.getBoolean("left", false);
+        if (Double.isNaN(x)) x = left ? b.getMinX() : b.getMaxX() - w;
+        x = Math.max(b.getMinX(), Math.min(x, b.getMaxX() - w));
+        stage.setWidth(w);
+        stage.setHeight(b.getHeight());
+        stage.setX(x);
+        stage.setY(b.getMinY());
+    }
+
+    private void makeDraggable(Node grip) {
+        grip.setOnMousePressed(e -> {
+            if (stage == null) return;
+            dragX = e.getScreenX() - stage.getX();
+            dragY = e.getScreenY() - stage.getY();
+        });
+        grip.setOnMouseDragged(e -> {
+            if (stage != null) stage.setX(e.getScreenX() - dragX);
+        });
+        grip.setOnMouseReleased(e -> {
+            if (stage == null) return;
+            // Remember the right edge for a right-docked panel, so the rail and the panel share that edge.
+            Rectangle2D b = Screen.getPrimary().getVisualBounds();
+            for (Screen s : Screen.getScreens()) {
+                Rectangle2D v = s.getVisualBounds();
+                double mid = stage.getX() + stage.getWidth() / 2;
+                if (mid >= v.getMinX() && mid < v.getMaxX()) b = v;
+            }
+            boolean left = stage.getX() + stage.getWidth() / 2 < b.getMinX() + b.getWidth() / 2;
+            prefs.putBoolean("left", left);
+            if (Math.abs(stage.getX() - b.getMinX()) < 24 || Math.abs(stage.getX() + stage.getWidth() - b.getMaxX()) < 24) {
+                prefs.remove("x");
+                if (!left) prefs.putDouble("x", b.getMaxX() - stage.getWidth());
+                else prefs.putDouble("x", b.getMinX());
+            } else {
+                prefs.putDouble("x", stage.getX());
+            }
+            dock();
+        });
+    }
+
+    /** Folds the panel into the narrow rail (or back), keeping the edge it is docked to. */
+    private void setRail(boolean on) {
+        if (railMode == on) return;
+        double rightEdge = stage == null ? 0 : stage.getX() + stage.getWidth();
+        boolean left = prefs.getBoolean("left", false);
+        railMode = on;
+        full.setVisible(!on);
+        full.setManaged(!on);
+        rail.setVisible(on);
+        rail.setManaged(on);
+        if (stage == null) return;
+        double w = on ? RAIL_WIDTH : PANEL_WIDTH;
+        if (!left) prefs.putDouble("x", rightEdge - w);
+        dock();
     }
 
     // ---- live coordinate ------------------------------------------------------------------------
@@ -428,7 +659,6 @@ public class MainWindow {
                             boolean hp = "hp".equals(p.name());
                             (hp ? hpBar : mpBar).setProgress(p.ratio());
                             (hp ? hpLabel : mpLabel).setText(Math.round(p.ratio() * 100) + "%");
-                            statusLabel.setText("Önizleme");
                         }
                     }
                 });
@@ -462,23 +692,39 @@ public class MainWindow {
         Profile p = ctx.profile();
         dryRunChip.setVisible(p.safety().dryRun());
         dryRunChip.setManaged(p.safety().dryRun());
-        farmDot.setVisible(running && p.farm().enabled());
-        potDot.setVisible(running && (p.hpPot().enabled() || p.mpPot().enabled()));
-        tpDot.setVisible(running && p.tp() != null && p.tp().enabled());
-        repairDot.setVisible(running && p.repair().enabled());
-        vipDot.setVisible(running && p.vip().enabled());
+        boolean[] on = {p.farm().enabled(), p.hpPot().enabled() || p.mpPot().enabled(),
+                p.tp() != null && p.tp().enabled(), p.repair().enabled(), p.vip().enabled(),
+                ctx.featureOn(AppContext.Feature.LOOT), false, false};
+        for (int i = 0; i < navButtons.size(); i++) {
+            navButtons.get(i).getStyleClass().remove("km-tab-on");
+            if (on[i]) navButtons.get(i).getStyleClass().add("km-tab-on");
+        }
+        for (var e : railSwitches.entrySet()) {
+            e.getValue().getStyleClass().remove("km-rail-on");
+            if (ctx.featureOn(e.getKey())) e.getValue().getStyleClass().add("km-rail-on");
+        }
     }
 
-    /** Shows blocking setup problems (red) and hints (amber) while the bot is stopped. */
+    /** Blocking setup problems (red) and hints (amber) while the bot is stopped, folded behind one line. */
     private void updateBanner() {
         banner.getChildren().clear();
         if (!running) {
             for (String issue : ctx.preflightIssues()) banner.getChildren().add(bannerLine("✕  " + issue, "km-banner-error"));
             for (String w : ctx.preflightWarnings()) banner.getChildren().add(bannerLine("!  " + w, "km-banner-warn"));
         }
-        boolean show = !banner.getChildren().isEmpty();
-        banner.setVisible(show);
-        banner.setManaged(show);
+        boolean any = !banner.getChildren().isEmpty();
+        bannerChip.setVisible(any);
+        bannerChip.setManaged(any);
+        if (!any) {
+            banner.setVisible(false);
+            banner.setManaged(false);
+        }
+        paintBannerChip();
+    }
+
+    private void paintBannerChip() {
+        int n = banner.getChildren().size();
+        bannerChip.setText(n + " kurulum uyarısı  ·  " + (banner.isVisible() ? "gizle" : "göster"));
     }
 
     private static Label bannerLine(String text, String style) {
@@ -490,67 +736,53 @@ public class MainWindow {
 
     // ---- status -------------------------------------------------------------------------------
 
-    private javafx.stage.Stage mainStage() {
-        return root.getScene() != null && root.getScene().getWindow() instanceof javafx.stage.Stage s ? s : null;
-    }
-
-    private com.kotomate.app.ui.ControlPanel panel() {
-        if (panel == null) {
-            panel = new com.kotomate.app.ui.ControlPanel(ctx, () -> run(paused ? onResume : onPause),
-                    this::toggleStartStop, this::openMainWindow);
-        }
-        javafx.stage.Stage s = mainStage();
-        if (s != null && !iconListener) {
-            iconListener = true;
-            // Minimising the main window while running brings the panel up.
-            s.iconifiedProperty().addListener((o, was, now) -> {
-                if (now && running) panel.show();
-            });
-        }
-        return panel;
-    }
-
-    /** Panel's "main window" button: restore the main window and hide the panel. */
-    private void openMainWindow() {
-        javafx.stage.Stage s = mainStage();
-        if (s != null) {
-            s.setIconified(false);
-            s.toFront();
-        }
-        if (panel != null) panel.hide();
-    }
-
     private void setRunning(boolean on) {
         boolean wasRunning = running;
         running = on;
-        if (on && !wasRunning) {
-            // Started: switch to the small panel and give the keyboard back to the game.
-            panel().show();
-            javafx.stage.Stage s = mainStage();
-            if (s != null) s.setIconified(true);
-            Thread.ofVirtual().start(com.kotomate.input.WindowControl::activateGame);
+        if (stage != null) {
+            if (on && !wasRunning) {
+                // Started: the panel stays next to the game but hands the keyboard back to it.
+                editing = false;
+                WindowControl.setNoActivate(stage.getTitle(), true);
+                Thread.ofVirtual().start(WindowControl::activateGame);
+            } else if (!on) {
+                editing = false;
+                WindowControl.setNoActivate(stage.getTitle(), false);
+            }
         }
-        if (panel != null) {
-            String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
-            panel.update(on ? stateText(FSMState.MONITORING) : "DURDU", false, on, "--%", "--%", dry);
+        startButton.setText(on ? "DURDUR · F10" : "BAŞLAT · F10");
+        startButton.getStyleClass().remove("km-start-stop");
+        railStart.getStyleClass().remove("km-rail-stop");
+        railStart.setText(on ? "■" : "▶");
+        if (on) {
+            startButton.getStyleClass().add("km-start-stop");
+            railStart.getStyleClass().add("km-rail-stop");
         }
-        startButton.setText(on ? "■ DURDUR" : "▶ BAŞLAT");
-        startButton.getStyleClass().remove("km-pill-stop");
-        if (on) startButton.getStyleClass().add("km-pill-stop");
         pauseButton.setDisable(!on);
         if (!on) {
             pendingSnapshot.set(null);
             paused = false;
-            pauseButton.setText("Duraklat (F12)");
+            pauseButton.setText("Duraklat · F12");
             hpBar.setProgress(0);
             mpBar.setProgress(0);
             hpLabel.setText("--%");
             mpLabel.setText("--%");
-            queueLabel.setText("Kuyruk: 0");
-            statusLabel.setText("Durduruldu");
+            railHp.setText("--");
+            railMp.setText("--");
+            setStatusText("");
             setStateChip(null);
+        } else {
+            setStateChip(FSMState.MONITORING);
         }
         updateDots();
+    }
+
+    /** The alert line above "last action": why the bot paused; hidden while there is nothing to say. */
+    private void setStatusText(String text) {
+        boolean show = text != null && !text.isEmpty();
+        statusLabel.setText(show ? text : "");
+        statusLabel.setVisible(show);
+        statusLabel.setManaged(show);
     }
 
     public void updateStatus(Snapshot snapshot) {
@@ -564,35 +796,33 @@ public class MainWindow {
         Snapshot s = pendingSnapshot.getAndSet(null);
         if (s == null || !running) return;
         double hp = s.bar("hp").orElse(0), mp = s.bar("mp").orElse(0);
-        String hpText = s.bar("hp").isPresent() ? Math.round(hp * 100) + "%" : "--%";
-        String mpText = s.bar("mp").isPresent() ? Math.round(mp * 100) + "%" : "--%";
+        boolean hasHp = s.bar("hp").isPresent(), hasMp = s.bar("mp").isPresent();
         hpBar.setProgress(hp);
         mpBar.setProgress(mp);
-        hpLabel.setText(hpText);
-        mpLabel.setText(mpText);
+        hpLabel.setText(hasHp ? Math.round(hp * 100) + "%" : "--%");
+        mpLabel.setText(hasMp ? Math.round(mp * 100) + "%" : "--%");
+        railHp.setText(hasHp ? Long.toString(Math.round(hp * 100)) : "--");
+        railMp.setText(hasMp ? Long.toString(Math.round(mp * 100)) : "--");
         paused = s.state() == FSMState.PAUSED;
-        pauseButton.setText(paused ? "Devam" : "Duraklat (F12)");
-        queueLabel.setText("Kuyruk: " + s.queuedActions());
+        pauseButton.setText(paused ? "Devam" : "Duraklat · F12");
         String reason = ctx.pauseReason();
-        statusLabel.setText(reason == null ? "Çerçeve " + s.frameIndex()
-                : (paused ? "Durduruldu: " : "") + reason
+        setStatusText(reason == null ? "" : (paused ? "Durduruldu: " : "") + reason
                 + (ctx.killKeyText().isEmpty() ? "" : "  (" + ctx.killKeyText() + " = Devam)"));
         statusLabel.getStyleClass().remove("km-status-alert");
         if (reason != null) statusLabel.getStyleClass().add("km-status-alert");
         setStateChip(s.state());
-        String dry = ctx.profile().safety().dryRun() ? "KURU | " : "";
-        if (panel != null && panel.isShowing()) {
-            String why = reason == null ? "" : " · " + reason;
-            panel.update(stateText(s.state()) + why, paused, true, hpText, mpText, dry);
-        }
+        String l = ctx.lastAction();
+        lastLabel.setText("Son işlem: " + (l == null || l.isEmpty() ? "—" : l));
     }
 
     private void setStateChip(FSMState state) {
-        stateChip.getStyleClass().removeAll("km-chip-idle", "km-chip-run", "km-chip-act", "km-chip-pause");
         stateChip.setText(stateText(state));
-        stateChip.getStyleClass().add(state == null || state == FSMState.IDLE ? "km-chip-idle"
-                : state == FSMState.PAUSED ? "km-chip-pause"
-                : state == FSMState.ACTING ? "km-chip-act" : "km-chip-run");
+        stateChip.getStyleClass().remove("km-state-alert");
+        if (state == FSMState.PAUSED) stateChip.getStyleClass().add("km-state-alert");
+        Color c = Color.web(state == null || state == FSMState.IDLE ? "#71717a"
+                : state == FSMState.PAUSED ? "#ef4444" : state == FSMState.ACTING ? "#4c8dff" : "#3ecf8e");
+        stateDot.setFill(c);
+        railDot.setFill(c);
     }
 
     private static String stateText(FSMState state) {
@@ -677,7 +907,7 @@ public class MainWindow {
         startButton.fire();
     }
 
-    public BorderPane getRoot() {
+    public StackPane getRoot() {
         return root;
     }
 

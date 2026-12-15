@@ -34,14 +34,11 @@ public final class MageTpView extends ProfileView {
     private final TextField memberNick = new TextField();
     private final VBox memberList = new VBox(8);
     private final Node node;
+    private final UiKit.Section setup;
+    private final UiKit.Section party;
 
     public MageTpView(AppContext ctx, Consumer<Profile> sink, Runnable onPickChatRegion,
-                      Consumer<String> onPickPartySlot) {
-        this(ctx, sink, onPickChatRegion, onPickPartySlot, null);
-    }
-
-    public MageTpView(AppContext ctx, Consumer<Profile> sink, Runnable onPickChatRegion,
-                      Consumer<String> onPickPartySlot, Runnable onPickPartyRegion) {
+                      Consumer<String> onPickPartySlot, Runnable onPickPartyRegion, String hotkey) {
         super(ctx, sink);
         tpCooldown.setPrefColumnCount(6);
         tpCast.setPrefColumnCount(6);
@@ -56,39 +53,43 @@ public final class MageTpView extends ProfileView {
         onCommit(tpCast, this::commit);
         onCommit(tpWords, this::commit);
 
-        Button pickChat = tonal("Chat Bölgesi Seç (Ekrandan)", () -> {
+        Button pickChat = mini("Seç", () -> {
             if (onPickChatRegion != null) onPickChatRegion.run();
         });
-        VBox general = card(title("Mage TP"), tpEnabled,
-                row(10, new Label("TP Bar"), tpBar, new Label("Slot"), tpSlot,
-                        new Label("Üye kilidi (ms, en az 15000)"), tpCooldown,
-                        new Label("Büyü süresi (ms)"), tpCast, tpReturn),
-                row(10, new Label("Tetik Kelimeler"), tpWords),
-                row(10, pickChat, chatCoords));
+        Button pickParty = mini("Seç", () -> {
+            if (onPickPartyRegion != null) onPickPartyRegion.run();
+        });
+        setup = section("tp.setup", "Kurulum", true,
+                step("1. Chat bölgesi", chatCoords, pickChat),
+                step("2. Parti listesi bölgesi", partyCoords, pickParty),
+                help("Chat bölgesi: tetik kelimenin yazıldığı sohbet alanı. Parti listesi bölgesi bir kez "
+                        + "seçilir; TP anında isim listede aranır ve hangi sıradaysa o satıra tıklanır, emin "
+                        + "olunamazsa TP atlanır."));
+        UiKit.Section spell = section("tp.spell", "TP skili ve tetik", true,
+                field("TP skili (bar, slot)", tpBar, tpSlot), fieldWide("Tetik kelimeler (virgülle)", tpWords),
+                field("Üye kilidi (ms, en az 15000)", tpCooldown), field("Büyü süresi (ms)", tpCast),
+                sw(tpReturn));
 
-        Button addByName = tonal("Sadece Nick ile Ekle (OCR)", () -> {
+        Button addByName = mini("Sadece nick ile ekle (OCR)", () -> {
             String nick = memberNick.getText() == null ? "" : memberNick.getText().strip();
             if (nick.isEmpty()) return;
             memberNick.clear();
             Thread.ofVirtual().start(() -> ctx.addPartyMemberByName(nick));
         });
-        Button addMember = tonal("İsmi Ekrandan Seç & Ekle", () -> {
+        Button addMember = mini("İsmi ekrandan seç ve ekle", () -> {
             String nick = memberNick.getText() == null ? "" : memberNick.getText().strip();
             if (nick.isEmpty() || onPickPartySlot == null) return;
             onPickPartySlot.accept(nick);
             memberNick.clear();
         });
-        Button pickParty = tonal("Parti Listesi Bölgesi Seç", () -> {
-            if (onPickPartyRegion != null) onPickPartyRegion.run();
-        });
-        Button readParty = tonal("İsimleri Oku (Test)", () -> {
+        Button readParty = mini("İsimleri oku (test)", () -> {
             partyCheck.setText("Okunuyor…");
             Thread.ofVirtual().start(() -> {
                 AppContext.PartyPreview pp = ctx.previewParty();
                 javafx.application.Platform.runLater(() -> partyCheck.setText(describe(pp)));
             });
         });
-        Button findNames = tonal("Listeden İsimleri Bul (Tek Tıkla Ekle)", () -> {
+        Button findNames = add("+ Listeden isimleri bul (tek tıkla ekle)", () -> {
             partyCheck.setText("İsimler aranıyor…");
             Thread.ofVirtual().start(() -> {
                 List<AppContext.DetectedName> found = ctx.detectPartyNames();
@@ -101,17 +102,15 @@ public final class MageTpView extends ProfileView {
             });
         });
         partyCheck.setWrapText(true);
-        Button pull = new Button("Tüm Partiyi Çek (PT Çek)");
+        partyCheck.getStyleClass().add("km-muted");
+        Button pull = new Button("Tüm partiyi çek (PT çek)");
         pull.getStyleClass().add("km-pill");
+        pull.setMaxWidth(Double.MAX_VALUE);
         pull.setOnAction(e -> ctx.pullParty());
-        VBox members = card(title("Parti Üyeleri"),
-                muted("1) Parti listesi bölgesini bir kez seçin. 2) \"Listeden İsimleri Bul\" ile bütün isimleri"
-                        + " tek seferde ekleyin (nick'leri kontrol edin). TP anında isim listede aranır ve hangi"
-                        + " sıradaysa o satıra tıklanır; emin olunamazsa TP atlanır."),
-                row(10, pickParty, partyCoords, findNames, readParty), partyCheck,
-                row(10, new Label("Nick"), memberNick, addMember, addByName),
-                memberList, pull);
-        node = scroll(new VBox(12, general, members));
+        party = section("tp.party", "Parti üyeleri", true,
+                memberList, findNames, fieldWide("Elle ekle", memberNick), row(6, addMember, addByName),
+                row(6, readParty), partyCheck, pull);
+        node = page("TP", hotkey, tpEnabled, setup.node(), spell.node(), party.node());
     }
 
     @Override
@@ -130,12 +129,13 @@ public final class MageTpView extends ProfileView {
         tpReturn.setSelected(t.returnToMainBar());
         tpWords.setText(String.join(", ", t.triggerWords()));
         Rect cr = t.chatRegion();
-        chatCoords.setText(cr == null ? "(seçilmedi)"
-                : "(" + cr.x() + "," + cr.y() + " " + cr.width() + "×" + cr.height() + ")");
+        chatCoords.setText(cr == null ? "seçilmedi" : "Tamam");
         Rect pr = t.partyRegion();
-        partyCoords.setText(pr == null ? "(seçilmedi)"
-                : "(" + pr.x() + "," + pr.y() + " " + pr.width() + "×" + pr.height() + ")");
+        partyCoords.setText(pr == null ? "seçilmedi" : "Tamam");
         rebuildMemberList(t.members());
+        setup.summary("Chat " + (cr == null ? "seçilmedi" : "tamam") + " · parti listesi "
+                + (pr == null ? "seçilmedi" : "tamam"));
+        party.summary(t.members().stream().filter(PartyMember::enabled).count() + " üye açık");
     }
 
     /** Lists the names found in the party list; the user checks the nicks and adds them all with one click. */
@@ -223,9 +223,7 @@ public final class MageTpView extends ProfileView {
         for (int i = 0; i < members.size(); i++) {
             final int idx = i;
             PartyMember m = members.get(i);
-            Label nick = new Label(m.nick());
-            nick.setMinWidth(120);
-            CheckBox on = new CheckBox("Aktif");
+            CheckBox on = new CheckBox();
             on.setSelected(m.enabled());
             on.setOnAction(e -> {
                 if (refreshing()) return;
@@ -236,10 +234,12 @@ public final class MageTpView extends ProfileView {
                 list.set(idx, new PartyMember(cur.nick(), cur.slotX(), cur.slotY(), on.isSelected()));
                 push(p.withTp(p.tp().withMembers(list)));
             });
-            String where = ctx.hasPartyNameSample(m.nick()) ? "✓ isim örneği var"
-                    : "⚠ ismi yeniden seçin (sadece yazı)";
-            memberList.getChildren().add(row(10, nick, new Label(where), on,
-                    danger("Sil", () -> ctx.removePartyMember(idx))));
+            boolean sample = ctx.hasPartyNameSample(m.nick());
+            Button del = danger("Sil", () -> ctx.removePartyMember(idx));
+            memberList.getChildren().add(new SkillTile((i + 1) + ".", null, m.nick(),
+                    sample ? "isim örneği var" : "ismi yeniden seçin (sadece yazı)", on, false, () -> { },
+                    null).node());
+            memberList.getChildren().add(row(6, del));
         }
     }
 }

@@ -150,6 +150,28 @@ public final class WindowControl {
         return true;
     }
 
+    /**
+     * Switches "no activate" on a normal window with exactly this title, keeping its taskbar button: while on,
+     * clicking the window does not take the keyboard from the game. False when the window was not found.
+     */
+    public static boolean setNoActivate(String exactTitle, boolean on) {
+        if (!available() || exactTitle == null) return false;
+        HWND hwnd = User32.INSTANCE.FindWindow(null, exactTitle);
+        if (hwnd == null) return false;
+        int ex = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+        ex = on ? ex | WS_EX_NOACTIVATE : ex & ~WS_EX_NOACTIVATE;
+        User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, ex);
+        return true;
+    }
+
+    /** Brings the window with exactly this title to the front and gives it the keyboard. */
+    public static boolean activate(String exactTitle) {
+        if (!available() || exactTitle == null) return false;
+        HWND hwnd = User32.INSTANCE.FindWindow(null, exactTitle);
+        if (hwnd == null) return false;
+        return User32.INSTANCE.SetForegroundWindow(hwnd);
+    }
+
     private static String title(HWND hwnd) {
         char[] buf = new char[512];
         int n = User32.INSTANCE.GetWindowText(hwnd, buf, buf.length);

@@ -33,10 +33,10 @@ public final class AutopotView extends ProfileView {
     private final PotCard hpCard;
     private final PotCard mpCard;
     private final CheckBox critBox =
-            new CheckBox("Kritik Can Güvenliği (can eşiğin altına düşerse her şeyi duraklat)");
+            new CheckBox("Kritik can güvenliği: can eşiğin altına düşerse her şeyi duraklat");
     private final TextField critThreshold = new TextField();
     // Minör
-    private final CheckBox minorOn = new CheckBox("Aktif");
+    private final CheckBox minorOn = new CheckBox("Minör aktif");
     private final ComboBox<String> minorBar = combo(BAR_KEYS);
     private final ComboBox<String> minorSlot = combo(SLOTS);
     private final CheckBox minorReturn = new CheckBox("Ana bara dön");
@@ -52,6 +52,8 @@ public final class AutopotView extends ProfileView {
     private final ComboBox<String> townSlot = combo(withNone(SLOTS));
     private final Label townClick = new Label("(yok)");
     private final Node node;
+    private UiKit.Section minorSection;
+    private UiKit.Section supplySection;
     private static final String ACT_WARN = "Uyar (sesli + bildirim)";
     private static final String ACT_TOWN = "Town at ve duraklat";
     private static final String ACT_STOP = "Saldırıyı kes (pot devam)";
@@ -65,14 +67,13 @@ public final class AutopotView extends ProfileView {
     }
 
     public AutopotView(AppContext ctx, Consumer<Profile> sink, Consumer<String> onPickBar,
-                       BiConsumer<String, Consumer<PointPick>> pickPoint) {
+                       BiConsumer<String, Consumer<PointPick>> pickPoint, String hotkey) {
         super(ctx, sink);
         hpCard = new PotCard("hp", onPickBar);
         mpCard = new PotCard("mp", onPickBar);
         critBox.setOnAction(e -> commit());
         critThreshold.setPrefColumnCount(4);
         onCommit(critThreshold, this::commit);
-        VBox crit = card(title("Güvenlik"), critBox, row(10, new Label("Kritik eşik (%)"), critThreshold));
 
         for (TextField f : List.of(minorHp, minorMinMp, autoTownHp)) f.setPrefColumnCount(4);
         minorCooldown.setPrefColumnCount(6);
@@ -81,25 +82,27 @@ public final class AutopotView extends ProfileView {
             c.setOnAction(e -> commit());
         }
         for (TextField f : List.of(minorHp, minorMinMp, minorCooldown, autoTownHp)) onCommit(f, this::commit);
-        VBox minor = card(title("Minör"),
-                row(10, minorOn, new Label("Skill Bar"), minorBar, new Label("Slot"), minorSlot, minorReturn),
-                row(10, new Label("Can eşiği (%)"), minorHp, new Label("En az MP (%)"), minorMinMp,
-                        new Label("Bekleme (ms)"), minorCooldown),
-                muted("Can eşiğin altındayken ve mana yeterliyse basılır; HP potundan önce devreye girer."));
+        minorSection = section("pot.minor", "Minör", false,
+                sw(minorOn), field("Bar ve slot", minorBar, minorSlot),
+                field("Can eşiği (%)", minorHp), field("En az MP (%)", minorMinMp),
+                field("Bekleme (ms)", minorCooldown), sw(minorReturn),
+                note("Can eşiğin altındayken ve mana yeterliyse basılır; HP potundan önce devreye girer."));
 
-        Button pickTown = tonal("Town Noktası Seç", () -> pickPoint.accept(
+        Button pickTown = mini("Seç", () -> pickPoint.accept(
                 "Town butonu (tuştan sonra tıklanacak yer)", p -> Thread.ofVirtual().start(
                         () -> ctx.onTownClickPicked(p.screen()))));
         Button clearTown = danger("Sil", () -> Thread.ofVirtual().start(() -> ctx.onTownClickPicked(null)));
-        VBox supply = card(title("Pot Bitince / Town"),
-                row(10, potOut, potOutAction),
-                muted("Pota basıldığı halde bar birkaç bekleme süresi boyunca hiç yükselmezse pot bitti sayılır."),
-                row(10, autoTown, autoTownHp),
-                sectionLabel("TOWN NASIL ATILIR"),
-                row(10, new Label("Skill Bar"), townBar, new Label("Slot"), townSlot),
-                row(10, pickTown, townClick, clearTown),
-                muted("Town parşömeni slotu ve / veya tuştan sonra tıklanacak town butonu. Town sonrası bot duraklar."));
-        node = scroll(new VBox(12, hpCard.node, mpCard.node, minor, crit, supply));
+        potOutAction.setMaxWidth(Double.MAX_VALUE);
+        supplySection = section("pot.supply", "Pot bitince ve town", false,
+                sw(critBox), field("Kritik eşik (%)", critThreshold),
+                sw(potOut), fieldWide("Pot bitince ne yapsın", potOutAction),
+                sw(autoTown), field("Town eşiği (%)", autoTownHp),
+                field("Town parşömeni (bar, slot)", townBar, townSlot),
+                step("Town butonu (isteğe bağlı)", townClick, pickTown, clearTown),
+                help("Pota basıldığı halde bar birkaç bekleme süresi boyunca hiç yükselmezse pot bitti sayılır. "
+                        + "Town: parşömen slotu ve / veya tuştan sonra tıklanacak town butonu. Town sonrası bot "
+                        + "duraklar."));
+        node = page("Pot", hotkey, null, hpCard.node, mpCard.node, minorSection.node(), supplySection.node());
     }
 
     @Override
@@ -134,6 +137,10 @@ public final class AutopotView extends ProfileView {
         townSlot.setValue(s.townSlotKey().isBlank() ? NONE : slotLabel(s.townSlotKey()));
         Point2D c = s.townClick();
         townClick.setText(c == null ? "(yok)" : "(" + c.x() + ", " + c.y() + ")");
+        minorSection.summary(m.enabled() ? "Açık · can %" + Math.round(m.threshold() * 100) + " altında"
+                : "Kapalı");
+        supplySection.summary((p.critGuardEnabled() ? "Kritik can %" + Math.round(p.critThreshold() * 100)
+                : "Kritik can kapalı") + " · pot bitince " + (s.potOutCheck() ? "algıla" : "algılama"));
     }
 
     private void commit() {
@@ -169,7 +176,7 @@ public final class AutopotView extends ProfileView {
 
     private final class PotCard {
         final String bar;
-        final CheckBox enabled = new CheckBox("Aktif");
+        final CheckBox enabled = new CheckBox();
         final ComboBox<String> skillBar = combo(BAR_KEYS);
         final ComboBox<String> slot = combo(SLOTS);
         final TextField threshold = new TextField();
@@ -179,33 +186,66 @@ public final class AutopotView extends ProfileView {
         final ImageView thumb = new ImageView();
         final ImageView liveView = new ImageView();
         final ProgressBar liveBar = new ProgressBar(0);
-        final Label liveLabel = new Label("Canlı okuma: --");
+        final Label liveLabel = new Label("--");
+        final Label frameNote = muted("");
         final HBox saved = new HBox(10);
+        final UiKit.Section setup;
         final VBox node;
+        BarSpec spec;
+        boolean calibrated;
 
         PotCard(String bar, Consumer<String> onPickBar) {
             this.bar = bar;
-            String up = bar.toUpperCase();
-            Button pick = tonal("Ekrandan " + up + " Barı Seç", () -> {
+            String up = bar.toUpperCase(java.util.Locale.ROOT);
+            // ADSE style: a ready-made frame is dragged onto the bar instead of drawing a box on a screenshot.
+            Button place = new Button("Çerçeveyi " + up + " barına yerleştir");
+            place.getStyleClass().add("km-pill");
+            place.setMaxWidth(Double.MAX_VALUE);
+            place.setOnAction(e -> {
+                FrameOverlay.Placement start = calibrated && spec != null
+                        ? new FrameOverlay.Placement(spec.x(), spec.y(), spec.width(), spec.height(), false)
+                        : FrameOverlay.guess(220, 14);
+                FrameOverlay.showBar(up + " barı", start, pl -> Thread.ofVirtual().start(() -> {
+                    String msg = ctx.onBarFramePlaced(bar, pl.x(), pl.y(), pl.width(), pl.height());
+                    javafx.application.Platform.runLater(() -> frameNote.setText(msg));
+                }));
+            });
+            Button pick = mini("Ekran görüntüsünden seç", () -> {
                 if (onPickBar != null) onPickBar.accept(bar);
             });
             threshold.setPrefColumnCount(4);
             cooldown.setPrefColumnCount(6);
             thumb.setPreserveRatio(true);
-            thumb.setFitHeight(24);
+            thumb.setFitHeight(18);
             liveView.setPreserveRatio(true);
             liveView.setSmooth(false);
             liveBar.getStyleClass().add("hp".equals(bar) ? "km-hp" : "km-mp");
-            liveBar.setPrefWidth(220);
+            liveBar.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(liveBar, javafx.scene.layout.Priority.ALWAYS);
             liveLabel.getStyleClass().add("km-vital-value");
-            VBox live = new VBox(6, sectionLabel("CANLI ÖNİZLEME"), liveView, row(10, liveBar, liveLabel));
+            noShrink(liveLabel);
+            HBox reading = new HBox(8, liveBar, liveLabel);
+            reading.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            VBox live = new VBox(6, reading);
             live.getStyleClass().add("km-live");
-            saved.getChildren().setAll(sectionLabel("Kaydedilen örnek"), thumb);
+            saved.getChildren().setAll(muted("Kaydedilen örnek"), thumb);
             saved.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-            node = card(title(up + " Pot"),
-                    row(10, enabled, new Label("Skill Bar"), skillBar, new Label("Slot"), slot, returnMain),
-                    row(10, new Label("Eşik (%)"), threshold, new Label("Bekleme (ms)"), cooldown),
-                    row(10, pick, coords), live, saved);
+            frameNote.setWrapText(true);
+            setup = section("pot." + bar + ".setup", "Kurulum: " + up + " barı", false,
+                    place, frameNote, step("Bar alanı", coords), liveView, saved, row(6, pick),
+                    help("Butona basınca ekrana bir çerçeve gelir. Onu sürükleyip oyundaki " + up + " barının "
+                            + "üstüne oturt, köşesinden çekerek barın dolu kısmını tam kaplayacak şekilde boyutla "
+                            + "(ok tuşları 1 px kaydırır, Shift + ok boyutlar) ve Tamam de. Bar doluyken yap: rengi "
+                            + "oradan öğrenilir. Üstteki canlı okuma oyundaki yüzdeyle aynıysa kurulum doğrudur."));
+            Label name = new Label(up + " Pot");
+            name.getStyleClass().add("km-card-title");
+            javafx.scene.layout.Region grow = new javafx.scene.layout.Region();
+            HBox.setHgrow(grow, javafx.scene.layout.Priority.ALWAYS);
+            enabled.getStyleClass().add("km-switch");
+            HBox head = new HBox(8, name, grow, enabled);
+            head.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            node = card(head, live, field("Eşik (%)", threshold), field("Bar ve slot", skillBar, slot),
+                    field("Bekleme (ms)", cooldown), sw(returnMain), setup.node());
             enabled.setOnAction(e -> commit());
             returnMain.setOnAction(e -> commit());
             skillBar.setOnAction(e -> commit());
@@ -222,31 +262,36 @@ public final class AutopotView extends ProfileView {
         }
 
         void show(PotConfig c, BarSpec spec) {
+            this.spec = spec;
             enabled.setSelected(c.enabled());
             skillBar.setValue(c.barKey());
             slot.setValue(slotLabel(c.slotKey()));
             threshold.setText(Long.toString(Math.round(c.threshold() * 100)));
             cooldown.setText(Long.toString(c.cooldownMs()));
             returnMain.setSelected(c.returnToMainBar());
-            coords.setText("(" + spec.x() + "," + spec.y() + " " + spec.width() + "×" + spec.height() + ")");
+            coords.setText(spec.x() + ", " + spec.y() + " · " + spec.width() + "×" + spec.height());
             thumb.setImage(loadThumb("bar_" + bar));
             saved.setVisible(thumb.getImage() != null);
             saved.setManaged(thumb.getImage() != null);
         }
 
         void showLive(AppContext.BarPreview p) {
+            calibrated = p.calibrated();
             if (!p.calibrated()) {
                 liveView.setImage(null);
                 liveBar.setProgress(0);
-                liveLabel.setText("Önce barı ekrandan seçin");
+                liveLabel.setText("--");
+                coords.setText("seçilmedi");
+                setup.summary("Bar seçilmedi: çerçeveyi yerleştir");
                 return;
             }
             if (p.crop() != null) {
                 liveView.setImage(toImage(p.crop()));
-                liveView.setFitWidth(Math.min(360, Math.max(120, p.crop().width() * 2)));
+                liveView.setFitWidth(Math.min(280, Math.max(120, p.crop().width())));
             }
             liveBar.setProgress(p.ratio());
-            liveLabel.setText("Canlı okuma: %" + Math.round(p.ratio() * 100));
+            liveLabel.setText("%" + Math.round(p.ratio() * 100));
+            setup.summary("Tamam · canlı okuma %" + Math.round(p.ratio() * 100));
         }
     }
 }

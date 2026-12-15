@@ -49,8 +49,10 @@ public final class VipView extends ProfileView {
     private final Label manualHint = muted("");
     private final InventoryAnchorCard inventory;
     private final Node node;
+    private UiKit.Section calibSection;
 
-    public VipView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint) {
+    public VipView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint,
+                   String hotkey) {
         super(ctx, sink);
         inventory = new InventoryAnchorCard(ctx, pickPoint);
         similarity.setPrefColumnCount(4);
@@ -65,68 +67,78 @@ public final class VipView extends ProfileView {
         emptyThumb.setSmooth(false);
         emptyThumb.setFitHeight(32);
         liveBar.getStyleClass().add("km-mp");
-        liveBar.setPrefWidth(220);
+        liveBar.setMaxWidth(Double.MAX_VALUE);
+        javafx.scene.layout.HBox.setHgrow(liveBar, javafx.scene.layout.Priority.ALWAYS);
+        noShrink(liveLabel);
+        liveView.setFitWidth(280);
         liveLabel.getStyleClass().add("km-vital-value");
 
-        VBox general = card(title("VIP Kasa"), enabled,
-                muted("İşaretli slotların hepsi dolunca VIP'e aktarır (en az 30 sn arayla). Envanter kapalıysa"
-                        + " dakikada bir açıp bakar, dolu değilse geri kapatır."));
-
-        Button pick1 = tonal("1. Slotu Seç", () -> pickPoint.accept("Envanter 1. Slotun Ortası (sol üst)",
+        Button pick1 = mini("Seç", () -> pickPoint.accept("Envanter 1. Slotun Ortası (sol üst)",
                 pick -> Thread.ofVirtual().start(() -> ctx.onVipPointPicked("slot1", pick.screen()))));
-        Button pickLast = tonal("28. Slotu Seç", () -> pickPoint.accept("Envanter 28. Slotun Ortası (sağ alt)",
+        Button pickLast = mini("Seç", () -> pickPoint.accept("Envanter 28. Slotun Ortası (sağ alt)",
                 pick -> Thread.ofVirtual().start(() -> ctx.onVipPointPicked("slotLast", pick.screen()))));
-        Button pickButton = tonal("VIP Butonunu Seç", () -> pickPoint.accept("VIP Kasa Butonu",
+        Button pickButton = mini("Seç", () -> pickPoint.accept("VIP Kasa Butonu",
                 pick -> Thread.ofVirtual().start(() -> ctx.onVipPointPicked("button", pick.screen()))));
-        Button pickVip1 = tonal("VIP Açıkken 1. Slotu Seç", () -> pickPoint.accept(
+        Button pickVip1 = mini("Seç", () -> pickPoint.accept(
                 "VIP Penceresi Açıkken Envanter 1. Slot",
                 pick -> Thread.ofVirtual().start(() -> ctx.onVipPointPicked("vipSlot1", pick.screen()))));
-        Button pickEmpty = tonal("Boş Slot Örneği Al", () -> pickPoint.accept("Boş Bir Envanter Slotunun Ortası",
+        Button pickEmpty = mini("Seç", () -> pickPoint.accept("Boş Bir Envanter Slotunun Ortası",
                 pick -> Thread.ofVirtual().start(() -> {
                     boolean ok = ctx.onVipEmptySlotPicked(pick.local(), pick.frame());
                     if (!ok) javafx.application.Platform.runLater(
                             () -> emptyHint.setText("Önce 1. ve 28. slotu seçin (kutu boyutu oradan gelir)."));
                 })));
-        VBox calib = card(title("Kalibrasyon"),
-                muted("Envanter açıkken seçin. 1. ve 28. slottan tüm ızgara (7×4) hesaplanır."),
-                row(10, pick1, slot1Label), row(10, pickLast, slotLastLabel), gridLabel,
-                row(10, pickButton, buttonLabel),
-                row(10, pickVip1, vipSlot1Label,
-                        muted("İsteğe bağlı: VIP açılınca envanter kayıyorsa.")),
-                row(10, pickEmpty, emptyThumb, emptyHint));
+        gridLabel.setWrapText(true);
+        emptyHint.setWrapText(true);
+        calibSection = section("vip.setup", "Kurulum", true,
+                step("1. Envanter 1. slot (sol üst)", slot1Label, pick1),
+                step("2. Envanter 28. slot (sağ alt)", slotLastLabel, pickLast), gridLabel,
+                step("3. VIP kasa butonu", buttonLabel, pickButton),
+                step("4. Boş slot örneği", emptyHint, pickEmpty), emptyThumb,
+                step("VIP açıkken 1. slot (isteğe bağlı)", vipSlot1Label, pickVip1),
+                help("Envanter açıkken seçin. 1. ve 28. slottan tüm ızgara (7×4) hesaplanır. Son adım yalnızca "
+                        + "VIP açılınca envanter kayıyorsa gerekir."));
 
-        VBox live = new VBox(6, sectionLabel("CANLI ÖNİZLEME (envanter ızgarası)"), liveView,
-                row(10, liveBar, liveLabel));
+        javafx.scene.layout.HBox reading = new javafx.scene.layout.HBox(8, liveBar, liveLabel);
+        reading.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        VBox live = new VBox(6, liveView, reading);
         live.getStyleClass().add("km-live");
-        VBox check = card(title("Çanta Dolu Kontrolü"),
-                muted("İşaretli slotların hepsi boş örneğe benzemiyorsa çanta dolu sayılır."),
-                row(10, new Label("Boş benzerliği (%)"), similarity), live);
+        UiKit.Section check = section("vip.check", "Çanta dolu kontrolü", false,
+                live, field("Boş benzerliği (%)", similarity),
+                note("İşaretli slotların hepsi boş örneğe benzemiyorsa çanta dolu sayılır."));
 
         GridPane grid = new GridPane();
-        grid.setHgap(6);
-        grid.setVgap(6);
+        grid.setHgap(4);
+        grid.setVgap(4);
         for (int n = 1; n <= VipConfig.SLOTS; n++) {
-            ToggleButton b = new ToggleButton("s" + n);
-            b.setPrefSize(44, 36);
+            ToggleButton b = new ToggleButton(Integer.toString(n));
+            b.setPrefSize(40, 32);
+            b.setMinSize(30, 28);
             b.getStyleClass().add("km-slot");
             b.setOnAction(e -> commit());
             slotButtons.add(b);
             grid.add(b, (n - 1) % VipConfig.COLS, (n - 1) / VipConfig.COLS);
         }
-        VBox protect = card(title("Aktarılacak slotlar (işaretle)"),
-                muted("İşaretli slotlar izlenir ve VIP'e atılır. İşaretsizlere (pot, tamir kağıdı, TP vb.)"
-                        + " hiç dokunulmaz."), grid);
+        UiKit.Section protect = section("vip.slots", "Aktarılacak slotlar", false, grid,
+                note("İşaretli slotlar izlenir ve VIP'e atılır. İşaretsizlere (pot, tamir kağıdı, TP vb.) hiç "
+                        + "dokunulmaz."));
 
-        Button dumpNow = new Button("Şimdi Boşalt");
+        Button dumpNow = new Button("Şimdi boşalt");
+        dumpNow.setMaxWidth(Double.MAX_VALUE);
+        manualHint.setWrapText(true);
+        counters.getStyleClass().add("km-muted");
         dumpNow.getStyleClass().add("km-pill");
         // Kotomate minimises itself first so the keys reach the game, not this window.
         dumpNow.setOnAction(e -> GameFocus.yieldThen(dumpNow, ctx::dumpVipNow, ok -> manualHint.setText(ok
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve kalibrasyonu tamamlayın.")));
-        VBox dump = card(title("Boşaltma"), doubleClick, enterEach, escClose,
-                row(10, new Label("Adım arası (ms)"), stepDelay), row(10, dumpNow, manualHint),
-                muted("Her sağ tıktan sonra slotun boşaldığı ekrandan teyit edilir; boşalmazsa 2 kez daha denenir."),
-                counters);
-        node = scroll(new VBox(12, general, inventory.node(), calib, check, protect, dump));
+        UiKit.Section dump = section("vip.dump", "Boşaltma", true,
+                dumpNow, manualHint, counters, sw(doubleClick), sw(enterEach), sw(escClose),
+                field("Adım arası (ms)", stepDelay),
+                note("Her sağ tıktan sonra slotun boşaldığı ekrandan teyit edilir; boşalmazsa 2 kez daha denenir."));
+        node = page("Kasa", hotkey, enabled,
+                note("İşaretli slotların hepsi dolunca VIP'e aktarır (en az 30 sn arayla). Envanter kapalıysa "
+                        + "dakikada bir açıp bakar, dolu değilse geri kapatır."),
+                calibSection.node(), dump.node(), protect.node(), check.node(), inventory.node());
     }
 
     @Override
@@ -148,6 +160,11 @@ public final class VipView extends ProfileView {
                 v.probeSize())
                 : (v.slot1() != null && v.slotLast() != null ? "28. slot, 1. slotun sağ altında olmalı." : ""));
         emptyThumb.setImage(ctx.vipEmptySample() == null ? null : toImage(ctx.vipEmptySample()));
+        if (ctx.vipEmptySample() != null) emptyHint.setText("Tamam");
+        else if (emptyHint.getText().isEmpty() || "Tamam".equals(emptyHint.getText())) emptyHint.setText("seçilmedi");
+        int done = (v.slot1() != null ? 1 : 0) + (v.slotLast() != null ? 1 : 0) + (v.vipButton() != null ? 1 : 0)
+                + (ctx.vipEmptySample() != null ? 1 : 0);
+        calibSection.summary(done == 4 ? "4 adım tamam" : done + " / 4 adım tamam");
         emptyHint.setText(ctx.vipEmptySample() == null ? "(örnek yok)" : "");
         similarity.setText(Long.toString(Math.round(v.emptySimilarity() * 100)));
         for (int i = 0; i < slotButtons.size(); i++) slotButtons.get(i).setSelected(v.isTransfer(i + 1));

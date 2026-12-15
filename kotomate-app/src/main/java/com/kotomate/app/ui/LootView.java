@@ -4,6 +4,7 @@ import com.kotomate.app.AppContext;
 import com.kotomate.app.CalibrationDialog.CapturedSelection;
 import com.kotomate.app.CalibrationDialog.PointPick;
 import com.kotomate.core.config.LootConfig;
+import com.kotomate.core.config.ProfileConfig.Profile;
 import com.kotomate.vision.CapturedFrame;
 import javafx.application.Platform;
 import javafx.scene.Node;
@@ -21,12 +22,11 @@ import java.util.function.Consumer;
 import static com.kotomate.app.ui.UiKit.*;
 
 /**
- * "Oto Loot" card on the Farm page: on/off, chest pictures (several angles), the empty loot-window slot, an
- * optional search area, thresholds and timings, a one-shot test and the counters. Settings live in loot.properties.
+ * "Loot" page: on/off, chest pictures (several angles), the empty loot-window slot, an optional search area,
+ * thresholds and timings, a one-shot test and the counters. Settings live in loot.properties.
  */
-final class LootCard {
-    private final AppContext ctx;
-    private final CheckBox enabled = new CheckBox("Oto Loot Aktif");
+public final class LootView extends ProfileView {
+    private final CheckBox enabled = new CheckBox("Oto Loot");
     private final CheckBox learn = new CheckBox("Öğrenme modu");
     private final TextField learnThr = new TextField();
     private final CheckBox escClose = new CheckBox("Bitince pencere açık kalırsa Esc ile kapat");
@@ -43,11 +43,13 @@ final class LootCard {
     private final Label testNote = muted("");
     private final Label counters = muted("");
     private final Node node;
-    private boolean refreshing;
+    private boolean loading;
+    private final UiKit.Section setup;
 
-    LootCard(AppContext ctx, BiConsumer<String, Consumer<CapturedSelection>> pickRegion,
-             BiConsumer<String, Consumer<PointPick>> pickPoint) {
-        this.ctx = ctx;
+    public LootView(AppContext ctx, Consumer<Profile> sink,
+                    BiConsumer<String, Consumer<CapturedSelection>> pickRegion,
+                    BiConsumer<String, Consumer<PointPick>> pickPoint, String hotkey) {
+        super(ctx, sink);
         for (TextField f : new TextField[]{chestThr, slotThr}) f.setPrefColumnCount(4);
         for (TextField f : new TextField[]{checkMs, openWait, clickDelay}) f.setPrefColumnCount(5);
         enabled.setOnAction(e -> commit());
@@ -60,19 +62,19 @@ final class LootCard {
         slotThumb.setSmooth(false);
         slotThumb.setFitHeight(36);
 
-        Button addChest = tonal("+ Sandık Örneği Ekle (Ekrandan)", () -> pickRegion.accept("sandık",
+        Button addChest = mini("+ Örnek ekle", () -> pickRegion.accept("sandık",
                 sel -> Thread.ofVirtual().start(() -> {
                     String msg = ctx.onLootChestPicked(sel);
                     Platform.runLater(() -> chestNote.setText(msg));
                 })));
-        Button clearChests = danger("Örnekleri Sil", () -> Thread.ofVirtual().start(ctx::clearLootChests));
-        Button pickSlot = tonal("Boş Loot Kutusunu Seç", () -> pickPoint.accept(
+        Button clearChests = danger("Sil", () -> Thread.ofVirtual().start(ctx::clearLootChests));
+        Button pickSlot = mini("Seç", () -> pickPoint.accept(
                 "Açık loot penceresinde BOŞ (siyah) bir kutunun ortası",
                 pick -> Thread.ofVirtual().start(() -> {
                     String msg = ctx.onLootSlotPicked(pick.local(), pick.frame());
                     Platform.runLater(() -> slotNote.setText(msg));
                 })));
-        Button pickArea = tonal("Arama Alanı Seç", () -> pickRegion.accept("loot alanı",
+        Button pickArea = mini("Seç", () -> pickRegion.accept("loot alanı",
                 sel -> Thread.ofVirtual().start(() -> {
                     String msg = ctx.onLootAreaPicked(sel);
                     Platform.runLater(() -> areaNote.setText(msg));
@@ -86,7 +88,8 @@ final class LootCard {
                 Platform.runLater(() -> testNote.setText("Klasör açılamadı: " + ex.getMessage()));
             }
         }));
-        Button test = new Button("Test Et");
+        Button test = new Button("Şimdi test et");
+        test.setMaxWidth(Double.MAX_VALUE);
         test.getStyleClass().add("km-pill");
         test.setOnAction(e -> GameFocus.yieldThen(test, () -> {
             String msg = ctx.testLoot();
@@ -94,42 +97,45 @@ final class LootCard {
             return true;
         }, ok -> { }));
 
-        node = card(title("Oto Loot"), enabled,
-                muted("Yaratık ölünce yere düşen sandığı ekranda arar, tıklar; açılan loot penceresindeki dolu"
-                        + " kutulara sol tıklayıp itemleri alır (3, 4 ya da 6 kutu fark etmez). Açılmayan ya da"
-                        + " boş çıkan sandığa o noktada bir süre tekrar tıklamaz. Kontrol panelinde \"Loot\" olarak"
-                        + " görünür (Alt+9)."),
-                sectionLabel("1) SANDIK ÖRNEKLERİ"),
-                muted("Yerdeki sandığın etrafına sıkı bir kutu çiz. Sandık her açıdan farklı göründüğü için"
-                        + " birkaç farklı açıdan (önden, yandan) örnek ekle."),
-                row(10, addChest, clearChests, chestNote), chestThumbs,
-                sectionLabel("2) LOOT KUTUSU"),
-                muted("Bir sandığı açık bırak, sonra bu butona basıp BOŞ (siyah) bir kutunun ortasına tıkla."
-                        + " Kutunun kenarı kendiliğinden bulunur."),
-                row(10, pickSlot, slotThumb, slotNote),
-                sectionLabel("3) ARAMA ALANI (isteğe bağlı)"),
-                muted("Seçilmezse oyun ekranının ortası aranır (kenarlardan %15 boşluk)."),
-                row(10, pickArea, resetArea, areaNote),
-                row(10, new Label("Sandık benzerliği (%)"), chestThr, new Label("Kutu benzerliği (%)"), slotThr),
-                row(10, new Label("Arama aralığı (ms)"), checkMs, new Label("Açılma bekleme (ms)"), openWait,
-                        new Label("Tıklama arası (ms)"), clickDelay),
-                escClose,
-                sectionLabel("ÖĞRENME MODU"),
-                muted("Açıkken her ölümden (hedefin kırmızı can barı bitince) sonraki 4 sn içinde daha az benzeyen"
-                        + " yerleri de dener; tıkladığı yerde loot penceresi açılırsa oradaki sandık görüntüsünü yeni"
-                        + " örnek olarak kaydeder. Ayrıca her ölümden sonra ekranı loot-learn klasörüne kaydeder."
-                        + " En az bir sandık örneği ve Farm'daki hedef alanı gerekir. Az benzeyen yere tıklayınca"
-                        + " karakter oraya yürüyebilir; öğrenme bitince kapat."),
-                row(10, learn, new Label("Öğrenirken en düşük benzerlik (%)"), learnThr, openLearnDir),
-                row(10, test, testNote), counters);
+        chestNote.setWrapText(true);
+        testNote.setWrapText(true);
+        counters.setWrapText(true);
+        setup = section("loot.setup", "Kurulum", true,
+                step("1. Sandık örnekleri (birkaç açıdan)", chestNote, addChest, clearChests), chestThumbs,
+                step("2. Boş loot kutusu", slotNote, pickSlot), slotThumb,
+                step("3. Arama alanı (isteğe bağlı)", areaNote, pickArea, resetArea),
+                help("Sandık örneği: yerdeki sandığın etrafına sıkı bir kutu çiz. Sandık her açıdan farklı "
+                        + "göründüğü için önden ve yandan birkaç örnek ekle. Loot kutusu: bir sandığı açık bırak, "
+                        + "\"Seç\"e basıp BOŞ (siyah) bir kutunun ortasına tıkla; kutunun kenarı kendiliğinden "
+                        + "bulunur. Arama alanı seçilmezse oyun ekranının ortası aranır (kenarlardan %15 boşluk)."));
+        UiKit.Section tune = section("loot.tune", "Eşikler ve zamanlama", false,
+                field("Sandık benzerliği (%)", chestThr), field("Kutu benzerliği (%)", slotThr),
+                field("Arama aralığı (ms)", checkMs), field("Açılma bekleme (ms)", openWait),
+                field("Tıklama arası (ms)", clickDelay), sw(escClose));
+        UiKit.Section learning = section("loot.learn", "Öğrenme modu", false,
+                sw(learn), field("Öğrenirken en düşük benzerlik (%)", learnThr), row(6, openLearnDir),
+                help("Açıkken her ölümden (hedefin kırmızı can barı bitince) sonraki 4 sn içinde daha az benzeyen "
+                        + "yerleri de dener; tıkladığı yerde loot penceresi açılırsa oradaki sandık görüntüsünü "
+                        + "yeni örnek olarak kaydeder. Ayrıca her ölümden sonra ekranı loot-learn klasörüne "
+                        + "kaydeder. En az bir sandık örneği ve Farm'daki hedef alanı gerekir. Az benzeyen yere "
+                        + "tıklayınca karakter oraya yürüyebilir; öğrenme bitince kapat."));
+        node = page("Loot", hotkey, enabled,
+                note("Yaratık ölünce yere düşen sandığı bulur, tıklar ve açılan penceredeki itemleri alır."),
+                setup.node(), card(test, testNote, counters), tune.node(), learning.node());
     }
 
-    Node node() {
+    @Override
+    public Node node() {
         return node;
     }
 
-    void show(LootConfig c) {
-        refreshing = true;
+    @Override
+    protected void show(Profile p) {
+        show(ctx.lootConfig());
+    }
+
+    private void show(LootConfig c) {
+        loading = true;
         try {
             enabled.setSelected(c.enabled());
             escClose.setSelected(c.closeWithEsc());
@@ -149,10 +155,19 @@ final class LootCard {
                 iv.setFitHeight(40);
                 chestThumbs.getChildren().add(iv);
             }
-            if (ctx.lootChestSamples().isEmpty()) chestThumbs.getChildren().add(muted("(sandık örneği yok)"));
             CapturedFrame slot = ctx.lootSlotSample();
             slotThumb.setImage(slot == null ? null : toImage(slot));
             if (slot == null && slotNote.getText().isEmpty()) slotNote.setText("(seçilmedi)");
+            int chests = ctx.lootChestSamples().size();
+            if (chestNote.getText().isEmpty() || chestNote.getText().endsWith("örnek")
+                    || chestNote.getText().startsWith("(")) {
+                chestNote.setText(chests == 0 ? "(yok)" : chests + " örnek");
+            }
+            if (slot != null && (slotNote.getText().isEmpty() || slotNote.getText().startsWith("("))) {
+                slotNote.setText("Tamam");
+            }
+            setup.summary((chests == 0 ? "Sandık örneği yok" : chests + " sandık örneği") + " · loot kutusu "
+                    + (slot == null ? "seçilmedi" : "tamam"));
             var m = ctx.lootModule();
             if (m != null) {
                 counters.setText("Ölüm: " + m.killCount() + ", açılan sandık: " + m.openedCount()
@@ -160,12 +175,12 @@ final class LootCard {
                         + ", öğrenilen görüntü: " + m.learnedCount());
             }
         } finally {
-            refreshing = false;
+            loading = false;
         }
     }
 
     private void commit() {
-        if (refreshing) return;
+        if (loading) return;
         LootConfig c = ctx.lootConfig();
         LootConfig n = c.withEnabled(enabled.isSelected())
                 .withCloseWithEsc(escClose.isSelected())
