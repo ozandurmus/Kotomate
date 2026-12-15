@@ -96,6 +96,8 @@ public class AppContext {
     static final int DRY_RUN_LINES = 14;
     private final BlackBoxRecorder blackBox;
     private final SessionLog sessionLog = new SessionLog();
+    /** Per-step times of the main loop; MainWorker logs a summary line every 30 s. */
+    private final com.kotomate.core.logging.StepTimer loopTimer = new com.kotomate.core.logging.StepTimer();
     private volatile String lastSeenLine = "";
     private final GameWatch gameWatch = new GameWatch();
     private final Notifier notifier;
@@ -1012,8 +1014,11 @@ public class AppContext {
     /** Per-frame probe values for the repair and VIP modules (only for enabled, calibrated modules). */
     Map<String, Double> probes(CapturedFrame frame) {
         Map<String, Double> out = new HashMap<>();
+        long t0 = System.nanoTime();
         boolean anchor = inventoryAnchorReady();
         boolean invOpen = !anchor || inventoryOpen(frame);
+        loopTimer.since("prob.envanter", t0);
+        t0 = System.nanoTime();
         if (anchor) out.put(RepairSwapModule.INVENTORY_PROBE, invOpen ? 1.0 : 0.0);
         ProfileConfig.RepairConfig r = profile.repair();
         // The weapon icon and the inventory slots are only visible while the inventory is open.
@@ -1027,6 +1032,8 @@ public class AppContext {
             out.put(VipStorageModule.PROBE,
                     VipStorageModule.fullCount(v, frame, empty, false) / (double) v.transferSlots().size());
         }
+        loopTimer.since("prob.tamir+vip", t0);
+        t0 = System.nanoTime();
         ProfileConfig.AsasConfig a = meleeCombo();
         Map<String, CapturedFrame> samples = slotSamples();
         if (a.active() && a.readCooldown() && a.barCalibrated()) {
@@ -1048,7 +1055,8 @@ public class AppContext {
                         SlotProbe.similarity(frame, c.x(), c.y(), sample));
             }
         }
-        out.putAll(buffProbes(frame));
+        loopTimer.since("prob.skill", t0);
+        out.putAll(loopTimer.time("prob.buff", () -> buffProbes(frame)));
         out.putAll(combatLogProbes(frame.timestampMs()));
         return out;
     }
@@ -2019,12 +2027,12 @@ public class AppContext {
     /** Per-frame hook while monitoring / acting: chat OCR, black-box buffer and the death / disconnect watch. */
     private void onFrame(CapturedFrame frame) {
         lastFrame = frame;
-        onFrameForChat(frame);
-        onFrameForCombatLog(frame);
-        tuneTick(frame.timestampMs());
-        blackBox.offerFrame(frame);
-        watch(frame);
-        sessionCheck(System.currentTimeMillis());
+        loopTimer.time("kare.chat", () -> onFrameForChat(frame));
+        loopTimer.time("kare.savaşlogu", () -> onFrameForCombatLog(frame));
+        loopTimer.time("kare.oto-ayar", () -> tuneTick(frame.timestampMs()));
+        loopTimer.time("kare.kara-kutu", () -> blackBox.offerFrame(frame));
+        loopTimer.time("kare.bekçi", () -> watch(frame));
+        loopTimer.time("kare.oturum", () -> sessionCheck(System.currentTimeMillis()));
     }
 
     // ---- Session: stats, limits, summaries, screenshots, remote commands, no-target watchdog -----------
@@ -3062,6 +3070,7 @@ public class AppContext {
                     .moduleEnabled(this::isModuleEnabled)
                     .onFrameCaptured(this::onFrame)
                     .liveProbes(this::probes)
+                    .timer(loopTimer)
                     .build();
         }
         fsm.transition(new Event.RunRequested());

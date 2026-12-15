@@ -8,6 +8,7 @@ import com.kotomate.core.event.Event;
 import com.kotomate.core.fsm.FSM;
 import com.kotomate.core.fsm.FSMState;
 import com.kotomate.core.logging.Log;
+import com.kotomate.core.logging.StepTimer;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.core.snapshot.SnapshotBuilder;
 import com.kotomate.core.snapshot.SnapshotPublisher;
@@ -61,6 +62,7 @@ public final class MainWorker {
     private long critSinceMs = -1;
     private final Consumer<CapturedFrame> onFrameCaptured;
     private final Function<CapturedFrame, Map<String, Double>> liveProbes;
+    private final StepTimer timer;
 
     private volatile boolean running;
     private volatile int frameIndex;
@@ -88,6 +90,7 @@ public final class MainWorker {
         this.critExempt = b.critExempt;
         this.onFrameCaptured = b.onFrameCaptured;
         this.liveProbes = b.liveProbes;
+        this.timer = b.timer;
     }
 
     /** Starts a builder with the required collaborators; everything else is optional. */
@@ -122,6 +125,7 @@ public final class MainWorker {
         private Predicate<AutomationModule> critExempt = m -> false;
         private Consumer<CapturedFrame> onFrameCaptured;
         private Function<CapturedFrame, Map<String, Double>> liveProbes;
+        private StepTimer timer = new StepTimer();
 
         private Builder(CaptureSource captureSource, VisionEngine visionEngine, FSM fsm, ActionQueue actionQueue,
                         SnapshotPublisher snapshotPublisher) {
@@ -224,6 +228,12 @@ public final class MainWorker {
             return this;
         }
 
+        /** Where the loop reports how long each step took (a summary line every 30 s in the log). */
+        public Builder timer(StepTimer timer) {
+            this.timer = timer != null ? timer : new StepTimer();
+            return this;
+        }
+
         public MainWorker build() {
             return new MainWorker(this);
         }
@@ -236,6 +246,7 @@ public final class MainWorker {
         running = true;
         critStreak = 0;
         critSinceMs = -1;
+        timer.reset();
         thread = Thread.ofVirtual().name("MainWorker").start(() -> run(gen));
     }
 
@@ -253,7 +264,9 @@ public final class MainWorker {
         Log.info(MainWorker.class, "MainWorker başlatıldı");
         while (running && gen == generation) {
             try {
+                long loopStart = System.nanoTime();
                 CapturedFrame frame = captureSource.capture();
+                timer.since("yakalama", loopStart);
                 if (frame == null) {
                     Thread.sleep(pollIntervalMs);
                     continue;
@@ -264,6 +277,7 @@ public final class MainWorker {
                 // 1. Görüntü analizi — tek geçiş
                 VisionResult vr;
                 String foundTemplate;
+                long t0 = System.nanoTime();
                 if (liveBars != null) {
                     vr = visionEngine.analyzeFull(frame, liveBars.get(),
                             liveMobRefs != null ? liveMobRefs.get() : List.of(),
@@ -278,6 +292,8 @@ public final class MainWorker {
                             : vr.bestMatch(farmTemplateName).map(TemplateMatcher.Match::templateName).orElse(null);
                 }
 
+                timer.since("analiz", t0);
+
                 // 3. Snapshot oluştur — bar + template + anchor bilgisi ile
                 SnapshotBuilder builder = SnapshotBuilder.frame(frameIndex, frame.width(), frame.height())
                         .templateHit(foundTemplate)
@@ -287,6 +303,7 @@ public final class MainWorker {
                     builder = builder.bar(bar.getKey(), bar.getValue());
                 }
                 if (liveProbes != null) {
+                    long tp = System.nanoTime();
                     try {
                         Map<String, Double> extra = liveProbes.apply(frame);
                         if (extra != null) {
@@ -298,6 +315,7 @@ public final class MainWorker {
                     } catch (RuntimeException e) {
                         Log.warn(MainWorker.class, "probe hata: " + e.getMessage());
                     }
+                    timer.since("prob", tp);
                 }
                 for (var a : vr.anchorHits()) {
                     builder = builder.addAnchorHit(a.name());
@@ -320,23 +338,33 @@ public final class MainWorker {
                     for (AutomationModule mod : modules) {
                         if (!isModuleEnabled.test(mod)) continue;
                         if (crit && !critExempt.test(mod)) continue;
+                        long tm = System.nanoTime();
                         try {
                             mod.evaluate(snapshot, actionQueue);
                         } catch (RuntimeException e) {
                             Log.warn(MainWorker.class, mod.name() + " hata: " + e.getMessage());
                         }
+                        timer.since("mod." + mod.name(), tm);
                     }
                     if (onFrameCaptured != null) {
+                        long tf = System.nanoTime();
                         try {
                             onFrameCaptured.accept(frame);
                         } catch (RuntimeException e) {
                             Log.warn(MainWorker.class, "frame hook hata: " + e.getMessage());
                         }
+                        timer.since("kare", tf);
                     }
                 }
 
                 // 6. Snapshot yayınla
+                long tpub = System.nanoTime();
                 snapshotPublisher.publish(snapshot);
+                timer.since("yayın", tpub);
+                timer.since("TUR", loopStart);
+                timer.round();
+                String report = timer.reportIfDue(System.currentTimeMillis());
+                if (report != null) Log.info(MainWorker.class, report);
 
                 Thread.sleep(pollIntervalMs);
             } catch (InterruptedException e) {
