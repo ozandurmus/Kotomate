@@ -27,6 +27,8 @@ import static com.kotomate.app.ui.UiKit.*;
 final class LootCard {
     private final AppContext ctx;
     private final CheckBox enabled = new CheckBox("Oto Loot Aktif");
+    private final CheckBox learn = new CheckBox("Öğrenme modu");
+    private final TextField learnThr = new TextField();
     private final CheckBox escClose = new CheckBox("Bitince pencere açık kalırsa Esc ile kapat");
     private final TextField chestThr = new TextField();
     private final TextField slotThr = new TextField();
@@ -50,6 +52,9 @@ final class LootCard {
         for (TextField f : new TextField[]{checkMs, openWait, clickDelay}) f.setPrefColumnCount(5);
         enabled.setOnAction(e -> commit());
         escClose.setOnAction(e -> commit());
+        learn.setOnAction(e -> commit());
+        learnThr.setPrefColumnCount(4);
+        onCommit(learnThr, this::commit);
         for (TextField f : new TextField[]{chestThr, slotThr, checkMs, openWait, clickDelay}) onCommit(f, this::commit);
         slotThumb.setPreserveRatio(true);
         slotThumb.setSmooth(false);
@@ -74,6 +79,13 @@ final class LootCard {
                 })));
         Button resetArea = danger("Varsayılan", () -> Thread.ofVirtual().start(
                 () -> ctx.setLootConfig(ctx.lootConfig().withSearchArea(null))));
+        Button openLearnDir = danger("Kayıt klasörünü aç", () -> Thread.ofVirtual().start(() -> {
+            try {
+                java.awt.Desktop.getDesktop().open(AppContext.lootLearnDir().toFile());
+            } catch (Exception ex) {
+                Platform.runLater(() -> testNote.setText("Klasör açılamadı: " + ex.getMessage()));
+            }
+        }));
         Button test = new Button("Test Et");
         test.getStyleClass().add("km-pill");
         test.setOnAction(e -> GameFocus.yieldThen(test, () -> {
@@ -102,6 +114,13 @@ final class LootCard {
                 row(10, new Label("Arama aralığı (ms)"), checkMs, new Label("Açılma bekleme (ms)"), openWait,
                         new Label("Tıklama arası (ms)"), clickDelay),
                 escClose,
+                sectionLabel("ÖĞRENME MODU"),
+                muted("Açıkken her ölümden (hedefin kırmızı can barı bitince) sonraki 4 sn içinde daha az benzeyen"
+                        + " yerleri de dener; tıkladığı yerde loot penceresi açılırsa oradaki sandık görüntüsünü yeni"
+                        + " örnek olarak kaydeder. Ayrıca her ölümden sonra ekranı loot-learn klasörüne kaydeder."
+                        + " En az bir sandık örneği ve Farm'daki hedef alanı gerekir. Az benzeyen yere tıklayınca"
+                        + " karakter oraya yürüyebilir; öğrenme bitince kapat."),
+                row(10, learn, new Label("Öğrenirken en düşük benzerlik (%)"), learnThr, openLearnDir),
                 row(10, test, testNote), counters);
     }
 
@@ -114,6 +133,8 @@ final class LootCard {
         try {
             enabled.setSelected(c.enabled());
             escClose.setSelected(c.closeWithEsc());
+            learn.setSelected(c.learn());
+            learnThr.setText(Long.toString(Math.round(c.learnThreshold() * 100)));
             chestThr.setText(Long.toString(Math.round(c.chestThreshold() * 100)));
             slotThr.setText(Long.toString(Math.round(c.slotThreshold() * 100)));
             checkMs.setText(Long.toString(c.checkMs()));
@@ -134,8 +155,9 @@ final class LootCard {
             if (slot == null && slotNote.getText().isEmpty()) slotNote.setText("(seçilmedi)");
             var m = ctx.lootModule();
             if (m != null) {
-                counters.setText("Açılan sandık: " + m.openedCount() + ", alınan item: " + m.pickedCount()
-                        + ", açılmayan: " + m.missedCount());
+                counters.setText("Ölüm: " + m.killCount() + ", açılan sandık: " + m.openedCount()
+                        + ", alınan item: " + m.pickedCount() + ", açılmayan: " + m.missedCount()
+                        + ", öğrenilen görüntü: " + m.learnedCount());
             }
         } finally {
             refreshing = false;
@@ -147,6 +169,8 @@ final class LootCard {
         LootConfig c = ctx.lootConfig();
         LootConfig n = c.withEnabled(enabled.isSelected())
                 .withCloseWithEsc(escClose.isSelected())
+                .withLearn(learn.isSelected())
+                .withLearnThreshold(parseD(learnThr.getText(), c.learnThreshold() * 100) / 100.0)
                 .withChestThreshold(parseD(chestThr.getText(), c.chestThreshold() * 100) / 100.0)
                 .withSlotThreshold(parseD(slotThr.getText(), c.slotThreshold() * 100) / 100.0)
                 .withCheckMs((long) parseD(checkMs.getText(), c.checkMs()))

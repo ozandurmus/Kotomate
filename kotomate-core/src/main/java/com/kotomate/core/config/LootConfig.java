@@ -25,9 +25,14 @@ import java.util.Properties;
  * @param clickDelayMs    wait after each item click before the window is read again
  * @param closeWithEsc    press Esc when the window is still open after looting
  * @param blockMs         a chest that gave nothing (did not open, or was empty) is skipped this long at that spot
+ * @param learn           learning mode: right after a kill a weaker match ({@code learnThreshold}) is tried too,
+ *                        a chest that opens is saved as a new chest picture, and the screen after every kill is
+ *                        saved to loot-learn/ for checking
+ * @param learnThreshold  lowest chest similarity tried in learning mode, right after a kill
  */
 public record LootConfig(boolean enabled, Rect searchArea, double chestThreshold, double slotThreshold, long checkMs,
-                         long openWaitMs, long clickDelayMs, boolean closeWithEsc, long blockMs) {
+                         long openWaitMs, long clickDelayMs, boolean closeWithEsc, long blockMs, boolean learn,
+                         double learnThreshold) {
     /** Without a search area: this share of the client area is left out on every side (UI bars, chat). */
     public static final double DEFAULT_AREA_MARGIN = 0.15;
 
@@ -38,11 +43,12 @@ public record LootConfig(boolean enabled, Rect searchArea, double chestThreshold
         openWaitMs = Math.max(300, openWaitMs);
         clickDelayMs = Math.max(100, clickDelayMs);
         blockMs = Math.max(0, blockMs);
+        learnThreshold = clamp(learnThreshold, 0.3, 0.99);
         if (searchArea != null && (searchArea.width() <= 0 || searchArea.height() <= 0)) searchArea = null;
     }
 
     public static LootConfig defaults() {
-        return new LootConfig(false, null, 0.75, 0.80, 700, 1800, 350, false, 20_000);
+        return new LootConfig(false, null, 0.75, 0.80, 700, 1800, 350, false, 20_000, false, 0.55);
     }
 
     /** The search area inside a client area of {@code w} x {@code h} (client-relative). */
@@ -55,47 +61,57 @@ public record LootConfig(boolean enabled, Rect searchArea, double chestThreshold
 
     public LootConfig withEnabled(boolean v) {
         return new LootConfig(v, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withSearchArea(Rect v) {
         return new LootConfig(enabled, v, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withChestThreshold(double v) {
         return new LootConfig(enabled, searchArea, v, slotThreshold, checkMs, openWaitMs, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withSlotThreshold(double v) {
         return new LootConfig(enabled, searchArea, chestThreshold, v, checkMs, openWaitMs, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withCheckMs(long v) {
         return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, v, openWaitMs, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withOpenWaitMs(long v) {
         return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, v, clickDelayMs,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withClickDelayMs(long v) {
         return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, v,
-                closeWithEsc, blockMs);
+                closeWithEsc, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withCloseWithEsc(boolean v) {
         return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
-                v, blockMs);
+                v, blockMs, learn, learnThreshold);
     }
 
     public LootConfig withBlockMs(long v) {
         return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
-                closeWithEsc, v);
+                closeWithEsc, v, learn, learnThreshold);
+    }
+
+    public LootConfig withLearn(boolean v) {
+        return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
+                closeWithEsc, blockMs, v, learnThreshold);
+    }
+
+    public LootConfig withLearnThreshold(double v) {
+        return new LootConfig(enabled, searchArea, chestThreshold, slotThreshold, checkMs, openWaitMs, clickDelayMs,
+                closeWithEsc, blockMs, learn, v);
     }
 
     private static double clamp(double v, double lo, double hi) {
@@ -142,7 +158,9 @@ public record LootConfig(boolean enabled, Rect searchArea, double chestThreshold
                 lng(p, "loot.checkMs", d.checkMs()), lng(p, "loot.openWaitMs", d.openWaitMs()),
                 lng(p, "loot.clickDelayMs", d.clickDelayMs()),
                 Boolean.parseBoolean(p.getProperty("loot.closeWithEsc", Boolean.toString(d.closeWithEsc()))),
-                lng(p, "loot.blockMs", d.blockMs()));
+                lng(p, "loot.blockMs", d.blockMs()),
+                Boolean.parseBoolean(p.getProperty("loot.learn", Boolean.toString(d.learn()))),
+                dbl(p, "loot.learnThreshold", d.learnThreshold()));
     }
 
     public void save() throws IOException {
@@ -161,6 +179,8 @@ public record LootConfig(boolean enabled, Rect searchArea, double chestThreshold
         p.setProperty("loot.clickDelayMs", Long.toString(clickDelayMs));
         p.setProperty("loot.closeWithEsc", Boolean.toString(closeWithEsc));
         p.setProperty("loot.blockMs", Long.toString(blockMs));
+        p.setProperty("loot.learn", Boolean.toString(learn));
+        p.setProperty("loot.learnThreshold", Double.toString(learnThreshold));
         if (path.getParent() != null) Files.createDirectories(path.getParent());
         try (Writer w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
             p.store(w, "Kotomate oto loot");

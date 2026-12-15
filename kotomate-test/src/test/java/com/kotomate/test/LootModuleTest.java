@@ -43,10 +43,19 @@ class LootModuleTest {
         boolean opened;
         boolean opens = true;
         boolean stuck;
+        double score = 0.95;
+        Boolean alive;
+        final List<String> records = new ArrayList<>();
+        final List<LootModule.Candidate> learnedList = new ArrayList<>();
         Rec input;
 
         @Override public boolean ready() { return true; }
-        @Override public Point2D findChest() { return chest; }
+        @Override public LootModule.Candidate bestChest() {
+            return chest == null ? null : new LootModule.Candidate(chest, score, null);
+        }
+        @Override public Boolean targetAlive() { return alive; }
+        @Override public void learn(LootModule.Candidate c) { learnedList.add(c); }
+        @Override public void record(String name) { records.add(name); }
 
         @Override
         public List<SlotView> slots(Point2D near) {
@@ -145,7 +154,7 @@ class LootModuleTest {
         int[] looks = {0};
         LootModule.Eyes counting = new LootModule.Eyes() {
             @Override public boolean ready() { return true; }
-            @Override public Point2D findChest() { looks[0]++; return null; }
+            @Override public LootModule.Candidate bestChest() { looks[0]++; return null; }
             @Override public List<SlotView> slots(Point2D near) { return List.of(); }
         };
         LootModule m = new LootModule(in, LootModuleTest::on, counting, ms -> { });
@@ -157,10 +166,67 @@ class LootModuleTest {
     }
 
     @Test
+    void learningTriesAWeakMatchAfterAKillAndLearnsItWhenItOpens() {
+        Rec in = new Rec();
+        FakeScreen s = new FakeScreen();
+        s.input = in;
+        s.full = new boolean[]{true, false, false};
+        s.score = 0.60;
+        LootModule m = new LootModule(in, () -> on().withLearn(true), s, ms -> { });
+        ActionQueue q = new ActionQueue(10);
+        s.alive = true;
+        m.evaluate(snap(1000), q);
+        assertNull(q.poll(), "0.60 is below the normal threshold");
+        s.alive = false;
+        m.evaluate(snap(1800), q);
+        assertEquals(1, m.killCount());
+        runAll(q);
+        assertEquals(1, m.openedCount());
+        assertEquals(1, s.learnedList.size());
+        assertEquals(1, m.learnedCount());
+        m.evaluate(snap(2700), q);
+        m.evaluate(snap(3700), q);
+        assertEquals(List.of("kill-1800-800", "kill-1800-1800"), s.records);
+    }
+
+    @Test
+    void withoutLearningAWeakMatchIsNeverClicked() {
+        Rec in = new Rec();
+        FakeScreen s = new FakeScreen();
+        s.input = in;
+        s.full = new boolean[]{true};
+        s.score = 0.60;
+        LootModule m = new LootModule(in, LootModuleTest::on, s, ms -> { });
+        ActionQueue q = new ActionQueue(10);
+        s.alive = true;
+        m.evaluate(snap(1000), q);
+        s.alive = false;
+        m.evaluate(snap(1800), q);
+        assertNull(q.poll());
+        assertTrue(s.records.isEmpty());
+    }
+
+    @Test
+    void aStrongMatchIsNotLearnedAgain() {
+        Rec in = new Rec();
+        FakeScreen s = new FakeScreen();
+        s.input = in;
+        s.full = new boolean[]{true};
+        s.score = 0.95;
+        LootModule m = new LootModule(in, () -> on().withLearn(true), s, ms -> { });
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(1000), q);
+        runAll(q);
+        assertEquals(1, m.openedCount());
+        assertTrue(s.learnedList.isEmpty());
+    }
+
+    @Test
     void settingsRoundTrip(@TempDir Path dir) throws Exception {
         Path f = dir.resolve("loot.properties");
         LootConfig c = LootConfig.defaults().withEnabled(true).withSearchArea(new Rect(10, 20, 300, 200))
-                .withChestThreshold(0.8).withCloseWithEsc(true).withClickDelayMs(500);
+                .withChestThreshold(0.8).withCloseWithEsc(true).withClickDelayMs(500).withLearn(true)
+                .withLearnThreshold(0.6);
         c.save(f);
         assertEquals(c, LootConfig.load(f));
         assertEquals(LootConfig.defaults(), LootConfig.load(dir.resolve("missing.properties")));

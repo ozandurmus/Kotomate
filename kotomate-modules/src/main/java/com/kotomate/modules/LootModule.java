@@ -9,6 +9,7 @@ import com.kotomate.core.logging.Log;
 import com.kotomate.core.snapshot.Snapshot;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
+import com.kotomate.vision.CapturedFrame;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,6 +27,11 @@ import java.util.function.Supplier;
  * the window is read again after each click until no item is left (a slot that keeps its item after two clicks,
  * e.g. with a full bag, is left). A chest that did not open, or gave nothing, is not clicked again at that spot for
  * {@code blockMs}, so an empty chest, or another player's, does not hold the farm up.
+ * <p>
+ * Kill: the selected target's red HP bar disappearing. For {@link #KILL_WINDOW_MS} after a kill the screen is
+ * searched more often. Learning mode: in that window a weaker match ({@code learnThreshold}) is clicked too; when
+ * the loot window opens and the match was not already strong, the chest picture there is learned. The screen is
+ * also saved at {@link #RECORD_AT_MS} after each kill so the chest pictures can be checked by hand.
  */
 public final class LootModule implements AutomationModule {
     public static final int PRIORITY = 12;
@@ -37,17 +43,45 @@ public final class LootModule implements AutomationModule {
     static final int SLOT_TRIES = 2;
     /** A loot action that never reported back frees the module after this long. */
     static final long STUCK_MS = 20_000;
+    /** After a kill the chest is searched for this long at the fast rate (and, learning, with the low threshold). */
+    public static final long KILL_WINDOW_MS = 4_000;
+    /** Search interval inside the kill window. */
+    static final long KILL_CHECK_MS = 300;
+    /** Learning mode saves the screen this long after each kill. */
+    static final long[] RECORD_AT_MS = {800, 1_800};
+    /** A chest that opened with a match at or above this is not learned again (already known). */
+    public static final double KNOWN_MATCH = 0.90;
 
     /** What the screen shows, in screen coordinates. */
     public interface Eyes {
         /** Whether chest pictures and the slot picture are learned. */
         boolean ready();
 
-        /** Centre of a chest seen now, or null. */
-        Point2D findChest();
+        /** Best chest-like spot seen now (its score may be low), or null. */
+        Candidate bestChest();
 
         /** Slots of the loot window opened near {@code near}, top to bottom; empty when there is no window. */
         List<SlotView> slots(Point2D near);
+
+        /** True / false: a target with HP is selected; null: cannot tell (no target region). */
+        default Boolean targetAlive() {
+            return null;
+        }
+
+        /** Learning: keep the picture at this candidate as a new chest picture. */
+        default void learn(Candidate c) {
+        }
+
+        /** Learning: save the search area now for checking by hand, under this name. */
+        default void record(String name) {
+        }
+    }
+
+    /**
+     * A chest-like spot: screen centre, similarity, and the screen cut out where the picture matched, taken when it
+     * was seen (the character may walk before the window opens); null when not cut.
+     */
+    public record Candidate(Point2D at, double score, CapturedFrame picture) {
     }
 
     /** One slot of the loot window: its centre on the screen and whether it holds nothing. */
@@ -66,6 +100,11 @@ public final class LootModule implements AutomationModule {
     private final AtomicInteger opened = new AtomicInteger();
     private final AtomicInteger picked = new AtomicInteger();
     private final AtomicInteger missed = new AtomicInteger();
+    private final AtomicInteger learned = new AtomicInteger();
+    private final AtomicInteger kills = new AtomicInteger();
+    private Boolean lastAlive;
+    private Long killAt;
+    private int recorded;
     private volatile boolean busy;
     private long busySince;
     private Long lastCheck;
@@ -95,21 +134,52 @@ public final class LootModule implements AutomationModule {
         if (snapshot == null) throw new IllegalArgumentException("snapshot must not be null");
         if (queue == null) throw new IllegalArgumentException("queue must not be null");
         LootConfig cfg = config.get();
-        if (cfg == null || !cfg.enabled() || !eyes.ready()) return;
+        if (cfg == null || !cfg.enabled()) return;
         long now = snapshot.timestampMs();
+        Boolean alive = eyes.targetAlive();
+        if (alive != null) {
+            if (Boolean.TRUE.equals(lastAlive) && !alive) {
+                killAt = now;
+                recorded = 0;
+                kills.incrementAndGet();
+            }
+            lastAlive = alive;
+        }
+        boolean inKill = killAt != null && now - killAt <= KILL_WINDOW_MS;
+        if (cfg.learn() && killAt != null) {
+            while (recorded < RECORD_AT_MS.length && now - killAt >= RECORD_AT_MS[recorded]) {
+                eyes.record("kill-" + killAt + "-" + RECORD_AT_MS[recorded]);
+                recorded++;
+            }
+        }
+        if (!eyes.ready()) return;
         if (busy) {
             if (now - busySince < STUCK_MS) return;
             busy = false;
         }
-        if (lastCheck != null && now - lastCheck < cfg.checkMs()) return;
+        long every = inKill ? Math.min(cfg.checkMs(), KILL_CHECK_MS) : cfg.checkMs();
+        if (lastCheck != null && now - lastCheck < every) return;
         lastCheck = now;
-        Point2D chest = eyes.findChest();
-        if (chest == null || blocked(chest, clock.getAsLong())) return;
+        Candidate c = eyes.bestChest();
+        if (c == null) return;
+        double threshold = cfg.learn() && inKill ? Math.min(cfg.chestThreshold(), cfg.learnThreshold())
+                : cfg.chestThreshold();
+        if (c.score() < threshold || blocked(c.at(), clock.getAsLong())) return;
         busy = true;
         busySince = now;
-        if (!queue.offer(new Action("loot", PRIORITY, () -> run(cfg, chest, new ActionSteps(pause, queue, PRIORITY))))) {
+        if (!queue.offer(new Action("loot", PRIORITY, () -> run(cfg, c, new ActionSteps(pause, queue, PRIORITY))))) {
             busy = false;
         }
+    }
+
+    /** Chest pictures learned in learning mode. */
+    public int learnedCount() {
+        return learned.get();
+    }
+
+    /** Kills seen (target HP bar gone). */
+    public int killCount() {
+        return kills.get();
     }
 
     /** Chests whose loot window opened. */
@@ -139,7 +209,8 @@ public final class LootModule implements AutomationModule {
         if (ms > 0) blocks.add(new Block(p, clock.getAsLong() + ms));
     }
 
-    private void run(LootConfig cfg, Point2D chest, ActionSteps steps) {
+    private void run(LootConfig cfg, Candidate cand, ActionSteps steps) {
+        Point2D chest = cand.at();
         try {
             GameClick.left(input, chest.x(), chest.y(), pause);
             List<SlotView> slots = waitForWindow(cfg, chest, steps);
@@ -150,6 +221,12 @@ public final class LootModule implements AutomationModule {
                 return;
             }
             opened.incrementAndGet();
+            if (cfg.learn() && cand.score() < KNOWN_MATCH) {
+                eyes.learn(cand);
+                learned.incrementAndGet();
+                Log.info("Loot", String.format("yeni sandık görüntüsü öğrenildi (benzerlik %%%d)",
+                        Math.round(cand.score() * 100)));
+            }
             int got = 0;
             Map<Integer, Integer> tries = new HashMap<>();
             for (int round = 0; round < 3 * slots.size() + 2; round++) {

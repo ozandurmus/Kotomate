@@ -51,8 +51,8 @@ public final class LootVision {
     private LootVision() {
     }
 
-    /** A found chest: centre in frame coordinates and how alike it was (0..1). */
-    public record Chest(int x, int y, double score) {
+    /** A found chest: centre in frame coordinates, how alike it was (0..1) and the matched picture's size. */
+    public record Chest(int x, int y, double score, int width, int height) {
     }
 
     /** A loot slot: top-left, size, centre, match score of its frame and whether it is empty. */
@@ -97,7 +97,7 @@ public final class LootVision {
                             double score = maxVal.get(0);
                             if (Double.isNaN(score) || Double.isInfinite(score)) continue;
                             if (best == null || score > best.score()) {
-                                best = new Chest(maxLoc.x() + w / 2, maxLoc.y() + h / 2, score);
+                                best = new Chest(maxLoc.x() + w / 2, maxLoc.y() + h / 2, score, w, h);
                             }
                         }
                     }

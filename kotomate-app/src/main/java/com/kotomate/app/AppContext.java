@@ -145,7 +145,9 @@ public class AppContext {
     static final String LOOT_SLOT_TEMPLATE = "loot_slot";
     static final String LOOT_CHEST_TEMPLATE = "loot_chest_";
     /** At most this many chest pictures are kept. */
-    public static final int LOOT_MAX_CHESTS = 12;
+    public static final int LOOT_MAX_CHESTS = 24;
+    /** Learning mode keeps at most this many saved screens in loot-learn/. */
+    static final int LOOT_MAX_RECORDS = 80;
     private volatile WeaponSwapModule weaponSwapModule;
     private volatile CapturedFrame weaponMainSample;
     private volatile CapturedFrame weaponRecoverySample;
@@ -680,14 +682,42 @@ public class AppContext {
         if (sel == null || sel.crop() == null) return "Seçim iptal";
         if (sel.width() < 10 || sel.height() < 10) return "Kutu çok küçük; sandığın tamamını seç";
         if (lootChestSamples.size() >= LOOT_MAX_CHESTS) return "En fazla " + LOOT_MAX_CHESTS + " sandık örneği olur; önce temizle";
-        lootChestSamples.add(sel.crop());
+        addLootChest(sel.crop());
+        return "Sandık örneği eklendi (" + lootChestSamples.size() + ")";
+    }
+
+    private synchronized boolean addLootChest(CapturedFrame crop) {
+        if (crop == null || lootChestSamples.size() >= LOOT_MAX_CHESTS) return false;
+        lootChestSamples.add(crop);
         try {
-            FrameSaver.save(sel.crop(), LOOT_CHEST_TEMPLATE + lootChestSamples.size());
+            FrameSaver.save(crop, LOOT_CHEST_TEMPLATE + lootChestSamples.size());
         } catch (IOException e) {
             Log.error("AppContext", "sandık örneği kaydedilemedi: " + e.getMessage(), e);
         }
         notifyProfile(profile);
-        return "Sandık örneği eklendi (" + lootChestSamples.size() + ")";
+        return true;
+    }
+
+    /** Folder of the screens saved after kills in learning mode (~/.kotomate/loot-learn). */
+    public static Path lootLearnDir() throws IOException {
+        Path dir = FrameSaver.findTemplatesDir().getParent().resolve("loot-learn");
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    private void recordLootScreen(String name) {
+        try {
+            Path dir = lootLearnDir();
+            try (var files = Files.list(dir)) {
+                if (files.count() >= LOOT_MAX_RECORDS) return;
+            }
+            ChestSeen seen = scanChestSeen(true);
+            if (seen == null || seen.area() == null) return;
+            javax.imageio.ImageIO.write(FrameSaver.toBufferedImage(seen.area()), "png",
+                    dir.resolve(FrameSaver.safeName(name) + ".png").toFile());
+        } catch (IOException | RuntimeException e) {
+            Log.warn("AppContext", "loot ekranı kaydedilemedi: " + e.getMessage());
+        }
     }
 
     /** Forgets every chest picture. */
@@ -742,10 +772,30 @@ public class AppContext {
             }
 
             @Override
-            public ProfileConfig.Point2D findChest() {
-                LootVision.Chest c = scanChest();
-                return c == null || c.score() < lootConfig.chestThreshold() ? null
-                        : new ProfileConfig.Point2D(c.x(), c.y());
+            public LootModule.Candidate bestChest() {
+                ChestSeen seen = scanChestSeen(false);
+                if (seen == null || seen.chest() == null) return null;
+                LootVision.Chest c = seen.chest();
+                return new LootModule.Candidate(new ProfileConfig.Point2D(c.x(), c.y()), c.score(), seen.crop());
+            }
+
+            @Override
+            public Boolean targetAlive() {
+                VisionEngine.Region r = targetRegion();
+                CapturedFrame f = lastFrame;
+                if (r == null || f == null) return null;
+                return com.kotomate.vision.NameplateInk.barPixels(f, r.x(), r.y(), r.width(), r.height())
+                        >= com.kotomate.vision.NameplateInk.MIN_BAR_PIXELS;
+            }
+
+            @Override
+            public void learn(LootModule.Candidate c) {
+                if (c.picture() != null) addLootChest(c.picture());
+            }
+
+            @Override
+            public void record(String name) {
+                recordLootScreen(name);
             }
 
             @Override
@@ -761,8 +811,18 @@ public class AppContext {
 
     /** Best chest match in the search area, in SCREEN coordinates (score may be under the threshold); null: none. */
     LootVision.Chest scanChest() {
+        ChestSeen s = scanChestSeen(false);
+        return s == null ? null : s.chest();
+    }
+
+    /** A chest search: the match (screen coordinates), the screen cut where it matched, and the searched area. */
+    private record ChestSeen(LootVision.Chest chest, CapturedFrame crop, CapturedFrame area) {
+    }
+
+    /** {@code areaOnly}: just capture the search area (no samples needed). */
+    private ChestSeen scanChestSeen(boolean areaOnly) {
         int[] client = gameClient();
-        if (client == null || lootChestSamples.isEmpty()) return null;
+        if (client == null || (!areaOnly && lootChestSamples.isEmpty())) return null;
         Rect a = lootConfig.areaIn(client[2], client[3]);
         int x = client[0] + Math.max(0, a.x());
         int y = client[1] + Math.max(0, a.y());
@@ -770,8 +830,13 @@ public class AppContext {
         int h = Math.min(a.height(), client[3] - Math.max(0, a.y()));
         if (w <= 0 || h <= 0) return null;
         CapturedFrame frame = captureSource.captureRegion(x, y, w, h);
+        if (frame == null || areaOnly) return new ChestSeen(null, null, frame);
         LootVision.Chest c = LootVision.bestChest(frame, lootChestSamples);
-        return c == null ? null : new LootVision.Chest(c.x() + x, c.y() + y, c.score());
+        if (c == null) return new ChestSeen(null, null, frame);
+        CapturedFrame crop = com.kotomate.vision.SlotProbe.cropCentered(frame, c.x(), c.y(),
+                c.width() - c.width() % 2, c.height() - c.height() % 2);
+        return new ChestSeen(new LootVision.Chest(c.x() + x, c.y() + y, c.score(), c.width(), c.height()), crop,
+                frame);
     }
 
     /** Loot-window slots near a screen point, in SCREEN coordinates, top to bottom; empty: no window. */
