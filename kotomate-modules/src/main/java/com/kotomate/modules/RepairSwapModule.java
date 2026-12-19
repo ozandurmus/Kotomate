@@ -95,13 +95,18 @@ public final class RepairSwapModule implements AutomationModule {
     private volatile DurabilityText.Durability lastDurability;
     private volatile Long lastDurabilityCheckMs;
     private volatile Long noBackupSinceMs;
+    /** Called once every weapon (worn and backups) was found broken: the app turns Rpr off. */
+    private volatile Runnable onOutOfWeapons = () -> { };
     private final AtomicInteger repairs = new AtomicInteger();
     private final AtomicInteger swaps = new AtomicInteger();
     private volatile Long lastActionMs;
     private volatile Long lastClosedCheckMs;
     /** Since when the inventory has read closed without a break (null: it read open, or the mouse is over it). */
     private volatile Long closedSinceMs;
-    private volatile boolean hammerTried;
+    /** Repair-paper presses in the current broken spell (reset when the weapon reads healthy). */
+    private volatile int hammerTries;
+    /** The paper is pressed this often in a row (still broken after it: out of paper) before Rpr gives up. */
+    static final int HAMMER_TRIES = 2;
     /** Failed opens in a row; reset once the inventory is seen open. */
     private final AtomicInteger failedOpens = new AtomicInteger();
     private volatile Supplier<Point2D> pointer = () -> null;
@@ -161,7 +166,7 @@ public final class RepairSwapModule implements AutomationModule {
         }
         if (red.isPresent()) {
             if (red.getAsDouble() < cfg.brokenThreshold()) {
-                hammerTried = false;
+                hammerTries = 0;
                 return;
             }
             if (lastActionMs != null && now - lastActionMs < gap(cfg)) return;
@@ -247,7 +252,7 @@ public final class RepairSwapModule implements AutomationModule {
                 }
             }
             if (broken.isEmpty()) {
-                hammerTried = false;
+                hammerTries = 0;
                 genieDone = false;
                 return;
             }
@@ -256,7 +261,7 @@ public final class RepairSwapModule implements AutomationModule {
                 if (last != null && now - last < gap(cfg)) return;
                 lastActionMs = now;
             }
-            boolean swapping = cfg.swapEnabled() && (hammerTried || !cfg.useHammer());
+            boolean swapping = cfg.swapEnabled() && (hammerTries > 0 || !cfg.useHammer());
             boolean swapped = false;
             for (Hand h : broken) {
                 Point2D backup = swapping && !h.items().isEmpty() ? healthyBackup(h, cfg, frame) : null;
@@ -284,18 +289,34 @@ public final class RepairSwapModule implements AutomationModule {
                 }
             }
             // No healthy weapon left: the repair paper was tried (or is off) and no backup could be worn.
-            boolean outOfWeapons = !swapped && (hammerTried || !cfg.useHammer());
+            boolean outOfWeapons = !swapped && (hammerTries >= HAMMER_TRIES || !cfg.useHammer());
+            if (outOfWeapons) {
+                var x = cfg.extras();
+                if (x.genieOnNoWeapon() && x.genieReady() && !genieDone) openGenieHammer(x, steps);
+                giveUp("Sağlam silah kalmadı (takılı ve yedekler kırık)");
+                return;
+            }
             if (!swapped && cfg.useHammer()) {
                 // The hammer repairs everything worn: once for both hands.
                 pressHammer(cfg);
                 repairs.incrementAndGet();
-                hammerTried = true;
-            }
-            var x = cfg.extras();
-            if (outOfWeapons && x.genieOnNoWeapon() && x.genieReady() && !genieDone) {
-                openGenieHammer(x, steps);
+                hammerTries++;
             }
         });
+    }
+
+    /** Every weapon was looked at and none is usable: Rpr lets go until the user turns it on again. */
+    private void giveUp(String why) {
+        Log.warn("RepairSwapModule", why + ": Rpr kapatılıyor, sen tekrar açana kadar silahlara dokunulmaz");
+        hammerTries = 0;
+        genieDone = false;
+        noBackupSinceMs = null;
+        onOutOfWeapons.run();
+    }
+
+    /** What to do once every weapon was found broken (the app turns Rpr off). */
+    public void setOnOutOfWeapons(Runnable r) {
+        this.onOutOfWeapons = r != null ? r : () -> { };
     }
 
     /**
@@ -381,9 +402,11 @@ public final class RepairSwapModule implements AutomationModule {
             Long since = noBackupSinceMs;
             if (since != null && now - since < NO_BACKUP_RETRY_MS) return;
             List<Point2D> items = cfg.swapItems();
+            boolean allRead = true;
             for (int i = 0; i < items.size(); i++) {
                 Point2D item = items.get(Math.floorMod(swapIndex.getAndIncrement(), items.size()));
                 DurabilityText.Durability b = readTooltip(cfg, item, steps);
+                if (b == null) allRead = false;
                 // The backup's own tooltip was just read: the inventory is open (its anchor is under the tooltip).
                 if (b == null || b.current() < x.durabilityMin()) continue;
                 Log.info("RepairSwapModule", String.format(java.util.Locale.ROOT,
@@ -400,10 +423,15 @@ public final class RepairSwapModule implements AutomationModule {
                 noBackupSinceMs = null;
                 return;
             }
+            input.moveMouse(slot.x(), slot.y());
+            if (allRead) {
+                giveUp("Takılı silah ve tüm yedekler durability " + x.durabilityMin() + " altında");
+                return;
+            }
+            // A backup's tooltip could not be read: not every weapon is known to be worn out, look again later.
             noBackupSinceMs = now;
             Log.info("RepairSwapModule", "Durability " + x.durabilityMin()
-                    + " üstünde yedek kalmadı; tamiri Genie hammer yapacak");
-            input.moveMouse(slot.x(), slot.y());
+                    + " üstünde yedek bulunamadı (bazı yedekler okunamadı); 1 dk sonra tekrar bakılacak");
         });
     }
 

@@ -2738,6 +2738,8 @@ public class AppContext {
             repairModule.setInventoryAnchor(() -> profile.inventoryAnchor());
             repairModule.setGenieWindowSample(() -> genieCloseSample);
             repairModule.setTooltipOcr(chatReader::readLinesScaled);
+            // Every weapon broken / worn out: Rpr turns itself off and lets go until the user turns it on again.
+            repairModule.setOnOutOfWeapons(() -> updateProfile(profile.withRepair(profile.repair().withEnabled(false))));
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),

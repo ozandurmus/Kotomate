@@ -275,6 +275,57 @@ class GenieDurabilityTest {
     }
 
     @Test
+    void withEveryWeaponWornOutRprTurnsItselfOff() {
+        Rec rec = new Rec();
+        Map<String, Integer> dur = new HashMap<>(Map.of("10,10", 350, "30,10", 100, "50,10", 300));
+        RepairSwapModule m = durability(rec, durabilityCfg(), dur);
+        java.util.concurrent.atomic.AtomicInteger off = new java.util.concurrent.atomic.AtomicInteger();
+        m.setOnOutOfWeapons(off::incrementAndGet);
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, 0.0), q);
+        runAll(q);
+        assertEquals(1, off.get(), "worn and both backups below 400: Rpr lets go");
+        assertEquals(List.of(), rec.events, "nothing clicked");
+    }
+
+    @Test
+    void anUnreadableBackupKeepsRprOn() {
+        Rec rec = new Rec();
+        Map<String, Integer> dur = new HashMap<>(Map.of("10,10", 350, "30,10", 100)); // B's tooltip not read
+        RepairSwapModule m = durability(rec, durabilityCfg(), dur);
+        java.util.concurrent.atomic.AtomicInteger off = new java.util.concurrent.atomic.AtomicInteger();
+        m.setOnOutOfWeapons(off::incrementAndGet);
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, 0.0), q);
+        runAll(q);
+        assertEquals(0, off.get(), "B is not known to be worn out");
+    }
+
+    @Test
+    void withEveryWeaponRedRprOpensTheGenieThenTurnsItselfOff() {
+        Rec rec = new Rec();
+        RepairConfig cfg = genie(true);
+        CapturedFrame shown = frame(List.of(WEAPON, BACKUP_A), List.of());
+        RepairSwapModule m = new RepairSwapModule(rec, () -> cfg, () -> KeyCode.F1, ms -> { },
+                new InventoryGate(() -> shown, f -> true, () -> true));
+        java.util.concurrent.atomic.AtomicInteger off = new java.util.concurrent.atomic.AtomicInteger();
+        m.setOnOutOfWeapons(off::incrementAndGet);
+        ActionQueue q = new ActionQueue(10);
+        m.evaluate(snap(0, 1.0), q);
+        runAll(q);
+        assertEquals(List.of("left:10,50", "left:30,50", "left:50,50", "left:70,50"), rec.events, "Genie first");
+        assertEquals(1, off.get());
+        // With a healthy backup Rpr stays on.
+        Rec rec2 = new Rec();
+        RepairSwapModule m2 = new RepairSwapModule(rec2, () -> cfg, () -> KeyCode.F1, ms -> { },
+                new InventoryGate(() -> frame(List.of(WEAPON), List.of()), f -> true, () -> true));
+        m2.setOnOutOfWeapons(off::incrementAndGet);
+        m2.evaluate(snap(0, 1.0), q);
+        runAll(q);
+        assertEquals(1, off.get());
+    }
+
+    @Test
     void durabilityTrackingNeedsOneTwoHandedWeapon() {
         RepairConfig c = durabilityCfg();
         assertTrue(c.durabilityReady());

@@ -234,7 +234,7 @@ class RepairVipTest {
     }
 
     @Test
-    void hammerOnlyKeepsHammeringAndDisabledModuleIsSilent() {
+    void hammerOnlyHammersTwiceThenGivesUpAndDisabledModuleIsSilent() {
         Rec rec = new Rec();
         RepairSwapModule m = new RepairSwapModule(rec, () -> repairCfg(false), () -> KeyCode.F2, ms -> { });
         ActionQueue q = new ActionQueue(10);
@@ -245,6 +245,13 @@ class RepairVipTest {
         runAll(q);
         assertEquals(List.of("key:F2", "key:DIGIT_7", "key:F2", "key:DIGIT_7"), rec.events,
                 "the hammer bar is always selected; same bar as main: no return press");
+        // Still broken after the paper twice (out of paper), no backup: Rpr gives up instead of pressing on.
+        java.util.concurrent.atomic.AtomicInteger gaveUp = new java.util.concurrent.atomic.AtomicInteger();
+        m.setOnOutOfWeapons(gaveUp::incrementAndGet);
+        m.evaluate(snap(4000, broken), q);
+        runAll(q);
+        assertEquals(4, rec.events.size(), "no third press");
+        assertEquals(1, gaveUp.get());
 
         RepairSwapModule off = new RepairSwapModule(rec, () -> repairCfg(true).withEnabled(false), null, null);
         off.evaluate(snap(0, broken), q);
