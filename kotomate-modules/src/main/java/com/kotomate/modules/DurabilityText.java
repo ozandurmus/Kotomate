@@ -15,7 +15,7 @@ public final class DurabilityText {
     }
 
     private static final Pattern LINE = Pattern.compile(
-            "d\\s*u\\s*r\\w{3,10}\\W{0,4}?(\\d[\\d.,]*)\\s*[/7|]\\s*(\\d[\\d.,]*)(?:\\D{0,3}(\\d{1,3})\\s*%)?",
+            "d\\s*u\\s*r\\w{3,10}\\W{0,4}?(\\d[\\d.,]*)\\s*[/7|iIl\\\\]\\s*(\\d[\\d.,]*)(?:\\D{0,3}(\\d{1,3})\\s*%)?",
             Pattern.CASE_INSENSITIVE);
 
     private DurabilityText() {

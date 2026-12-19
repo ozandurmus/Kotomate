@@ -4,7 +4,6 @@ import com.kotomate.core.action.Action;
 import com.kotomate.core.action.ActionQueue;
 import com.kotomate.core.config.ProfileConfig;
 import com.kotomate.core.config.ProfileConfig.Point2D;
-import com.kotomate.core.config.ProfileConfig.Rect;
 import com.kotomate.core.config.ProfileConfig.RepairConfig;
 import com.kotomate.core.config.ProfileConfig.RepairExtras;
 import com.kotomate.core.fsm.FSMState;
@@ -99,6 +98,7 @@ class GenieDurabilityTest {
         assertEquals(new Durability(1645, 11000), DurabilityText.parse(List.of("Rare item", "Long Spear",
                 "Durability - 1645 / 11000 (14%)", "Attack Power : 122")));
         assertEquals(new Durability(1642, 11000), DurabilityText.parse("Durability| 1642 / 11000 [14%) ci"));
+        assertEquals(new Durability(1645, 11000), DurabilityText.parse("Durability : 1645 i 11000 (14%) CT na"));
         assertEquals(new Durability(400, 11000), DurabilityText.parse("Durabilty : 400/11,000"));
         // The percentage disagrees with the numbers: a misread digit, not trusted.
         assertNull(DurabilityText.parse("Durability : 9645 / 11000 (14%)"));
@@ -214,7 +214,7 @@ class GenieDurabilityTest {
 
     private static RepairConfig durabilityCfg() {
         return genie(false).withSwapItems(List.of(BACKUP_A, BACKUP_B)).withExtras(RepairExtras.DEFAULT
-                .withDurabilityMode(true).withDurabilityMin(400).withTooltipArea(new Rect(0, 0, 40, 40)));
+                .withDurabilityMode(true).withDurabilityMin(400));
     }
 
     @Test
@@ -254,14 +254,14 @@ class GenieDurabilityTest {
         RepairConfig c = durabilityCfg();
         assertTrue(c.durabilityReady());
         assertFalse(c.withDual(c.dual().withOn(true)).durabilityReady());
-        assertFalse(c.withExtras(c.extras().withTooltipArea(null)).durabilityReady());
+        assertFalse(c.withWeaponSlot(null).durabilityReady());
     }
 
     @Test
     void genieAndDurabilitySettingsSurviveSaveAndLoad(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("profile.properties");
         RepairConfig c = genie(true).withExtras(genie(true).extras().withDurabilityMode(true)
-                .withDurabilityMin(650).withTooltipArea(new Rect(1145, 85, 300, 340)));
+                .withDurabilityMin(650));
         ProfileConfig.save(ProfileConfig.defaultProfile().withRepair(c), file);
         assertEquals(c, ProfileConfig.load(file).repair());
         assertEquals(c.extras(), c.withCooldownMs(9).withDual(c.dual().withOn(true)).extras(), "withers keep it");

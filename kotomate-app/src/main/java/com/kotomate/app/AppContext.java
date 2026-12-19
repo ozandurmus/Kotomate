@@ -603,11 +603,6 @@ public class AppContext {
         updateExtras(x -> x.withDurabilityMin(v));
     }
 
-    /** The area the item tooltip shows in (screen coordinates = frame coordinates). */
-    public synchronized void setTooltipArea(int x, int y, int width, int height) {
-        updateExtras(e -> e.withTooltipArea(new Rect(x, y, width, height)));
-    }
-
     /** The worn weapon's last durability read ("1645 / 11000"), or "" before any. */
     public String lastDurabilityText() {
         var d = repairModule == null ? null : repairModule.lastDurability();

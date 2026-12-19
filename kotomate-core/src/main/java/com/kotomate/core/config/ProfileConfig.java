@@ -351,7 +351,7 @@ public final class ProfileConfig {
 
         /** "Durability (tooltip)" tracking is on and can run: one two-handed weapon and a tooltip area. */
         public boolean durabilityReady() {
-            return extras.durabilityMode() && !dual.on() && extras.tooltipArea() != null && weaponSlot != null;
+            return extras.durabilityMode() && !dual.on() && weaponSlot != null;
         }
     }
 
@@ -364,14 +364,13 @@ public final class ProfileConfig {
      * when not ticked yet) and the window closed ({@code genieClose}).
      *
      * <p>Durability tracking ({@code durabilityMode}, two-handed weapon only): the user keeps the Genie hammer on; the
-     * mouse rests on the worn weapon and its tooltip's "Durability : 1645 / 11000" is read in {@code tooltipArea}.
+     * mouse rests on the worn weapon and its tooltip's "Durability : 1645 / 11000" is read (the tooltip follows the mouse: it is looked for around the hovered slot).
      * Below {@code durabilityMin} the next backup whose own durability is at least that is equipped; with none left
      * nothing is done (the Genie repairs).
      */
     public record RepairExtras(boolean genieOnNoWeapon, Point2D genieButton, Point2D genieOtherTab,
-                               Point2D genieCheckbox, Point2D genieClose, boolean durabilityMode, int durabilityMin,
-                               Rect tooltipArea) {
-        public static final RepairExtras DEFAULT = new RepairExtras(false, null, null, null, null, false, 400, null);
+                               Point2D genieCheckbox, Point2D genieClose, boolean durabilityMode, int durabilityMin) {
+        public static final RepairExtras DEFAULT = new RepairExtras(false, null, null, null, null, false, 400);
 
         public RepairExtras {
             durabilityMin = Math.max(1, durabilityMin);
@@ -384,29 +383,24 @@ public final class ProfileConfig {
 
         public RepairExtras withGenieOnNoWeapon(boolean v) {
             return new RepairExtras(v, genieButton, genieOtherTab, genieCheckbox, genieClose, durabilityMode,
-                    durabilityMin, tooltipArea);
+                    durabilityMin);
         }
 
         /** {@code kind}: button, other, checkbox or close. */
         public RepairExtras withGeniePoint(String kind, Point2D p) {
             return new RepairExtras(genieOnNoWeapon, "button".equals(kind) ? p : genieButton,
                     "other".equals(kind) ? p : genieOtherTab, "checkbox".equals(kind) ? p : genieCheckbox,
-                    "close".equals(kind) ? p : genieClose, durabilityMode, durabilityMin, tooltipArea);
+                    "close".equals(kind) ? p : genieClose, durabilityMode, durabilityMin);
         }
 
         public RepairExtras withDurabilityMode(boolean v) {
             return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose, v,
-                    durabilityMin, tooltipArea);
+                    durabilityMin);
         }
 
         public RepairExtras withDurabilityMin(int v) {
             return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose,
-                    durabilityMode, v, tooltipArea);
-        }
-
-        public RepairExtras withTooltipArea(Rect v) {
-            return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose,
-                    durabilityMode, durabilityMin, v);
+                    durabilityMode, v);
         }
     }
 
@@ -1930,7 +1924,6 @@ public final class ProfileConfig {
         writePoint(p, "repair.genie.close", x.genieClose());
         p.setProperty("repair.durability.enabled", Boolean.toString(x.durabilityMode()));
         p.setProperty("repair.durability.min", Integer.toString(x.durabilityMin()));
-        writeRect(p, "repair.durability.tooltip", x.tooltipArea());
     }
 
     private static RepairConfig readRepair(Properties p, RepairConfig d) {
@@ -1949,8 +1942,7 @@ public final class ProfileConfig {
                 new RepairExtras(getBool(p, "repair.genie.enabled", false), readPoint(p, "repair.genie.button"),
                         readPoint(p, "repair.genie.other"), readPoint(p, "repair.genie.checkbox"),
                         readPoint(p, "repair.genie.close"), getBool(p, "repair.durability.enabled", false),
-                        getInt(p, "repair.durability.min", RepairExtras.DEFAULT.durabilityMin()),
-                        readRect(p, "repair.durability.tooltip")));
+                        getInt(p, "repair.durability.min", RepairExtras.DEFAULT.durabilityMin())));
     }
 
     private static void writeVip(Properties p, VipConfig v) {

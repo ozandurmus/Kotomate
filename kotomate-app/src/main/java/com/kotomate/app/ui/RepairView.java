@@ -37,7 +37,6 @@ public final class RepairView extends ProfileView {
     static final String BY_DURABILITY = "Durability (tooltip)";
     private final ComboBox<String> trackBy = combo(List.of(BY_COLOUR, BY_DURABILITY));
     private final TextField durabilityMin = new TextField();
-    private final Label tooltipArea = new Label("(seçilmedi)");
     private final Label durabilityLive = muted("Son okuma: -");
     private final VBox durabilityBox = new VBox(8);
     private final CheckBox genieOn = new CheckBox("Sağlam silah kalmayınca Genie hammer'ı aç");
@@ -155,17 +154,10 @@ public final class RepairView extends ProfileView {
         addRight = add("+ Sağ el yedeği seç (ekrandan)", () -> pickPoint.accept(
                 "Envanterdeki sağ el yedeğini seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
                         () -> ctx.onRightSwapItemPicked(pick.screen()))));
-        Button pickTooltip = mini("Seç", () -> {
-            var a = ctx.profile().repair().extras().tooltipArea();
-            FrameOverlay.Placement start = a == null ? FrameOverlay.guess(300, 340)
-                    : new FrameOverlay.Placement(a.x(), a.y(), a.width(), a.height(), false);
-            FrameOverlay.showBar("Silah tooltip'inin çıktığı alan", start, pl -> Thread.ofVirtual().start(
-                    () -> ctx.setTooltipArea(pl.x(), pl.y(), pl.width(), pl.height())));
-        });
         durabilityLive.setWrapText(true);
         durabilityBox.getChildren().addAll(field("En az durability", durabilityMin),
-                step("Tooltip alanı", tooltipArea, pickTooltip), durabilityLive,
-                note("Fare takılı silahın üstünde durur, tooltip'teki \"Durability : 1645 / 11000\" okunur. Soldaki "
+                durabilityLive,
+                note("Fare takılı silahın üstünde durur, tooltip'teki (fareyle birlikte yer değiştirir, kendisi bulunur) \"Durability : 1645 / 11000\" okunur. Soldaki "
                         + "sayı bu değerin altına inince, durability'si bu değer ve üstünde olan ilk yedek giyilir. "
                         + "Böyle yedek kalmayınca bir şey yapılmaz: Genie hammer'ı oyunda açık tut, o tamir eder. "
                         + "Sadece çift elli silahta çalışır."));
@@ -250,8 +242,6 @@ public final class RepairView extends ProfileView {
         boolean dura = x.durabilityMode();
         trackBy.setValue(dura ? BY_DURABILITY : BY_COLOUR);
         durabilityMin.setText(Integer.toString(x.durabilityMin()));
-        var ta = x.tooltipArea();
-        tooltipArea.setText(ta == null ? "seçilmedi" : ta.width() + "x" + ta.height());
         durabilityBox.setVisible(dura);
         durabilityBox.setManaged(dura);
         genieOn.setSelected(x.genieOnNoWeapon());
@@ -416,7 +406,6 @@ public final class RepairView extends ProfileView {
         if (r.extras().durabilityMode()) {
             String d = ctx.lastDurabilityText();
             durabilityLive.setText(r.dual().on() ? "Durability takibi sadece çift elli silahta çalışır."
-                    : r.extras().tooltipArea() == null ? "Önce tooltip alanını seç"
                     : d.isEmpty() ? "Son okuma: - (Rpr açıkken okunur)"
                     : "Son okuma: " + d + "  ·  en az " + r.extras().durabilityMin());
         }

@@ -74,6 +74,10 @@ public final class RepairSwapModule implements AutomationModule {
     static final long TOOLTIP_WAIT_MS = 450;
     /** Text pixels of the tooltip: brightest channel from this up (its red durability line is dim). */
     static final int TOOLTIP_TEXT_THRESHOLD = 80;
+    /** Box read around the hovered point for its tooltip: this far left / up of it, and this far past it. */
+    static final int TOOLTIP_LEFT = 520;
+    static final int TOOLTIP_UP = 560;
+    static final int TOOLTIP_MARGIN = 80;
     /** After every backup was found below the minimum, the backups are not looked at again for this long. */
     static final long NO_BACKUP_RETRY_MS = 60_000;
 
@@ -404,10 +408,17 @@ public final class RepairSwapModule implements AutomationModule {
         input.moveMouse(p.x(), p.y());
         steps.pause(TOOLTIP_WAIT_MS);
         CapturedFrame frame = gate.grab().get();
-        ProfileConfig.Rect a = cfg.extras().tooltipArea();
-        if (frame == null || a == null) return null;
-        CapturedFrame crop = SlotProbe.cropCentered(frame, a.x() + a.width() / 2, a.y() + a.height() / 2,
-                a.width(), a.height());
+        if (frame == null) return null;
+        // The tooltip follows the mouse: its lower right corner sits at the hovered point, pushed down by the top
+        // of the screen. Read a box reaching up and left of the point.
+        int x0 = Math.max(0, p.x() - TOOLTIP_LEFT);
+        int y0 = Math.max(0, p.y() - TOOLTIP_UP);
+        int x1 = Math.min(frame.width(), p.x() + TOOLTIP_MARGIN);
+        int y1 = Math.min(frame.height(), p.y() + TOOLTIP_MARGIN);
+        int w = (x1 - x0) & ~1;
+        int h = (y1 - y0) & ~1;
+        if (w < 40 || h < 40) return null;
+        CapturedFrame crop = SlotProbe.cropCentered(frame, x0 + w / 2, y0 + h / 2, w, h);
         if (crop == null) return null;
         return DurabilityText.parse(tooltipOcr.apply(LogTextImage.forOcr(crop, TOOLTIP_TEXT_THRESHOLD)));
     }
