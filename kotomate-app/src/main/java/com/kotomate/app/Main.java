@@ -50,8 +50,7 @@ public class Main extends Application {
         context.addProfileListener(regionOverlay::update);
 
         window.setOnPause(context::emergencyStop);
-        context.registerHotkey(com.kotomate.input.KeyCode.F10,
-                () -> Platform.runLater(window::toggleStartStop));
+        context.setStartAction(() -> Platform.runLater(window::toggleStartStop));
         window.setOnResume(context::resume);
 
         calibDialog = new CalibrationDialog(context.captureSource());

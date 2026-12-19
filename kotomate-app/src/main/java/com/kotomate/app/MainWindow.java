@@ -28,6 +28,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseEvent;
@@ -59,6 +60,7 @@ import java.util.prefs.Preferences;
 import static com.kotomate.app.ui.UiKit.field;
 import static com.kotomate.app.ui.UiKit.mini;
 import static com.kotomate.app.ui.UiKit.muted;
+import static com.kotomate.app.ui.UiKit.onCommit;
 import static com.kotomate.app.ui.UiKit.noShrink;
 import static com.kotomate.app.ui.UiKit.note;
 import static com.kotomate.app.ui.UiKit.page;
@@ -218,6 +220,7 @@ public class MainWindow {
             else Platform.runLater(this::updateDots);
         });
         select(startView(prefs.getInt("view", 0)));
+        refreshKeyLabels();
         setStatusText("");
         if (publisher != null) publisher.subscribe(this::updateStatus);
         startLivePreview();
@@ -388,7 +391,7 @@ public class MainWindow {
     private void buildRail(Map<AppContext.Feature, AppContext.Hotkey> keys) {
         rail.getStyleClass().add("km-rail");
         railStart.getStyleClass().add("km-rail-start");
-        railStart.setTooltip(new Tooltip("Başlat / Durdur (F10)"));
+        railStart.setTooltip(new Tooltip("Başlat / Durdur (" + ctx.startHotkey() + ")"));
         railStart.setOnAction(e -> startButton.fire());
         railHp.getStyleClass().add("km-rail-value");
         railMp.getStyleClass().add("km-rail-value");
@@ -533,15 +536,37 @@ public class MainWindow {
 
         String kill = ctx.killKeyText();
         VBox hot = new VBox(4);
-        hot.getChildren().add(field("Başlat / Durdur", muted("F10")));
-        hot.getChildren().add(field("Acil durdur", muted("F12")));
+        TextField startKeyField = new TextField(String.valueOf(ctx.startHotkey()));
+        TextField stopKeyField = new TextField(String.valueOf(ctx.stopHotkey()));
+        Label keyMsg = muted("");
+        keyMsg.setWrapText(true);
+        for (TextField tf : List.of(startKeyField, stopKeyField)) {
+            tf.setPrefColumnCount(6);
+            boolean start = tf == startKeyField;
+            onCommit(tf, () -> {
+                String raw = tf.getText();
+                Thread.ofVirtual().start(() -> {
+                    String msg = ctx.setStartStopKey(start, raw);
+                    Platform.runLater(() -> {
+                        keyMsg.setText(msg);
+                        startKeyField.setText(String.valueOf(ctx.startHotkey()));
+                        stopKeyField.setText(String.valueOf(ctx.stopHotkey()));
+                        refreshKeyLabels();
+                    });
+                });
+            });
+        }
+        hot.getChildren().add(field("Başlat / Durdur", startKeyField));
+        hot.getChildren().add(field("Duraklat (acil durdur)", stopKeyField));
+        hot.getChildren().add(keyMsg);
         if (!kill.isEmpty()) hot.getChildren().add(field("Durdur / Devam", muted(kill)));
         for (AppContext.Feature f : AppContext.Feature.values()) {
             AppContext.Hotkey hk = keys.get(f);
             if (hk != null) hot.getChildren().add(field(f.label() + " aç / kapat", muted(hk.toString())));
         }
         Section hotkeys = section("tools.keys", "Kısayollar", false, hot,
-                note("Kısayollar ~/.kotomate/hotkeys.properties dosyasından değiştirilir."));
+                note("Başlat ve Duraklat tuşunu kutuya yazıp Enter'a bas (örn. F9, Alt+0, X1 = farenin yan "
+                        + "tuşu). Diğerleri ~/.kotomate/hotkeys.properties dosyasından değiştirilir."));
         return page("Araçlar", "", null, map.node(), route.node(), view.node(), tabs.node(), click.node(),
                 hotkeys.node());
     }
@@ -916,6 +941,13 @@ public class MainWindow {
 
     // ---- status -------------------------------------------------------------------------------
 
+    /** Start / pause button texts with the keys chosen in Araçlar. */
+    private void refreshKeyLabels() {
+        startButton.setText((running ? "DURDUR · " : "BAŞLAT · ") + ctx.startHotkey());
+        if (!paused) pauseButton.setText("Duraklat · " + ctx.stopHotkey());
+        railStart.setTooltip(new Tooltip("Başlat / Durdur (" + ctx.startHotkey() + ")"));
+    }
+
     private void setRunning(boolean on) {
         boolean wasRunning = running;
         running = on;
@@ -930,7 +962,7 @@ public class MainWindow {
                 WindowControl.setNoActivate(stage.getTitle(), false);
             }
         }
-        startButton.setText(on ? "DURDUR · F10" : "BAŞLAT · F10");
+        refreshKeyLabels();
         startButton.getStyleClass().remove("km-start-stop");
         railStart.getStyleClass().remove("km-rail-stop");
         railStart.setText(on ? "■" : "▶");
@@ -942,7 +974,7 @@ public class MainWindow {
         if (!on) {
             pendingSnapshot.set(null);
             paused = false;
-            pauseButton.setText("Duraklat · F12");
+            pauseButton.setText("Duraklat · " + ctx.stopHotkey());
             hpBar.setProgress(0);
             mpBar.setProgress(0);
             hpLabel.setText("--%");
@@ -984,7 +1016,7 @@ public class MainWindow {
         railHp.setText(hasHp ? Long.toString(Math.round(hp * 100)) : "--");
         railMp.setText(hasMp ? Long.toString(Math.round(mp * 100)) : "--");
         paused = s.state() == FSMState.PAUSED;
-        pauseButton.setText(paused ? "Devam" : "Duraklat · F12");
+        pauseButton.setText(paused ? "Devam" : "Duraklat · " + ctx.stopHotkey());
         String reason = ctx.pauseReason();
         setStatusText(reason == null ? "" : (paused ? "Durduruldu: " : "") + reason
                 + (ctx.killKeyText().isEmpty() ? "" : "  (" + ctx.killKeyText() + " = Devam)"));
@@ -1082,7 +1114,7 @@ public class MainWindow {
         this.regionPicker = regionPicker;
     }
 
-    /** F10: same as pressing the start / stop button (start still runs the pre-flight check). */
+    /** The start key (F10 by default): same as pressing the start / stop button (start still runs the pre-flight check). */
     public void toggleStartStop() {
         startButton.fire();
     }

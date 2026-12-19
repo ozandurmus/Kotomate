@@ -306,9 +306,9 @@ public class AppContext {
         }
         rebuildModules(true);
 
-        // Acil durdurma: F12 (yalnızca dinleme)
+        // Başlat / Durdur (F10) ve acil durdurma (F12): tuşları hotkeys.properties'ten, Araçlar'dan değişir.
         this.hotkeyListener = hotkeyListener;
-        this.hotkeyListener.register(KeyCode.F12, this::emergencyStop);
+        syncStartStopKeys();
         Hotkey kill = killHotkey();
         if (kill != null) registerHotkey(kill, this::toggleKill);
         featureHotkeys().forEach((f, hk) -> registerHotkey(hk, () -> toggleFeature(f)));
@@ -2808,6 +2808,17 @@ public class AppContext {
 
     private Map<Feature, Hotkey> featureHotkeys;
     private Hotkey killKey;
+    /** Default keys of "Başlat / Durdur" and the emergency stop ("Duraklat"). */
+    static final String DEFAULT_START_KEY = "F10";
+    static final String DEFAULT_STOP_KEY = "F12";
+    /** hotkeys.properties names of the two keys. */
+    static final String START_KEY_NAME = "BASLAT";
+    static final String STOP_KEY_NAME = "ACIL";
+    private volatile Hotkey startKey;
+    private volatile Hotkey stopKey;
+    private volatile Runnable startAction = () -> { };
+    /** Keys registered for start / stop so far: a changed key stays registered but does nothing. */
+    private final java.util.Set<Hotkey> startStopKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Default key of the kill switch (stop everything / bring it back). */
     static final String DEFAULT_KILL_KEY = "F11";
 
@@ -2818,7 +2829,7 @@ public class AppContext {
     public synchronized Map<Feature, Hotkey> featureHotkeys() {
         if (featureHotkeys != null) return featureHotkeys;
         java.util.Properties p = new java.util.Properties();
-        Path file = Path.of(System.getProperty("user.home"), ".kotomate", "hotkeys.properties");
+        Path file = hotkeysFile();
         try {
             if (Files.exists(file)) {
                 try (var in = Files.newBufferedReader(file)) {
@@ -2840,8 +2851,79 @@ public class AppContext {
         if (killKey == null && killRaw != null && !killRaw.isBlank()) {
             Log.warn("AppContext", "Kısayol anlaşılamadı: DURDUR=" + killRaw);
         }
+        startKey = Hotkey.parse(p.getProperty(START_KEY_NAME, DEFAULT_START_KEY));
+        if (startKey == null) startKey = Hotkey.parse(DEFAULT_START_KEY);
+        stopKey = Hotkey.parse(p.getProperty(STOP_KEY_NAME, DEFAULT_STOP_KEY));
+        if (stopKey == null) stopKey = Hotkey.parse(DEFAULT_STOP_KEY);
         featureHotkeys = java.util.Collections.unmodifiableMap(out);
         return featureHotkeys;
+    }
+
+    static Path hotkeysFile() {
+        String override = System.getProperty("kotomate.hotkeys.path");
+        return override != null ? Path.of(override)
+                : Path.of(System.getProperty("user.home"), ".kotomate", "hotkeys.properties");
+    }
+
+    /** "Başlat / Durdur" key (F10 by default). */
+    public synchronized Hotkey startHotkey() {
+        featureHotkeys();
+        return startKey;
+    }
+
+    /** Emergency stop / "Duraklat" key (F12 by default). */
+    public synchronized Hotkey stopHotkey() {
+        featureHotkeys();
+        return stopKey;
+    }
+
+    /** What the start key does (the window's start / stop button). */
+    public void setStartAction(Runnable r) {
+        this.startAction = r != null ? r : () -> { };
+    }
+
+    /** Registers the current start / stop keys; a key acts only while it is still one of them. */
+    private void syncStartStopKeys() {
+        for (Hotkey hk : java.util.Arrays.asList(startHotkey(), stopHotkey())) {
+            if (hk == null || !startStopKeys.add(hk)) continue;
+            registerHotkey(hk, () -> {
+                if (hk.equals(stopKey)) emergencyStop();
+                else if (hk.equals(startKey)) startAction.run();
+            });
+        }
+    }
+
+    /**
+     * Changes the start ({@code start} true) or the emergency stop key, e.g. "F9", "Alt+0", "X1"; saved in
+     * hotkeys.properties. Returns a line for the UI.
+     */
+    public synchronized String setStartStopKey(boolean start, String raw) {
+        Hotkey hk = Hotkey.parse(raw);
+        if (hk == null) return "Tuş anlaşılmadı: " + raw + " (örn. F9, Alt+0, X1)";
+        if (hk.equals(start ? stopHotkey() : startHotkey())) return "Başlat ve Duraklat aynı tuş olamaz";
+        Path file = hotkeysFile();
+        java.util.Properties p = new java.util.Properties();
+        try {
+            if (Files.exists(file)) {
+                try (var in = Files.newBufferedReader(file)) {
+                    p.load(in);
+                }
+            }
+            p.setProperty(start ? START_KEY_NAME : STOP_KEY_NAME, hk.toString());
+            Files.createDirectories(file.getParent());
+            try (var out = Files.newBufferedWriter(file)) {
+                p.store(out, "Kotomate kisayollari");
+            }
+        } catch (IOException | RuntimeException e) {
+            return "Kaydedilemedi: " + e.getMessage();
+        }
+        if (start) startKey = hk;
+        else stopKey = hk;
+        syncStartStopKeys();
+        boolean clash = featureHotkeys().containsValue(hk) || hk.equals(killHotkey());
+        Log.info("AppContext", (start ? "Başlat / Durdur" : "Duraklat") + " tuşu: " + hk);
+        return (start ? "Başlat / Durdur" : "Duraklat") + " tuşu: " + hk
+                + (clash ? " (dikkat: başka bir kısayolla aynı)" : "");
     }
 
     /**
