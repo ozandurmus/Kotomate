@@ -2494,7 +2494,7 @@ public class AppContext {
 
     private void onInventoryFailed() {
         Log.warn("AppContext", "Envanter açılamadı (" + (profile.repair().inventoryButton() != null
-                ? "envanter butonuna tıklandı" : "I basıldı") + ", referans görünmedi)");
+                ? "envanter butonuna tıklandı, sonra I basıldı" : "I basıldı") + ", referans görünmedi)");
         if (profile.safety().dryRun()) return; // I was never really pressed
         // Rpr retries every few seconds: one black box and one alert a minute are enough.
         long now = System.currentTimeMillis();

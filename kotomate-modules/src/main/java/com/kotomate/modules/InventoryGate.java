@@ -2,6 +2,7 @@ package com.kotomate.modules;
 
 import com.kotomate.core.action.ActionSteps;
 import com.kotomate.core.config.ProfileConfig.Point2D;
+import com.kotomate.core.logging.Log;
 import com.kotomate.input.InputProvider;
 import com.kotomate.input.KeyCode;
 import com.kotomate.vision.CapturedFrame;
@@ -28,6 +29,13 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
     public static final long POLL_MS = 150;
     /** After a button click the mouse moves this far up, off the button and its tooltip. */
     static final int BUTTON_PARK_UP_PX = 150;
+    /**
+     * Before the button is clicked the mouse first lands this far off its centre and rests a moment, then moves onto
+     * it: the game misses some clicks after a single jump onto the button, a move inside it makes it notice the
+     * hover.
+     */
+    static final int NUDGE_PX = 2;
+    static final long NUDGE_MS = 80;
 
     public static final InventoryGate UNKNOWN = new InventoryGate(() -> null, null, () -> false);
 
@@ -82,6 +90,9 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
             input.tap(KeyCode.I);
             return;
         }
+        LongConsumer rest = clickSleep != null ? clickSleep : GameClick::sleepThrough;
+        input.moveMouse(b.x() + NUDGE_PX, b.y() + NUDGE_PX);
+        rest.accept(NUDGE_MS);
         GameClick.left(input, b.x(), b.y(), clickSleep);
         if (returnTo != null) input.moveMouse(returnTo.x(), returnTo.y());
         else input.moveMouse(b.x(), Math.max(0, b.y() - BUTTON_PARK_UP_PX));
@@ -110,13 +121,25 @@ public record InventoryGate(Supplier<CapturedFrame> grab, Predicate<CapturedFram
         open = openNow();
         if (open == null || open) return Opened.ALREADY;
         toggle(input, clickSleep, returnTo);
-        for (long waited = 0; waited < OPEN_TIMEOUT_MS; waited += POLL_MS) {
-            steps.pause(POLL_MS);
-            Boolean now = openNow();
-            if (now == null || now) return Opened.BY_US;
+        if (waitOpen(steps)) return Opened.BY_US;
+        if (button.get() != null) {
+            // The game missed the button click (the window stayed closed the whole wait): I opens it as well.
+            Log.info("InventoryGate", "Envanter butonu tıklaması tutmadı; I tuşuyla açılıyor");
+            input.tap(KeyCode.I);
+            if (waitOpen(steps)) return Opened.BY_US;
         }
         onFailed.run();
         return Opened.FAILED;
+    }
+
+    /** Polls up to {@link #OPEN_TIMEOUT_MS}; true as soon as the window is seen (or the state is unknown). */
+    private boolean waitOpen(ActionSteps steps) {
+        for (long waited = 0; waited < OPEN_TIMEOUT_MS; waited += POLL_MS) {
+            steps.pause(POLL_MS);
+            Boolean now = openNow();
+            if (now == null || now) return true;
+        }
+        return false;
     }
 
     public enum Opened { ALREADY, BY_US, FAILED }
