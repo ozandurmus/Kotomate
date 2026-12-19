@@ -45,6 +45,8 @@ public final class RepairView extends ProfileView {
     private final Label genieCheckbox = new Label("(seçilmedi)");
     private final Label genieClose = new Label("(seçilmedi)");
     private final VBox genieBox = new VBox(8);
+    /** The Genie switch and its four picks: under "Takip yöntemi", shown with the icon-colour watch. */
+    private final VBox genieRow = new VBox(8);
     private final TextField threshold = new TextField();
     private final TextField probeSize = new TextField();
     private final TextField cooldown = new TextField();
@@ -162,7 +164,7 @@ public final class RepairView extends ProfileView {
                         + "Böyle yedek kalmayınca bir şey yapılmaz: Genie hammer'ı oyunda açık tut, o tamir eder. "
                         + "Sadece çift elli silahta çalışır."));
         watchSection = section("rpr.watch", "Silah kırılma takibi", true,
-                field("Silah tipi", weaponType), field("Takip yöntemi", trackBy), durabilityBox,
+                field("Silah tipi", weaponType), field("Takip yöntemi", trackBy), durabilityBox, genieRow,
                 weaponStep, leftStep, swapList, addItem, rightStep, rightList, addRight, live,
                 field("Kırık eşiği (%)", threshold), field("Kutu (px)", probeSize), field("Bekleme (ms)", cooldown),
                 help("Silah kırılınca ikonunda kırmızı ton oluşur. Takılı silah slotunun ortasını seçin, altına "
@@ -190,8 +192,9 @@ public final class RepairView extends ProfileView {
                 note("Silah kırık, tamir kağıdı denendi ve sağlam yedek kalmadıysa: Genie açılır, Other'a geçilir, "
                         + "hammer kutucuğu işaretli değilse işaretlenir, pencere kapatılır. Son üç noktayı Genie "
                         + "penceresi açıkken seç."));
+        genieRow.getChildren().addAll(sw(genieOn), genieBox);
         swapSection = section("rpr.swap", "Yedeğe geçiş", false,
-                sw(swapEnabled), sw(toggleInv), equipNow, manualHint, swapNote, sw(genieOn), genieBox);
+                sw(swapEnabled), sw(toggleInv), equipNow, manualHint, swapNote);
         for (ImageView v : List.of(mainThumb, recoveryThumb)) {
             v.setPreserveRatio(true);
             v.setSmooth(false);
@@ -250,10 +253,8 @@ public final class RepairView extends ProfileView {
         genieCheckbox.setText(picked(x.genieCheckbox()));
         genieClose.setText(picked(x.genieClose()));
         // The Genie option sits on the icon-colour watch; with durability tracking the user keeps it on.
-        for (Node n : List.of(genieBox, genieOn.getParent() == null ? genieOn : genieOn.getParent())) {
-            n.setVisible(!dura);
-            n.setManaged(!dura);
-        }
+        genieRow.setVisible(!dura);
+        genieRow.setManaged(!dura);
         genieBox.setDisable(!x.genieOnNoWeapon());
         weaponType.setValue(dual ? DUAL : TWO_HANDED);
         weaponCoords.setText(w == null ? "seçilmedi" : "Tamam");
