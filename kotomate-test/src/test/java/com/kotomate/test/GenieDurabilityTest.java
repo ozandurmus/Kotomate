@@ -250,6 +250,31 @@ class GenieDurabilityTest {
     }
 
     @Test
+    void aTooltipOverTheInventoryAnchorDoesNotMakeItToggleTheInventory() {
+        // Live bug: the weapon's tooltip covers the anchor, the inventory looked closed and the bag was clicked
+        // (closing it), over and over. The anchor reads "closed" whenever the mouse rests on a slot.
+        Rec rec = new Rec();
+        Point2D bag = new Point2D(70, 55);
+        RepairConfig cfg = durabilityCfg().withToggleInventory(true).withInventoryButton(bag);
+        Map<String, Integer> dur = new HashMap<>(Map.of("10,10", 350, "30,10", 2000));
+        CapturedFrame f = frame(List.of(), List.of());
+        RepairSwapModule m = new RepairSwapModule(rec, () -> cfg, () -> KeyCode.F1, ms -> { },
+                new InventoryGate(() -> f, x -> rec.my > 20, () -> true, null, () -> bag));
+        m.setMouseReturn(() -> new Point2D(rec.mx, rec.my), () -> new Point2D(40, 40));
+        m.setTooltipOcr(img -> {
+            Integer d = dur.get(rec.mx + "," + rec.my);
+            return d == null ? List.of() : List.of("Durability : " + d + " / 11000");
+        });
+        ActionQueue q = new ActionQueue(10);
+        for (long t = 0; t < 30_000; t += 3_000) {
+            m.evaluate(snap(t, 0.0), q);
+            runAll(q);
+        }
+        assertFalse(rec.events.stream().anyMatch(e -> e.startsWith("left")), "the bag is never clicked");
+        assertEquals("right:30,10", rec.events.get(0), "the backup is still worn");
+    }
+
+    @Test
     void durabilityTrackingNeedsOneTwoHandedWeapon() {
         RepairConfig c = durabilityCfg();
         assertTrue(c.durabilityReady());

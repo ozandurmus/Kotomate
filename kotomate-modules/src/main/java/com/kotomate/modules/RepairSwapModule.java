@@ -358,12 +358,19 @@ public final class RepairSwapModule implements AutomationModule {
     private Action durabilityCycle(RepairConfig cfg, ActionQueue queue, long now) {
         return new Action("repair-durability", PRIORITY, () -> {
             ActionSteps steps = new ActionSteps(pause, queue, PRIORITY);
-            InventoryGate.Opened opened = openIfAllowed(cfg, steps);
-            if (opened == InventoryGate.Opened.FAILED) return;
             var x = cfg.extras();
             Point2D slot = cfg.weaponSlot();
+            // A readable tooltip proves the inventory is open. The tooltip covers the inventory's anchor, so the
+            // anchor is only looked at with the mouse off the inventory, when no tooltip could be read.
             DurabilityText.Durability d = readTooltip(cfg, slot, steps);
-            if (d == null) return;
+            if (d == null) {
+                Point2D off = park.get();
+                if (off != null && !onInventory(cfg, off)) input.moveMouse(off.x(), off.y());
+                steps.pause(TOOLTIP_WAIT_MS);
+                if (openIfAllowed(cfg, steps) == InventoryGate.Opened.FAILED) return;
+                d = readTooltip(cfg, slot, steps);
+                if (d == null) return;
+            }
             lastDurability = d;
             if (d.current() >= x.durabilityMin()) {
                 noBackupSinceMs = null;
@@ -377,11 +384,8 @@ public final class RepairSwapModule implements AutomationModule {
             for (int i = 0; i < items.size(); i++) {
                 Point2D item = items.get(Math.floorMod(swapIndex.getAndIncrement(), items.size()));
                 DurabilityText.Durability b = readTooltip(cfg, item, steps);
+                // The backup's own tooltip was just read: the inventory is open (its anchor is under the tooltip).
                 if (b == null || b.current() < x.durabilityMin()) continue;
-                if (Boolean.FALSE.equals(gate.openNow())) {
-                    Log.info("RepairSwapModule", "Envanter tıklamadan hemen önce kapalı göründü; tıklama atlandı");
-                    return;
-                }
                 Log.info("RepairSwapModule", String.format(java.util.Locale.ROOT,
                         "Durability %d < %d: yedek (%d, %d) durability %d, sağ tık", again.current(),
                         x.durabilityMin(), item.x(), item.y(), b.current()));
