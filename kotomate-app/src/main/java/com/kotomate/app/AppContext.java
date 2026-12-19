@@ -1031,6 +1031,32 @@ public class AppContext {
         return true;
     }
 
+    /**
+     * Learns the inventory anchor from an area (screen = frame coordinates) of the open inventory window, e.g. the
+     * close button and the frame around it: a bigger fixed area tells open from closed more surely than one icon.
+     * Returns a line for the UI.
+     */
+    public synchronized String onInventoryAnchorArea(int x, int y, int width, int height) {
+        int w = width & ~1;
+        int h = height & ~1;
+        if (w < 8 || h < 8) return "Alan çok küçük";
+        CapturedFrame frame = captureSource.capture();
+        if (frame == null) return "Ekran alınamadı, tekrar deneyin";
+        int cx = x + w / 2;
+        int cy = y + h / 2;
+        CapturedFrame sample = SlotProbe.cropCentered(frame, cx, cy, w, h);
+        if (sample == null) return "Alan ekran dışında, tekrar deneyin";
+        try {
+            FrameSaver.save(sample, INVENTORY_ANCHOR_TEMPLATE);
+        } catch (IOException e) {
+            Log.error("AppContext", "envanter referansı kaydedilemedi: " + e.getMessage(), e);
+        }
+        inventoryAnchorSample = sample;
+        updateProfile(profile.withInventoryAnchor(new ProfileConfig.Point2D(cx, cy)));
+        Log.info("AppContext", "Envanter referansı alan olarak seçildi: " + w + "x" + h + " (" + cx + ", " + cy + ")");
+        return "Envanter referansı: " + w + "x" + h;
+    }
+
     public CapturedFrame inventoryAnchorSample() {
         return inventoryAnchorSample;
     }
@@ -1076,8 +1102,9 @@ public class AppContext {
         if (a == null || inventoryAnchorSample == null) return new ProbePreview(null, 0, false);
         CapturedFrame frame = captureSource.capture();
         if (frame == null) return new ProbePreview(null, 0, false);
-        int s = INVENTORY_ANCHOR_SIZE;
-        return new ProbePreview(crop(frame, new Rect(a.x() - s / 2, a.y() - s / 2, s, s)),
+        int w = inventoryAnchorSample.width();
+        int h = inventoryAnchorSample.height();
+        return new ProbePreview(crop(frame, new Rect(a.x() - w / 2, a.y() - h / 2, w, h)),
                 inventoryAnchorSimilarity(frame), true);
     }
 

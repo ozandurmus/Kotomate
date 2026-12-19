@@ -217,7 +217,7 @@ public class MainWindow {
             if (!committing) Platform.runLater(() -> refreshFromProfile(p));
             else Platform.runLater(this::updateDots);
         });
-        select(0);
+        select(startView(prefs.getInt("view", 0)));
         setStatusText("");
         if (publisher != null) publisher.subscribe(this::updateStatus);
         startLivePreview();
@@ -375,7 +375,14 @@ public class MainWindow {
             l.setVisible(vitals);
             l.setManaged(vitals);
         }
-        if (tabHidden(selectedView)) select(TOOLS_VIEW);
+        if (tabHidden(selectedView)) select(startView(selectedView));
+    }
+
+    /** {@code wanted} when it is shown, else the first tab shown (Araçlar is never hidden). */
+    int startView(int wanted) {
+        if (wanted >= 0 && wanted < TAB_NAMES.length && !tabHidden(wanted)) return wanted;
+        for (int i = 0; i < TAB_NAMES.length; i++) if (!tabHidden(i)) return i;
+        return TOOLS_VIEW;
     }
 
     private void buildRail(Map<AppContext.Feature, AppContext.Hotkey> keys) {
@@ -541,6 +548,7 @@ public class MainWindow {
 
     private void select(int index) {
         selectedView = index;
+        prefs.putInt("view", index); // the panel opens on it next time
         for (int i = 0; i < pages.size(); i++) pages.get(i).setVisible(i == index);
         for (int i = 0; i < navButtons.size(); i++) {
             navButtons.get(i).getStyleClass().remove("km-tab-selected");

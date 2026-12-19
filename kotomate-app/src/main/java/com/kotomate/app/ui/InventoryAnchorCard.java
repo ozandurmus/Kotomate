@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 import static com.kotomate.app.ui.UiKit.*;
 
 /**
- * Shared "inventory open?" calibration card (used by the repair and VIP pages): pick a fixed spot of the open
+ * Shared "inventory open?" calibration card (used by the repair and VIP pages): frame a fixed area of the open
  * inventory window, then a live line shows whether it is visible right now.
  */
 final class InventoryAnchorCard {
@@ -34,12 +34,19 @@ final class InventoryAnchorCard {
         thumb.setSmooth(false);
         thumb.setFitHeight(32);
         live.getStyleClass().add("km-vital-value");
-        Button pick = mini("Seç", () -> pickPoint.accept(
-                "Envanter AÇIKKEN pencerenin sabit bir yeri (başlık / köşe)",
-                p -> Thread.ofVirtual().start(() -> {
-                    boolean ok = ctx.onInventoryAnchorPicked(p.screen(), p.local(), p.frame());
-                    if (!ok) Platform.runLater(() -> live.setText("Seçim ekran dışında, tekrar deneyin."));
-                })));
+        Button pick = mini("Seç", () -> {
+            Point2D a = ctx.profile().inventoryAnchor();
+            var sample = ctx.inventoryAnchorSample();
+            FrameOverlay.Placement start = a != null && sample != null && sample.width() >= 40
+                    ? new FrameOverlay.Placement(a.x() - sample.width() / 2, a.y() - sample.height() / 2,
+                    sample.width(), sample.height(), false)
+                    : FrameOverlay.guess(70, 36);
+            FrameOverlay.showBar("Envanter AÇIKKEN: sağ üstteki X ve çevresi", start, pl -> Thread.ofVirtual()
+                    .start(() -> {
+                        String msg = ctx.onInventoryAnchorArea(pl.x(), pl.y(), pl.width(), pl.height());
+                        Platform.runLater(() -> live.setText(msg));
+                    }));
+        });
         Button pickButton = mini("Seç", () -> pickPoint.accept(
                 "Oyunun alt barındaki envanter butonu (çanta)",
                 p -> Thread.ofVirtual().start(() -> ctx.onInventoryButtonPicked(p.screen()))));
@@ -49,8 +56,9 @@ final class InventoryAnchorCard {
         section = section("inv.anchor", "Kurulum: envanter", false,
                 step("Envanter referansı", coords, pick), thumb, live,
                 step("Envanter butonu (isteğe bağlı)", buttonCoords, pickButton, clearButton),
-                help("Silah ve slotlar yalnızca envanter açıkken görünür. Envanteri açın, penceresinde değişmeyen "
-                        + "bir yeri (başlık / köşe) seçin; kapalıyken okuma yapılmaz. Envanter kapalıysa açmak için "
+                help("Silah ve slotlar yalnızca envanter açıkken görünür. Envanteri açın, çerçeveyi penceresinin "
+                        + "değişmeyen bir yerine koyun: en iyisi sağ üstteki X ve çevresi (tooltip oraya gelmez, "
+                        + "sandık gibi düğmeler ise görünüş değiştirir). Kapalıyken okuma yapılmaz. Envanter kapalıysa açmak için "
                         + "seçilen envanter butonuna tıklanır, seçilmediyse I basılır."));
         node = section.node();
     }
