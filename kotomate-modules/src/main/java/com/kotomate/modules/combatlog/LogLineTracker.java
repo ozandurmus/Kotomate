@@ -35,17 +35,21 @@ public final class LogLineTracker {
         previous = List.of();
     }
 
+    /** Most lines of junk OCR may add in front of a line ("NY Spnnt failed", "bad Spnint failed"). */
+    static final int MAX_JUNK_PREFIX = 4;
+
     /**
      * Longest k with the last k lines of {@code prev} matching the first k lines of {@code cur}; from 3 lines on,
-     * one pair may differ (one line misread in one of the two reads).
+     * one pair in four may differ (a line misread in one of the two reads).
      */
     static int overlap(List<String> prev, List<String> cur) {
         for (int k = Math.min(prev.size(), cur.size()); k > 0; k--) {
+            int allowed = k >= 3 ? Math.max(1, k / 4) : 0;
             int misses = 0;
-            for (int i = 0; i < k && misses <= 1; i++) {
+            for (int i = 0; i < k && misses <= allowed; i++) {
                 if (!same(prev.get(prev.size() - k + i), cur.get(i))) misses++;
             }
-            if (misses == 0 || (misses == 1 && k >= 3)) return k;
+            if (misses <= allowed) return k;
         }
         return 0;
     }
@@ -58,7 +62,25 @@ public final class LogLineTracker {
         if (max == 0) return true;
         // A different number is a different line ("received 1204" vs "received 1240"): digits must agree.
         if (!x.replaceAll("\\D", "").equals(y.replaceAll("\\D", ""))) return false;
-        return 1.0 - (double) distance(x, y) / max >= SAME_LINE;
+        x = letters(x);
+        y = letters(y);
+        if (alike(x, y)) return true;
+        // OCR junk in front of one of the two ("NY Spnnt failed"): compare the longer one's end.
+        String longer = x.length() >= y.length() ? x : y;
+        String shorter = longer == x ? y : x;
+        int extra = longer.length() - shorter.length();
+        return shorter.length() >= 6 && extra > 0 && extra <= MAX_JUNK_PREFIX
+                && alike(longer.substring(extra), shorter);
+    }
+
+    private static boolean alike(String x, String y) {
+        int max = Math.max(x.length(), y.length());
+        return max == 0 || 1.0 - (double) distance(x, y) / max >= SAME_LINE;
+    }
+
+    /** Letters OCR often reads as one: "ri" as "n" (Sprint / Spnnt), "rn" as "m" (damage / darnage). */
+    static String letters(String key) {
+        return key.replace("ri", "n").replace("rn", "m");
     }
 
     static String key(String s) {

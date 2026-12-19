@@ -98,6 +98,29 @@ class CombatLogTest {
         assertEquals(List.of("p 1"), t.newLines(List.of("p 1", "", "  ")));
     }
 
+    @Test
+    void sprintFailuresWithOcrTyposAreNotComboFailures() {
+        for (String line : List.of("Sprint failed", "Spnnt failed", "bad Spnint failed", ".* Spnint failed",
+                "7 Sprint failed")) {
+            assertEquals(new SkillFailed(7, SkillFailed.NOT_ATTACK), p(line), line);
+        }
+        assertEquals(new SkillFailed(7), p("Multiple Shock failed"));
+    }
+
+    @Test
+    void theSameLinesReadWithOtherOcrNoiseAreNotNewAgain() {
+        // Seen live: one box of "Sprint failed" lines, read twice with other misreadings, counted twice.
+        LogLineTracker t = new LogLineTracker();
+        List<String> first = List.of("Using Cleave", "‘ Sprint failed", "Spnnt failed", "Sprint failed",
+                "> Spnnt failed");
+        assertEquals(first, t.newLines(first));
+        assertEquals(List.of("Zombie received 900 damage"), t.newLines(List.of("Using Cleave", "Spnnt failed",
+                "NY Spnnt failed", "bad Spnint failed", "Sprint failed", "Zombie received 900 damage")));
+        // A really different line is still new.
+        assertEquals(List.of("Using Sever"), t.newLines(List.of("Sprint failed", "Zombie received 900 damage",
+                "Using Sever")));
+    }
+
     // ---- stats --------------------------------------------------------------------------------
 
     private static void combo(ComboStats s, long at, String skill, int dmg, int rDmg) {

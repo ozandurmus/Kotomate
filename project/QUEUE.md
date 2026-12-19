@@ -105,3 +105,29 @@ Tasks are grouped into waves where parallel lanes own **disjoint file sets** so 
 - [x] **`live-tools` (continued)**
   - **Scope:** review fixes, F10 / F11 hotkeys, Minör, pot-out / auto town, recovery weapon swap, session limits and stats, alert screenshots, Telegram commands, no-target watchdog, nova jitter, named profiles, `Wave12Test`.
   - **Files:** `ProfileConfig.java`, `HumanizedInputProvider.java`, `MageFarmComboModule.java`, `PotionModule.java`, `WeaponSwapModule.java`, `BarReader.java`, `kotomate-app/.../{AppContext,ActionWorker,Main,MainWindow,Notifier,SessionStats,SupplyWatch,NoTargetWatch,TelegramRemote}.java`, `ui/{AutopotView,RepairView,SafetyView}.java`, docs, tests.
+
+## Backlog — Warrior live test findings (2026-12-18)
+
+- [ ] **`auto-calibration`** ("Kalibre et" — one button sets everything up)
+  - **Scope:** One calibration run finds and saves every screen region, then Oto Pot and Farm work at once:
+    - HP / MP: the red / blue strip under the character (centre of the screen).
+    - Buff area: right of the white, round-middle vertical pill under the pet (Kirpet) panel.
+    - Skill bars on the left: the narrow PET bar (Alt1-10, slot 1 = L loot), then skill bars 1, 2, 3 (Ozan keeps 3 bars open side by side); read each bar's page number and slots.
+    - Skills: recognise each slot's icon by picture (no names / OCR needed) and sort it on its own — attack skills to the combo list, buffs to the buff list (with their buff-area icon), potions to the Pot page. The user must not pick or set skills, buffs or pots by hand.
+    - Inventory: press I (or the bag icon at the bottom right), find the window, derive weapon / swap slots and the bag grid for Rpr; open VIP Storage with the small box next to the character's feet, derive the VIP grid (middle, 6x8) and the bag grid (right, 7x4) for Kasa; close with the X.
+    - Also: coordinate text, party panel / chat (TP), Info box (Kombo Ölçümü), target name plate.
+    - Check that the Kotomate panel does not cover the game window (it hid the bag's last column and the Info box edge) and move it if it does.
+- [ ] **`skill-icon-db`**
+  - **Scope:** Bundled icon set of every Knight Online Warrior and Assassin skill (skill-bar icon and buff-area icon, name, attack / buff type, cooldown) from public sources, used by `auto-calibration` (matched by picture). Note: a buff's icon in the buff area is a different picture from its skill-bar icon (Sprint: blue running man vs. blue swirl), so both are needed.
+- [x] **`buff-icon-picker-zoom`**
+  - **Scope:** The point picker's zoomed view saves the wrong place: picking the Sprint icon in the zoomed buff area saved a piece of the MP bar. Fix the zoom-to-screen mapping; Escape must cancel without saving.
+  - Done 2026-12-18: the icon is cut from the picture the point was picked on (a fresh capture after the picker closed still showed its zoomed view).
+- [x] **`combat-log-fail-count`**
+  - **Scope:** "başarısız" is inflated: the same Info box line is counted again on each read when OCR spells it differently ("Sprint failed" / "Spnnt failed"), and buff failures with OCR typos are counted as attack failures. De-duplicate lines across reads and match skill names fuzzily.
+  - Done 2026-12-18: lines read with other OCR noise ("NY Spnnt failed") are matched as the same line, "Spnint" counts as Sprint.
+- [x] **`held-clicks`**
+  - **Scope:** KO ignores instant clicks. Every mouse click Kotomate sends (Rpr, Kasa, loot, calibration) must move onto the target, wait ~200-300 ms, press, hold ~120 ms, release. Done 2026-12-18: Araçlar → Tıklama (input.properties, 250 / 120 ms by default); still to check live. Verified by hand 2026-12-18: held right-click moves a bag item to the VIP vault and back.
+- [ ] **`panel-off-game`** (part done 2026-12-18: the panel's inner edge can be dragged to narrow it, 260-560 px, kept between runs)
+  - **Scope:** The Kotomate panel sits on top of the game's right edge (~40 px): it hid the bag's last column in VIP Storage and the Info box edge. Keep the panel beside the game window (or fold it to the thin rail on its own while a Kasa / Rpr / calibration step needs that part of the screen).
+- [ ] **`attack-timers-no-sekme`**
+  - **Scope:** Tune the Warrior attack timers (skill gap, R after skill, cooldowns) from the combat log so skills do not skip.

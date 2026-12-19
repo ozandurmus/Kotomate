@@ -754,7 +754,7 @@ final class MeleeComboCard {
         Button learn = mini(ctx.buffLearned(cls, s.name()) ? "İkon ✓ (yeniden öğren)" : "İkonu öğren",
                 () -> pickPoint.accept("\"" + s.name() + "\" buff ikonunun ortası (buff açıkken)",
                         pick -> Thread.ofVirtual().start(() -> {
-                            String msg = ctx.learnBuff(cls, s.name(), pick.screen());
+                            String msg = ctx.learnBuff(cls, s.name(), pick.frame(), pick.local());
                             javafx.application.Platform.runLater(() -> buffState.setText(msg));
                         })));
         buffRows.getChildren().add(slotRow(buffModel, idx, "•", false, "Süre", s.cooldownMs() / 1000.0, 1000,

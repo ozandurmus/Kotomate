@@ -31,7 +31,7 @@ public final class CombatLogParser {
      * quest items (Sprint, Water of Favors, Potion of Sagacity ...). Their lines do not count as combo skills.
      */
     private static final Pattern NOT_ATTACK = Pattern.compile(
-            "spr[il1|!]?n+[il1|!]?t|spnnt|p[o0]t+[il1|!]?[o0]n|w[a4]t[e3]r|scr[o0]l|m[il1|]n[o0]r|h[e3][a4]l|"
+            "sp[rn][il1|!]?n+[il1|!]?[tf]|spnnt|p[o0]t+[il1|!]?[o0]n|w[a4]t[e3]r|scr[o0]l|m[il1|]n[o0]r|h[e3][a4]l|"
                     + "cur[e3]|r[e3]c[o0]v|g[a4]t[e3]|t[o0]wn|sw[il1|]ft|f[e3][e3]t|[e3]xp[e3]r[il1|]");
 
     private CombatLogParser() {

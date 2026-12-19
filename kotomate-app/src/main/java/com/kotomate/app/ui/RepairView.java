@@ -27,6 +27,25 @@ import static com.kotomate.app.ui.UiKit.*;
 public final class RepairView extends ProfileView {
     private final CheckBox enabled = new CheckBox("Aktif");
     private final Label weaponCoords = new Label("(seçilmedi)");
+    private final Label leftCoords = new Label("(seçilmedi)");
+    private final ComboBox<String> weaponType = combo(List.of(TWO_HANDED, DUAL));
+    private final Label rightCoords = new Label("(seçilmedi)");
+    private final VBox rightList = new VBox(8);
+    private final Label swapNote = muted("");
+    // Durability tracking and the Genie hammer
+    static final String BY_COLOUR = "Kırmızılık (ikon rengi)";
+    static final String BY_DURABILITY = "Durability (tooltip)";
+    private final ComboBox<String> trackBy = combo(List.of(BY_COLOUR, BY_DURABILITY));
+    private final TextField durabilityMin = new TextField();
+    private final Label tooltipArea = new Label("(seçilmedi)");
+    private final Label durabilityLive = muted("Son okuma: -");
+    private final VBox durabilityBox = new VBox(8);
+    private final CheckBox genieOn = new CheckBox("Sağlam silah kalmayınca Genie hammer'ı aç");
+    private final Label genieButton = new Label("(seçilmedi)");
+    private final Label genieOther = new Label("(seçilmedi)");
+    private final Label genieCheckbox = new Label("(seçilmedi)");
+    private final Label genieClose = new Label("(seçilmedi)");
+    private final VBox genieBox = new VBox(8);
     private final TextField threshold = new TextField();
     private final TextField probeSize = new TextField();
     private final TextField cooldown = new TextField();
@@ -54,9 +73,19 @@ public final class RepairView extends ProfileView {
     private final ImageView recoveryThumb = new ImageView();
     private final Label swapInfo = muted("");
     private final Node node;
+    private Node rightStep;
+    private Node weaponStep;
+    private Node leftStep;
     private UiKit.Section watchSection;
     private UiKit.Section swapSection;
     private UiKit.Section recoverySection;
+    private Button addItem;
+    private Button addRight;
+    /** "İki elde iki silah": everything of the left hand is blue, of the right hand green. */
+    static final String LEFT_COLOR = "#4a90e2";
+    static final String RIGHT_COLOR = "#3fb950";
+    static final String TWO_HANDED = "Çift elli (tek silah)";
+    static final String DUAL = "İki elde iki silah";
 
     public RepairView(AppContext ctx, Consumer<Profile> sink, BiConsumer<String, Consumer<PointPick>> pickPoint,
                       String hotkey) {
@@ -75,6 +104,27 @@ public final class RepairView extends ProfileView {
         liveLabel.getStyleClass().add("km-vital-value");
         for (CheckBox c : List.of(enabled, useHammer, returnMain, swapEnabled, toggleInv)) c.setOnAction(e -> commit());
         hammerBar.setOnAction(e -> commit());
+        trackBy.setOnAction(e -> {
+            if (refreshing()) return;
+            boolean dura = BY_DURABILITY.equals(trackBy.getValue());
+            Thread.ofVirtual().start(() -> ctx.setDurabilityMode(dura));
+        });
+        durabilityMin.setPrefColumnCount(6);
+        onCommit(durabilityMin, () -> {
+            if (refreshing()) return;
+            int v = (int) parseD(durabilityMin.getText(), ctx.profile().repair().extras().durabilityMin());
+            Thread.ofVirtual().start(() -> ctx.setDurabilityMin(v));
+        });
+        genieOn.setOnAction(e -> {
+            if (refreshing()) return;
+            boolean on = genieOn.isSelected();
+            Thread.ofVirtual().start(() -> ctx.setGenieOnNoWeapon(on));
+        });
+        weaponType.setOnAction(e -> {
+            if (refreshing()) return;
+            boolean dual = DUAL.equals(weaponType.getValue());
+            Thread.ofVirtual().start(() -> ctx.setDualWield(dual));
+        });
         hammerSlot.setOnAction(e -> commit());
         onCommit(threshold, this::commit);
         onCommit(probeSize, this::commit);
@@ -87,17 +137,47 @@ public final class RepairView extends ProfileView {
         reading.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         VBox live = new VBox(6, liveView, reading);
         live.getStyleClass().add("km-live");
+        Button pickRight = mini("Seç", () -> pickPoint.accept(
+                "Sağ eldeki silahın ortasını seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
+                        () -> ctx.onRightWeaponPicked(pick.screen()))));
+        rightStep = step("Sağ el silah slotu", rightCoords, pickRight);
+        weaponStep = step("Takılı silah slotu", weaponCoords, pickWeapon);
+        Button pickLeft = mini("Seç", () -> pickPoint.accept(
+                "Sol eldeki silahın ortasını seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
+                        () -> ctx.onRepairWeaponPicked(pick.screen()))));
+        leftStep = stripe(step("Sol el silah slotu", leftCoords, pickLeft), LEFT_COLOR);
+        tint(pickLeft, LEFT_COLOR);
+        tint(pickRight, RIGHT_COLOR);
+        rightStep = stripe(rightStep, RIGHT_COLOR);
+        addItem = add("+ Yedek item seç (ekrandan)", () -> pickPoint.accept(
+                "Envanterdeki Yedek İtemi Seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
+                        () -> ctx.onSwapItemPicked(pick.screen()))));
+        addRight = add("+ Sağ el yedeği seç (ekrandan)", () -> pickPoint.accept(
+                "Envanterdeki sağ el yedeğini seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
+                        () -> ctx.onRightSwapItemPicked(pick.screen()))));
+        Button pickTooltip = mini("Seç", () -> {
+            var a = ctx.profile().repair().extras().tooltipArea();
+            FrameOverlay.Placement start = a == null ? FrameOverlay.guess(300, 340)
+                    : new FrameOverlay.Placement(a.x(), a.y(), a.width(), a.height(), false);
+            FrameOverlay.showBar("Silah tooltip'inin çıktığı alan", start, pl -> Thread.ofVirtual().start(
+                    () -> ctx.setTooltipArea(pl.x(), pl.y(), pl.width(), pl.height())));
+        });
+        durabilityLive.setWrapText(true);
+        durabilityBox.getChildren().addAll(field("En az durability", durabilityMin),
+                step("Tooltip alanı", tooltipArea, pickTooltip), durabilityLive,
+                note("Fare takılı silahın üstünde durur, tooltip'teki \"Durability : 1645 / 11000\" okunur. Soldaki "
+                        + "sayı bu değerin altına inince, durability'si bu değer ve üstünde olan ilk yedek giyilir. "
+                        + "Böyle yedek kalmayınca bir şey yapılmaz: Genie hammer'ı oyunda açık tut, o tamir eder. "
+                        + "Sadece çift elli silahta çalışır."));
         watchSection = section("rpr.watch", "Silah kırılma takibi", true,
-                step("Takılı silah slotu", weaponCoords, pickWeapon), live,
+                field("Silah tipi", weaponType), field("Takip yöntemi", trackBy), durabilityBox,
+                weaponStep, leftStep, swapList, addItem, rightStep, rightList, addRight, live,
                 field("Kırık eşiği (%)", threshold), field("Kutu (px)", probeSize), field("Bekleme (ms)", cooldown),
-                help("Silah kırılınca ikonunda kırmızı ton oluşur. Takılı silah slotunun ortasını seçin; kırmızı "
-                        + "oranı eşiği geçince tamir / değiştirme yapılır."));
+                help("Silah kırılınca ikonunda kırmızı ton oluşur. Takılı silah slotunun ortasını seçin, altına "
+                        + "yedeklerini ekleyin; kırmızı oranı eşiği geçince tamir / değiştirme yapılır."));
         UiKit.Section hammer = section("rpr.hammer", "Tamir kağıdı", false,
                 sw(useHammer), field("Bar ve slot", hammerBar, hammerSlot), sw(returnMain));
 
-        Button addItem = add("+ Yedek item seç (ekrandan)", () -> pickPoint.accept(
-                "Envanterdeki Yedek İtemi Seç (envanter açıkken)", pick -> Thread.ofVirtual().start(
-                        () -> ctx.onSwapItemPicked(pick.screen()))));
         Button equipNow = new Button("Listeyi şimdi giy");
         equipNow.setMaxWidth(Double.MAX_VALUE);
         manualHint.setWrapText(true);
@@ -105,9 +185,21 @@ public final class RepairView extends ProfileView {
         // Kotomate minimises itself first so the keys reach the game, not this window.
         equipNow.setOnAction(e -> GameFocus.yieldThen(equipNow, ctx::equipSwapItemsNow, ok -> manualHint.setText(ok
                 ? "Sıraya alındı." : "Önce ▶ BAŞLAT ve en az bir yedek item ekleyin.")));
-        swapSection = section("rpr.swap", "Yedek itemler", false,
-                sw(swapEnabled), sw(toggleInv), swapList, addItem, equipNow, manualHint,
-                note("Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı."));
+        swapNote.setWrapText(true);
+        genieBox.getChildren().addAll(
+                step("Genie ↓ düğmesi (Genie çubuğunda)", genieButton, geniePick("button",
+                        "Knight Genie çubuğundaki ↓ düğmesi", pickPoint)),
+                step("Other sekmesi", genieOther, geniePick("other",
+                        "Genie penceresinde Other sekmesi (pencere açıkken)", pickPoint)),
+                step("Genie hammer kutucuğu", genieCheckbox, geniePick("checkbox",
+                        "Other'da \"With the genie hammer ... repair weapons\" kutucuğu (pencere açıkken)", pickPoint)),
+                step("Pencereyi kapat (X)", genieClose, geniePick("close",
+                        "Genie penceresinin X düğmesi (pencere açıkken)", pickPoint)),
+                note("Silah kırık, tamir kağıdı denendi ve sağlam yedek kalmadıysa: Genie açılır, Other'a geçilir, "
+                        + "hammer kutucuğu işaretli değilse işaretlenir, pencere kapatılır. Son üç noktayı Genie "
+                        + "penceresi açıkken seç."));
+        swapSection = section("rpr.swap", "Yedeğe geçiş", false,
+                sw(swapEnabled), sw(toggleInv), equipNow, manualHint, swapNote, sw(genieOn), genieBox);
         for (ImageView v : List.of(mainThumb, recoveryThumb)) {
             v.setPreserveRatio(true);
             v.setSmooth(false);
@@ -153,9 +245,49 @@ public final class RepairView extends ProfileView {
         RepairConfig r = p.repair();
         enabled.setSelected(r.enabled());
         Point2D w = r.weaponSlot();
+        boolean dual = r.dual().on();
+        var x = r.extras();
+        boolean dura = x.durabilityMode();
+        trackBy.setValue(dura ? BY_DURABILITY : BY_COLOUR);
+        durabilityMin.setText(Integer.toString(x.durabilityMin()));
+        var ta = x.tooltipArea();
+        tooltipArea.setText(ta == null ? "seçilmedi" : ta.width() + "x" + ta.height());
+        durabilityBox.setVisible(dura);
+        durabilityBox.setManaged(dura);
+        genieOn.setSelected(x.genieOnNoWeapon());
+        genieButton.setText(picked(x.genieButton()));
+        genieOther.setText(picked(x.genieOtherTab()));
+        genieCheckbox.setText(picked(x.genieCheckbox()));
+        genieClose.setText(picked(x.genieClose()));
+        // The Genie option sits on the icon-colour watch; with durability tracking the user keeps it on.
+        for (Node n : List.of(genieBox, genieOn.getParent() == null ? genieOn : genieOn.getParent())) {
+            n.setVisible(!dura);
+            n.setManaged(!dura);
+        }
+        genieBox.setDisable(!x.genieOnNoWeapon());
+        weaponType.setValue(dual ? DUAL : TWO_HANDED);
         weaponCoords.setText(w == null ? "seçilmedi" : "Tamam");
-        watchSection.summary(w == null ? "Silah slotu seçilmedi" : "Silah slotu tamam · eşik %"
-                + Math.round(r.brokenThreshold() * 100));
+        leftCoords.setText(w == null ? "seçilmedi" : "Tamam");
+        weaponStep.setVisible(!dual);
+        weaponStep.setManaged(!dual);
+        leftStep.setVisible(dual);
+        leftStep.setManaged(dual);
+        rightCoords.setText(r.dual().rightSlot() == null ? "seçilmedi" : "Tamam");
+        rightStep.setVisible(dual);
+        rightStep.setManaged(dual);
+        for (Node n : List.of(rightList, addRight)) {
+            n.setVisible(dual);
+            n.setManaged(dual);
+        }
+        addItem.setText(dual ? "+ Sol el yedeği seç (ekrandan)" : "+ Yedek item seç (ekrandan)");
+        tint(addItem, dual ? LEFT_COLOR : null);
+        tint(addRight, RIGHT_COLOR);
+        swapNote.setText(dual ? "Mavi: sol el, kırılınca yedeği sağ tıkla giyilir. Yeşil: sağ el, kırılınca yedeği "
+                + "sağ el slotuna sürüklenir (sağ tık sol ele gider). Kırık görünen yedek atlanır."
+                : "Sağ tık ile giyilir; kırık görünen yedek atlanır. Kalibrasyonda envanter açık olmalı.");
+        boolean ready = dual ? w != null && r.dual().rightSlot() != null : w != null;
+        watchSection.summary((dual ? "İki el · " : "Çift elli · ") + (ready ? "slotlar tamam · eşik %"
+                + Math.round(r.brokenThreshold() * 100) : "slot seçilmedi"));
         threshold.setText(Long.toString(Math.round(r.brokenThreshold() * 100)));
         probeSize.setText(Integer.toString(r.probeSize()));
         cooldown.setText(Long.toString(r.cooldownMs()));
@@ -165,7 +297,8 @@ public final class RepairView extends ProfileView {
         returnMain.setSelected(r.returnToMainBar());
         swapEnabled.setSelected(r.swapEnabled());
         toggleInv.setSelected(r.toggleInventory());
-        rebuildSwapList(r.swapItems());
+        rebuildSwapList(r.swapItems(), dual);
+        rebuildRightList(r.dual().rightItems());
         WeaponSwapConfig ws = p.weaponSwap();
         swapOn.setSelected(ws.enabled());
         swapBar.setValue("hp".equals(ws.bar()) ? "HP" : "MP");
@@ -178,6 +311,15 @@ public final class RepairView extends ProfileView {
                 : "takılı slot: (" + ws.equippedSlot().x() + ", " + ws.equippedSlot().y() + ")");
         mainThumb.setImage(ctx.weaponSample(false) == null ? null : toImage(ctx.weaponSample(false)));
         recoveryThumb.setImage(ctx.weaponSample(true) == null ? null : toImage(ctx.weaponSample(true)));
+    }
+
+    private Button geniePick(String kind, String title, BiConsumer<String, Consumer<PointPick>> pickPoint) {
+        return mini("Seç", () -> pickPoint.accept(title, pick -> Thread.ofVirtual().start(
+                () -> ctx.onGeniePointPicked(kind, pick.screen(), pick.local(), pick.frame()))));
+    }
+
+    private static String picked(Point2D p) {
+        return p == null ? "seçilmedi" : "Tamam";
     }
 
     private void learnWeapon(boolean recovery, PointPick pick) {
@@ -213,21 +355,71 @@ public final class RepairView extends ProfileView {
                 .withToggleInventory(toggleInv.isSelected())));
     }
 
-    private void rebuildSwapList(List<Point2D> items) {
+    private void rebuildSwapList(List<Point2D> items, boolean dual) {
         swapList.getChildren().clear();
-        if (items.isEmpty()) swapList.getChildren().add(muted("Henüz yedek item eklenmedi"));
+        if (items.isEmpty()) {
+            swapList.getChildren().add(dual ? stripe(muted("Henüz sol el yedeği eklenmedi"), LEFT_COLOR)
+                    : muted("Henüz yedek item eklenmedi"));
+        }
         for (int i = 0; i < items.size(); i++) {
             final int idx = i;
             Point2D pt = items.get(i);
             Label name = new Label((i + 1) + ". item");
             name.setMinWidth(80);
-            swapList.getChildren().add(row(10, name, new Label("(" + pt.x() + ", " + pt.y() + ")"),
-                    danger("Sil", () -> Thread.ofVirtual().start(() -> ctx.removeSwapItem(idx)))));
+            Node r = row(10, name, new Label("(" + pt.x() + ", " + pt.y() + ")"),
+                    danger("Sil", () -> Thread.ofVirtual().start(() -> ctx.removeSwapItem(idx))));
+            swapList.getChildren().add(dual ? stripe(row(8, badge("SOL", LEFT_COLOR), r), LEFT_COLOR) : r);
+        }
+    }
+
+    /** A small coloured tag: "SOL" blue, "SAĞ" green. */
+    static Label badge(String text, String color) {
+        Label l = new Label(text);
+        l.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        l.setStyle("-fx-background-color: " + color + "; -fx-text-fill: white; -fx-font-weight: bold;"
+                + " -fx-background-radius: 4; -fx-padding: 1 6 1 6;");
+        return l;
+    }
+
+    /** A coloured bar on the left of {@code n}, so a hand's rows read as one group. */
+    static Node stripe(Node n, String color) {
+        VBox box = n instanceof VBox v ? v : new VBox(n);
+        box.setStyle(color == null ? "" : "-fx-border-color: transparent transparent transparent " + color
+                + "; -fx-border-width: 0 0 0 3; -fx-padding: 2 0 2 8;");
+        return box;
+    }
+
+    /** Colours a button's text and outline ({@code color} null: back to normal). */
+    static void tint(Button b, String color) {
+        b.setStyle(color == null ? "" : "-fx-text-fill: " + color + "; -fx-border-color: " + color
+                + "; -fx-border-radius: 8; -fx-background-radius: 8;");
+    }
+
+    private void rebuildRightList(List<Point2D> items) {
+        rightList.getChildren().clear();
+        if (items.isEmpty()) rightList.getChildren().add(stripe(muted("Henüz sağ el yedeği eklenmedi"), RIGHT_COLOR));
+        for (int i = 0; i < items.size(); i++) {
+            final int idx = i;
+            Point2D pt = items.get(i);
+            Label name = new Label((i + 1) + ". item");
+            name.setMinWidth(80);
+            rightList.getChildren().add(stripe(row(8, badge("SAĞ", RIGHT_COLOR), row(10, name,
+                    new Label("(" + pt.x() + ", " + pt.y() + ")"),
+                    danger("Sil", () -> Thread.ofVirtual().start(() -> ctx.removeRightSwapItem(idx))))),
+                    RIGHT_COLOR));
         }
     }
 
     /** Shows the latest live crop and red ratio around the weapon slot. */
     public void showLive(AppContext.ProbePreview p) {
+        var r = ctx.profile().repair();
+        if (r.extras().durabilityMode()) {
+            String d = ctx.lastDurabilityText();
+            durabilityLive.setText(r.dual().on() ? "Durability takibi sadece çift elli silahta çalışır."
+                    : r.extras().tooltipArea() == null ? "Önce tooltip alanını seç"
+                    : d.isEmpty() ? "Son okuma: - (Rpr açıkken okunur)"
+                    : "Son okuma: " + d + "  ·  en az " + r.extras().durabilityMin());
+        }
         if (!p.calibrated()) {
             liveView.setImage(null);
             liveBar.setProgress(0);

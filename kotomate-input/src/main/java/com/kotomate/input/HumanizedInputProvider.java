@@ -21,6 +21,8 @@ public final class HumanizedInputProvider implements InputProvider {
     private final KeyTiming timing;
     private final RandomGenerator rng;
     private final Sleeper sleeper;
+    /** Set by the app: fixed settle / hold for mouse clicks instead of the short random ones. */
+    private volatile MouseTiming mouseTiming;
 
     public HumanizedInputProvider(InputProvider delegate) {
         this(delegate, KeyTiming.DEFAULT, ThreadLocalRandom.current(), Thread::sleep, true);
@@ -70,8 +72,30 @@ public final class HumanizedInputProvider implements InputProvider {
         if (gaps) pause(rng.nextLong(GAP_MIN_MS, GAP_MAX_MS + 1));
     }
 
+    /**
+     * Mouse clicks rest {@code settleMs} on the target and hold the button {@code holdMs} (the game ignores quick
+     * clicks); null goes back to the short random settle and hold. Keys are not affected.
+     */
+    public void setMouseTiming(MouseTiming timing) {
+        this.mouseTiming = timing;
+    }
+
+    public MouseTiming mouseTiming() {
+        return mouseTiming;
+    }
+
     private void settleAfterMove() {
-        if (gaps) pause(rng.nextLong(SETTLE_MIN_MS, SETTLE_MAX_MS + 1));
+        MouseTiming m = mouseTiming;
+        if (m != null) {
+            if (m.settleMs() > 0) pause(m.settleMs());
+        } else if (gaps) {
+            pause(rng.nextLong(SETTLE_MIN_MS, SETTLE_MAX_MS + 1));
+        }
+    }
+
+    private long clickHoldMs() {
+        MouseTiming m = mouseTiming;
+        return m != null ? m.holdMs() : timing.sampleHoldMs(rng);
     }
 
     @Override
@@ -131,7 +155,7 @@ public final class HumanizedInputProvider implements InputProvider {
         settleAfterMove();
         delegate.pressLeftMouse();
         try {
-            sleeper.sleep(timing.sampleHoldMs(rng));
+            sleeper.sleep(clickHoldMs());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -159,7 +183,7 @@ public final class HumanizedInputProvider implements InputProvider {
         settleAfterMove();
         delegate.pressRightMouse();
         try {
-            sleeper.sleep(timing.sampleHoldMs(rng));
+            sleeper.sleep(clickHoldMs());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {

@@ -93,7 +93,12 @@ public class MeleeComboModule implements AutomationModule {
     static final long ORDER_Z_MIN_MS = 1_000;
     static final long ORDER_Z_GAP_MS = 80;
     /** A buff pressed because its icon was missing is not pressed again (nor its group) for this long. */
-    static final long BUFF_RETRY_MS = 1_500;
+    static final long BUFF_RETRY_MS = 1_000;
+    /**
+     * A buff counts as gone only when its icon has been missing for this long without a break: buff icons blink (the
+     * reading drops for a frame or two while the buff is still on), and pressing then only gives "Sprint failed".
+     */
+    static final long BUFF_GONE_MS = 1_000;
     /** Safety cap on the R presses of one MRX turn. */
     static final int MRX_MAX_R = 400;
     /** Without "Arada R spam" the MRX wait is slept in steps this long, so a lost target ends it quickly. */
@@ -108,6 +113,8 @@ public class MeleeComboModule implements AutomationModule {
     private final Supplier<ComboStyle> styleSupplier;
     private final Map<String, Long> buffLastAt = new HashMap<>();
     private final Map<String, Long> groupLastAt = new HashMap<>();
+    /** When each detected buff's icon was first missing in the current unbroken run of missing readings. */
+    private final Map<String, Long> buffMissingSince = new HashMap<>();
     /** Set by the hotkey / button: the next turn is the style's key sequence ("Yere Vur"). */
     private volatile boolean sequenceRequested;
     private Long sequenceAt;
@@ -777,8 +784,8 @@ public class MeleeComboModule implements AutomationModule {
 
     /**
      * Presses one buff that is due, as a turn of its own; returns true when one was due (queued or not), so the turn
-     * ends there. A buff whose icon is read (style's buff probe) is due when its icon is missing from the buff area,
-     * at most every {@link #BUFF_RETRY_MS}; while one buff of its group is showing (or one of the group was just
+     * ends there. A buff whose icon is read (style's buff probe) is due when its icon has been missing from the buff
+     * area for {@link #BUFF_GONE_MS} without a break, at most every {@link #BUFF_RETRY_MS}; while one buff of its group is showing (or one of the group was just
      * pressed) none of the group is pressed. Other buffs are due when their re-cast interval (their
      * {@code cooldownMs}) is over, less the style's lead time.
      */
@@ -790,6 +797,9 @@ public class MeleeComboModule implements AutomationModule {
             java.util.OptionalDouble v = st.buffProbe() == null || !buffs.get(i).enabled()
                     ? java.util.OptionalDouble.empty() : snapshot.bar(st.buffProbe() + i);
             icon[i] = v.isPresent() ? v.getAsDouble() : Double.NaN;
+            String key = id(buffs.get(i));
+            if (Double.isNaN(icon[i]) || icon[i] >= st.buffThreshold()) buffMissingSince.remove(key);
+            else buffMissingSince.putIfAbsent(key, now);
             String g = st.buffGroup(i);
             if (!g.isEmpty() && v.isPresent() && icon[i] >= st.buffThreshold()) shownGroups.add(g);
         }
@@ -800,6 +810,8 @@ public class MeleeComboModule implements AutomationModule {
             String group = st.buffGroup(i);
             if (!Double.isNaN(icon[i])) {
                 if (icon[i] >= st.buffThreshold()) continue; // showing
+                Long since = buffMissingSince.get(id(b));
+                if (since != null && now - since < BUFF_GONE_MS) continue; // may only be blinking
                 if (last != null && now - last < BUFF_RETRY_MS) continue;
                 if (!group.isEmpty()) {
                     if (shownGroups.contains(group)) continue;

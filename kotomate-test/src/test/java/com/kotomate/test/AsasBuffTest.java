@@ -79,10 +79,12 @@ class AsasBuffTest {
         ActionQueue q = new ActionQueue(8);
         // Wolf showing: the normal assassin turn (R, bar, skill, R).
         assertEquals(List.of(KeyCode.R, KeyCode.F1, KeyCode.DIGIT_1, KeyCode.R), turn(m, in, q, snap(0, 0.95)));
-        // Wolf gone: Wolf first, as its own turn.
-        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_1), turn(m, in, q, snap(500, 0.20)));
+        // Wolf just gone: it may only be blinking, so not yet.
+        assertFalse(turn(m, in, q, snap(500, 0.20)).contains(KeyCode.F3));
+        // Gone for a whole second: Wolf first, as its own turn.
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_1), turn(m, in, q, snap(1_500, 0.20)));
         // Showing again: back to attacking.
-        assertFalse(turn(m, in, q, snap(1_000, 0.95)).contains(KeyCode.F3));
+        assertFalse(turn(m, in, q, snap(2_000, 0.95)).contains(KeyCode.F3));
     }
 
     @Test

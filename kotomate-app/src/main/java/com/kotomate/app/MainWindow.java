@@ -84,6 +84,11 @@ public class MainWindow {
     /** Panel width, and the width of its folded rail. */
     public static final double PANEL_WIDTH = 360;
     static final double RAIL_WIDTH = 64;
+    /** The panel can be narrowed down to this by dragging its inner edge (and widened back up to the max). */
+    static final double PANEL_MIN_WIDTH = 260;
+    static final double PANEL_MAX_WIDTH = 560;
+    /** How close to the inner edge (px) the mouse has to be to grab it. */
+    static final double EDGE_GRAB = 6;
 
     private static final String[] TAB_NAMES = {"Farm", "Pot", "TP", "Tamir", "Kasa", "Loot", "Güvenlik", "Araçlar"};
     private static final String[] TAB_ICONS = {
@@ -125,6 +130,11 @@ public class MainWindow {
     private final Label railHp = new Label("--");
     private final Label railMp = new Label("--");
     private final Map<AppContext.Feature, Button> railSwitches = new EnumMap<>(AppContext.Feature.class);
+    /** Index of the "Araçlar" tab: never hidden (its settings bring the others back). */
+    static final int TOOLS_VIEW = 7;
+    /** The header's HP / MP bars, hidden from "Araçlar → Sekmeler". */
+    private Node vitalsNode;
+    private final Label hiddenOnLabel = new Label();
 
     // tabs + pages
     private final List<Button> navButtons = new ArrayList<>();
@@ -197,6 +207,7 @@ public class MainWindow {
         footer.getStyleClass().add("km-footer");
         full.setBottom(footer);
         buildRail(keys);
+        applyTabVisibility();
         rail.setVisible(false);
         rail.setManaged(false);
         root.getChildren().addAll(full, rail);
@@ -296,6 +307,7 @@ public class MainWindow {
             banner.setManaged(show);
             paintBannerChip();
         });
+        vitalsNode = vitals;
         VBox header = new VBox(top, vitals, actions, bannerChip, banner);
         header.getStyleClass().add("km-header");
         return header;
@@ -323,6 +335,47 @@ public class MainWindow {
             bar.getChildren().add(b);
         }
         return bar;
+    }
+
+    /** The tab a feature's settings are on (its rail switch hides with the tab). */
+    public static int tabOf(AppContext.Feature f) {
+        return switch (f) {
+            case FARM -> 0;
+            case POT, MINOR -> 1;
+            case TP -> 2;
+            case RPR, SILAH -> 3;
+            case VIP -> 4;
+            case LOOT -> 5;
+        };
+    }
+
+    /** True when the tab is turned off in "Araçlar → Sekmeler" (Araçlar itself never is). */
+    public boolean tabHidden(int index) {
+        return index != TOOLS_VIEW && prefs.getBoolean("tab.hide." + TAB_NAMES[index], false);
+    }
+
+    /** Shows only the chosen tabs (and their rail switches) and, if chosen, the HP / MP bars. */
+    private void applyTabVisibility() {
+        for (int i = 0; i < navButtons.size(); i++) {
+            boolean show = !tabHidden(i);
+            navButtons.get(i).setVisible(show);
+            navButtons.get(i).setManaged(show);
+        }
+        for (var e : railSwitches.entrySet()) {
+            boolean show = !tabHidden(tabOf(e.getKey()));
+            e.getValue().setVisible(show);
+            e.getValue().setManaged(show);
+        }
+        boolean vitals = prefs.getBoolean("show.vitals", true);
+        if (vitalsNode != null) {
+            vitalsNode.setVisible(vitals);
+            vitalsNode.setManaged(vitals);
+        }
+        for (Label l : List.of(railHp, railMp)) {
+            l.setVisible(vitals);
+            l.setManaged(vitals);
+        }
+        if (tabHidden(selectedView)) select(TOOLS_VIEW);
     }
 
     private void buildRail(Map<AppContext.Feature, AppContext.Hotkey> keys) {
@@ -420,7 +473,56 @@ public class MainWindow {
             dock();
         });
         Section view = section("tools.view", "Görünüm", true, sw(onTop), sw(regionsBox), side,
-                note("Üstteki durum satırından sürükleyerek de taşınır. » ile ince şeride küçülür."));
+                note("Üstteki durum satırından sürükleyerek taşınır. İç kenarından (sağdaysa sol kenar) "
+                        + "sürükleyerek daraltılır. » ile ince şeride küçülür."));
+
+        var ic = ctx.inputConfig();
+        javafx.scene.control.TextField settle = new javafx.scene.control.TextField(Long.toString(ic.clickSettleMs()));
+        javafx.scene.control.TextField hold = new javafx.scene.control.TextField(Long.toString(ic.clickHoldMs()));
+        Runnable saveClick = () -> {
+            var c = ctx.inputConfig();
+            var n = new com.kotomate.core.config.InputConfig(
+                    (long) com.kotomate.app.ui.UiKit.parseD(settle.getText(), c.clickSettleMs()),
+                    (long) com.kotomate.app.ui.UiKit.parseD(hold.getText(), c.clickHoldMs()));
+            ctx.setInputConfig(n);
+            settle.setText(Long.toString(n.clickSettleMs()));
+            hold.setText(Long.toString(n.clickHoldMs()));
+        };
+        for (javafx.scene.control.TextField t : java.util.List.of(settle, hold)) {
+            t.setPrefColumnCount(5);
+            com.kotomate.app.ui.UiKit.onCommit(t, saveClick);
+        }
+        Section click = section("tools.click", "Tıklama", false,
+                com.kotomate.app.ui.UiKit.field("Üstünde bekle (ms)", settle),
+                com.kotomate.app.ui.UiKit.field("Basılı tut (ms)", hold),
+                note("Oyun hızlı tıklamayı almaz. Kasa, tamir ve loot tıklamaları önce imleci hedefte bekletir, "
+                        + "sonra tuşu bu kadar basılı tutar. Önerilen: 250 / 120."));
+
+        VBox tabChoices = new VBox(6);
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            if (i == TOOLS_VIEW) continue;
+            final String name = TAB_NAMES[i];
+            CheckBox c = new CheckBox(name);
+            c.setSelected(!prefs.getBoolean("tab.hide." + name, false));
+            c.setOnAction(e -> {
+                prefs.putBoolean("tab.hide." + name, !c.isSelected());
+                applyTabVisibility();
+                updateDots();
+            });
+            tabChoices.getChildren().add(sw(c));
+        }
+        CheckBox vitalsBox = new CheckBox("Üstte HP / MP çubukları");
+        vitalsBox.setSelected(prefs.getBoolean("show.vitals", true));
+        vitalsBox.setOnAction(e -> {
+            prefs.putBoolean("show.vitals", vitalsBox.isSelected());
+            applyTabVisibility();
+        });
+        hiddenOnLabel.setWrapText(true);
+        hiddenOnLabel.getStyleClass().add("km-hint");
+        hiddenOnLabel.setStyle("-fx-text-fill: #e3a33b;");
+        Section tabs = section("tools.tabs", "Sekmeler", false, tabChoices, sw(vitalsBox), hiddenOnLabel,
+                note("Kullanmadığın sekmeyi kapat, menüden kalkar. Sadece görünüşü sadeleştirir: kapalı sekmenin "
+                        + "özelliği açıksa çalışmaya devam eder, ayarları silinmez."));
 
         String kill = ctx.killKeyText();
         VBox hot = new VBox(4);
@@ -433,7 +535,8 @@ public class MainWindow {
         }
         Section hotkeys = section("tools.keys", "Kısayollar", false, hot,
                 note("Kısayollar ~/.kotomate/hotkeys.properties dosyasından değiştirilir."));
-        return page("Araçlar", "", null, map.node(), route.node(), view.node(), hotkeys.node());
+        return page("Araçlar", "", null, map.node(), route.node(), view.node(), tabs.node(), click.node(),
+                hotkeys.node());
     }
 
     private void select(int index) {
@@ -453,6 +556,7 @@ public class MainWindow {
         stage.setAlwaysOnTop(prefs.getBoolean("onTop", true));
         dock();
         Scene scene = stage.getScene();
+        installEdgeResize(scene);
         // While the bot runs the panel does not take the keyboard; a text field or a list borrows it for one edit.
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
             if (running && !editing && isEditor(e.getTarget())) {
@@ -490,7 +594,7 @@ public class MainWindow {
     /** Full height at the remembered spot, by default against the right (or left) edge of the main screen. */
     private void dock() {
         if (stage == null) return;
-        double w = railMode ? RAIL_WIDTH : PANEL_WIDTH;
+        double w = railMode ? RAIL_WIDTH : panelWidth();
         Rectangle2D main = Screen.getPrimary().getVisualBounds();
         double x = prefs.getDouble("x", Double.NaN);
         Rectangle2D b = main;
@@ -540,6 +644,68 @@ public class MainWindow {
         });
     }
 
+    /** The panel's width as last dragged, kept between runs. */
+    double panelWidth() {
+        return clampWidth(prefs.getDouble("width", PANEL_WIDTH));
+    }
+
+    public static double clampWidth(double w) {
+        if (Double.isNaN(w)) return PANEL_WIDTH;
+        return Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, w));
+    }
+
+    /**
+     * Width a drag of the inner edge gives: on a right-docked panel the left edge moves (dragging it right narrows),
+     * on a left-docked one the right edge.
+     */
+    public static double draggedWidth(double startWidth, double startScreenX, double screenX, boolean dockedLeft) {
+        double dx = screenX - startScreenX;
+        return clampWidth(dockedLeft ? startWidth + dx : startWidth - dx);
+    }
+
+    private double resizeStartX = Double.NaN;
+    private double resizeStartW;
+    private double resizeRightEdge;
+
+    private boolean onInnerEdge(double sceneX) {
+        if (stage == null || railMode) return false;
+        boolean left = prefs.getBoolean("left", false);
+        return left ? sceneX >= stage.getWidth() - EDGE_GRAB : sceneX <= EDGE_GRAB;
+    }
+
+    /** Dragging the inner edge (the left edge of a right-docked panel) narrows or widens the panel. */
+    private void installEdgeResize(Scene scene) {
+        scene.addEventFilter(MouseEvent.MOUSE_MOVED, e ->
+                scene.setCursor(onInnerEdge(e.getSceneX()) ? javafx.scene.Cursor.H_RESIZE : null));
+        scene.addEventFilter(MouseEvent.MOUSE_EXITED_TARGET, e -> {
+            if (Double.isNaN(resizeStartX)) scene.setCursor(null);
+        });
+        scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
+            if (!onInnerEdge(e.getSceneX())) return;
+            resizeStartX = e.getScreenX();
+            resizeStartW = stage.getWidth();
+            resizeRightEdge = stage.getX() + stage.getWidth();
+            e.consume();
+        });
+        scene.addEventFilter(MouseEvent.MOUSE_DRAGGED, e -> {
+            if (Double.isNaN(resizeStartX)) return;
+            boolean left = prefs.getBoolean("left", false);
+            double w = draggedWidth(resizeStartW, resizeStartX, e.getScreenX(), left);
+            stage.setWidth(w);
+            if (!left) stage.setX(resizeRightEdge - w);
+            e.consume();
+        });
+        scene.addEventFilter(MouseEvent.MOUSE_RELEASED, e -> {
+            if (Double.isNaN(resizeStartX)) return;
+            resizeStartX = Double.NaN;
+            scene.setCursor(null);
+            prefs.putDouble("width", stage.getWidth());
+            if (!prefs.getBoolean("left", false)) prefs.putDouble("x", stage.getX());
+            dock();
+            e.consume();
+        });
+    }
+
     /** Folds the panel into the narrow rail (or back), keeping the edge it is docked to. */
     private void setRail(boolean on) {
         if (railMode == on) return;
@@ -551,7 +717,7 @@ public class MainWindow {
         rail.setVisible(on);
         rail.setManaged(on);
         if (stage == null) return;
-        double w = on ? RAIL_WIDTH : PANEL_WIDTH;
+        double w = on ? RAIL_WIDTH : panelWidth();
         if (!left) prefs.putDouble("x", rightEdge - w);
         dock();
     }
@@ -695,10 +861,16 @@ public class MainWindow {
         boolean[] on = {p.farm().enabled(), p.hpPot().enabled() || p.mpPot().enabled(),
                 p.tp() != null && p.tp().enabled(), p.repair().enabled(), p.vip().enabled(),
                 ctx.featureOn(AppContext.Feature.LOOT), false, false};
+        StringBuilder hiddenOn = new StringBuilder();
         for (int i = 0; i < navButtons.size(); i++) {
             navButtons.get(i).getStyleClass().remove("km-tab-on");
             if (on[i]) navButtons.get(i).getStyleClass().add("km-tab-on");
+            if (on[i] && tabHidden(i)) hiddenOn.append(hiddenOn.isEmpty() ? "" : ", ").append(TAB_NAMES[i]);
         }
+        hiddenOnLabel.setText(hiddenOn.isEmpty() ? "" : "Gizli ama açık: " + hiddenOn
+                + ". Kapatmak için sekmeyi geri aç ya da kısayolunu kullan.");
+        hiddenOnLabel.setVisible(!hiddenOn.isEmpty());
+        hiddenOnLabel.setManaged(!hiddenOn.isEmpty());
         for (var e : railSwitches.entrySet()) {
             e.getValue().getStyleClass().remove("km-rail-on");
             if (ctx.featureOn(e.getKey())) e.getValue().getStyleClass().add("km-rail-on");

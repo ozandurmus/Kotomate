@@ -91,6 +91,10 @@ public class AppContext {
     private final ActionQueue actionQueue;
     private final SnapshotPublisher snapshotPublisher;
     private final InputProvider inputProvider;
+    /** The real input's timing layer (null in tests that pass their own provider): mouse click settle / hold. */
+    private HumanizedInputProvider humanizedInput;
+    private volatile com.kotomate.core.config.InputConfig inputConfig =
+            com.kotomate.core.config.InputConfig.load();
     private final DryRunInputProvider dryRunInput;
     private final Deque<String> dryRunLines = new ArrayDeque<>();
     static final int DRY_RUN_LINES = 14;
@@ -153,6 +157,9 @@ public class AppContext {
     private volatile WeaponSwapModule weaponSwapModule;
     private volatile CapturedFrame weaponMainSample;
     private volatile CapturedFrame weaponRecoverySample;
+    /** The Genie window's close button as picked: tells the module the window really opened. */
+    static final String GENIE_CLOSE_TEMPLATE = "genie_close";
+    private volatile CapturedFrame genieCloseSample;
     static final String WEAPON_MAIN_TEMPLATE = "weapon_main";
     static final String WEAPON_RECOVERY_TEMPLATE = "weapon_recovery";
     private volatile CapturedFrame vipEmptySample;
@@ -220,6 +227,8 @@ public class AppContext {
             AppConfig cfg = AppConfig.load();
             this.actionQueue = new ActionQueue(cfg.actionQueueMaxSize());
             this.snapshotPublisher = new SnapshotPublisher();
+            this.humanizedInput = inputProvider instanceof HumanizedInputProvider h ? h : null;
+            applyInputConfig(inputConfig);
             this.dryRunInput = new DryRunInputProvider(inputProvider, this::onDryRunInput);
             this.dryRunInput.setTrace(s -> sessionLog.line("GİRDİ", s));
             this.inputProvider = dryRunInput;
@@ -266,6 +275,7 @@ public class AppContext {
         disconnectSample = loadSample(DISCONNECT_TEMPLATE);
         weaponMainSample = loadSample(WEAPON_MAIN_TEMPLATE);
         weaponRecoverySample = loadSample(WEAPON_RECOVERY_TEMPLATE);
+        genieCloseSample = loadSample(GENIE_CLOSE_TEMPLATE);
         for (String k : ProfileConfig.AsasConfig.SLOT_KEYS) {
             for (String page : BAR_PAGES) {
                 CapturedFrame s = loadSample(asasSlotTemplate(page, k));
@@ -552,6 +562,80 @@ public class AppContext {
         List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().swapItems());
         items.add(pt);
         updateProfile(profile.withRepair(profile.repair().withSwapItems(items)));
+    }
+
+    private void updateExtras(java.util.function.UnaryOperator<ProfileConfig.RepairExtras> f) {
+        updateProfile(profile.withRepair(profile.repair().withExtras(f.apply(profile.repair().extras()))));
+    }
+
+    /** "Sağlam silah kalmayınca Genie hammer'ı aç" on / off. */
+    public synchronized void setGenieOnNoWeapon(boolean on) {
+        updateExtras(x -> x.withGenieOnNoWeapon(on));
+    }
+
+    /**
+     * One Genie point ({@code kind}: button, other, checkbox, close). The close button's picture is learned too
+     * (pick it with the window open): the module checks it before clicking inside the window.
+     */
+    public synchronized void onGeniePointPicked(String kind, ProfileConfig.Point2D screen, ProfileConfig.Point2D local,
+                                                CapturedFrame frame) {
+        if (screen == null) return;
+        if ("close".equals(kind) && frame != null && local != null) {
+            CapturedFrame sample = SlotProbe.cropCentered(frame, local.x(), local.y(), 16, 16);
+            if (sample != null) {
+                genieCloseSample = sample;
+                try {
+                    FrameSaver.save(sample, GENIE_CLOSE_TEMPLATE);
+                } catch (IOException e) {
+                    Log.error("AppContext", "Genie kapat resmi kaydedilemedi: " + e.getMessage(), e);
+                }
+            }
+        }
+        updateExtras(x -> x.withGeniePoint(kind, screen));
+    }
+
+    /** "Takip yöntemi": durability (tooltip) instead of the icon colour. */
+    public synchronized void setDurabilityMode(boolean on) {
+        updateExtras(x -> x.withDurabilityMode(on));
+    }
+
+    public synchronized void setDurabilityMin(int v) {
+        updateExtras(x -> x.withDurabilityMin(v));
+    }
+
+    /** The area the item tooltip shows in (screen coordinates = frame coordinates). */
+    public synchronized void setTooltipArea(int x, int y, int width, int height) {
+        updateExtras(e -> e.withTooltipArea(new Rect(x, y, width, height)));
+    }
+
+    /** The worn weapon's last durability read ("1645 / 11000"), or "" before any. */
+    public String lastDurabilityText() {
+        var d = repairModule == null ? null : repairModule.lastDurability();
+        return d == null ? "" : d.current() + " / " + d.max();
+    }
+
+    /** "İki elde iki silah" on / off. */
+    public synchronized void setDualWield(boolean on) {
+        updateProfile(profile.withRepair(profile.repair().withDual(profile.repair().dual().withOn(on))));
+    }
+
+    public synchronized void onRightWeaponPicked(ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        updateProfile(profile.withRepair(profile.repair().withDual(profile.repair().dual().withRightSlot(pt))));
+    }
+
+    public synchronized void onRightSwapItemPicked(ProfileConfig.Point2D pt) {
+        if (pt == null) return;
+        List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().dual().rightItems());
+        items.add(pt);
+        updateProfile(profile.withRepair(profile.repair().withDual(profile.repair().dual().withRightItems(items))));
+    }
+
+    public synchronized void removeRightSwapItem(int index) {
+        List<ProfileConfig.Point2D> items = new ArrayList<>(profile.repair().dual().rightItems());
+        if (index < 0 || index >= items.size()) return;
+        items.remove(index);
+        updateProfile(profile.withRepair(profile.repair().withDual(profile.repair().dual().withRightItems(items))));
     }
 
     public synchronized void removeSwapItem(int index) {
@@ -1026,6 +1110,10 @@ public class AppContext {
             out.put(RepairSwapModule.PROBE, SlotProbe.redRatio(frame, r.weaponSlot().x(), r.weaponSlot().y(),
                     r.probeSize()));
         }
+        if (r.enabled() && r.dual().rightWatched() && invOpen) {
+            out.put(RepairSwapModule.RIGHT_PROBE, SlotProbe.redRatio(frame, r.dual().rightSlot().x(),
+                    r.dual().rightSlot().y(), r.probeSize()));
+        }
         ProfileConfig.VipConfig v = profile.vip();
         CapturedFrame empty = vipEmptySample;
         if (v.enabled() && empty != null && v.gridCalibrated() && !v.transferSlots().isEmpty() && invOpen) {
@@ -1065,6 +1153,30 @@ public class AppContext {
 
     /** Snapshot probe prefix of the combat log numbers: combat.dps, combat.sekmeRate ... */
     public static final String COMBAT_PROBE = "combat.";
+
+    public com.kotomate.core.config.InputConfig inputConfig() {
+        return inputConfig;
+    }
+
+    /** Saves the click timing (input.properties); the next click uses it. */
+    public synchronized void setInputConfig(com.kotomate.core.config.InputConfig cfg) {
+        if (cfg == null) return;
+        inputConfig = cfg;
+        applyInputConfig(cfg);
+        try {
+            cfg.save();
+        } catch (java.io.IOException e) {
+            Log.warn("Girdi", "Tıklama ayarı kaydedilemedi: " + e.getMessage());
+        }
+    }
+
+    private void applyInputConfig(com.kotomate.core.config.InputConfig cfg) {
+        if (humanizedInput != null) {
+            // Only the real app: tests that pass their own input keep the fixed defaults.
+            humanizedInput.setMouseTiming(new com.kotomate.input.MouseTiming(cfg.clickSettleMs(), cfg.clickHoldMs()));
+            com.kotomate.modules.GameClick.setTiming(cfg.clickSettleMs(), cfg.clickHoldMs());
+        }
+    }
 
     public com.kotomate.core.config.CombatLogConfig combatLogConfig() {
         return combatLogConfig;
@@ -1413,7 +1525,16 @@ public class AppContext {
     /** Learns buff {@code name}'s icon from the middle of the icon at {@code pt} (buff active). Not on FX thread. */
     public String learnBuff(Melee cls, String name, ProfileConfig.Point2D pt) {
         if (pt == null) return "Seçim iptal";
-        CapturedFrame frame = captureSource.capture();
+        return learnBuff(cls, name, captureSource.capture(), pt);
+    }
+
+    /**
+     * Learns buff {@code name}'s icon from {@code frame} (the picture the point was picked on), centred on
+     * {@code pt} in that frame's coordinates. A fresh capture taken after the picker closes may still show the
+     * picker's zoomed view (that saved a piece of the MP bar instead of Sprint).
+     */
+    public String learnBuff(Melee cls, String name, CapturedFrame frame, ProfileConfig.Point2D pt) {
+        if (pt == null) return "Seçim iptal";
         if (frame == null) return "Ekran yakalanamadı";
         CapturedFrame icon = SlotProbe.cropCentered(frame, pt.x(), pt.y(), BUFF_ICON_SIZE, BUFF_ICON_SIZE);
         if (icon == null) return "İkon ekranın dışında";
@@ -2593,6 +2714,8 @@ public class AppContext {
                     () -> key(profile.mainSkillBar(), KeyCode.F1), null, inventoryGate());
             repairModule.setMouseReturn(AppContext::mousePosition, AppContext::screenCentre);
             repairModule.setInventoryAnchor(() -> profile.inventoryAnchor());
+            repairModule.setGenieWindowSample(() -> genieCloseSample);
+            repairModule.setTooltipOcr(chatReader::readLinesScaled);
             vipModule = new VipStorageModule(inputProvider, () -> profile.vip(), captureSource::capture,
                     () -> vipEmptySample, null, inventoryGate());
             weaponSwapModule = new WeaponSwapModule(inputProvider, () -> profile.weaponSwap(),

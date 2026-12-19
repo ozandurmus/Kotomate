@@ -370,13 +370,31 @@ class WarriorComboTest {
         ActionQueue q = new ActionQueue(8);
         // Icon showing: no buff even though its timer was never started.
         assertFalse(turn(m, in, q, buffs(0, 0.95)).contains(KeyCode.F3));
-        // Missing: pressed (whatever its 600 s interval says).
-        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(500, 0.30)));
-        // Still missing 1 s later: not again yet (the icon may take a moment); after 1.5 s it is.
-        assertFalse(turn(m, in, q, buffs(1_500, 0.30)).contains(KeyCode.DIGIT_2));
-        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(2_100, 0.30)));
+        // Just missing: not yet (icons blink).
+        assertFalse(turn(m, in, q, buffs(500, 0.30)).contains(KeyCode.DIGIT_2));
+        // Missing for a whole second: pressed (whatever its 600 s interval says).
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(1_500, 0.30)));
+        // Still missing right after: not again yet (the icon may take a moment); after 1 s it is.
+        assertFalse(turn(m, in, q, buffs(2_400, 0.30)).contains(KeyCode.DIGIT_2));
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_2), turn(m, in, q, buffs(2_500, 0.30)));
         // Without a reading (area not set / icon not learned) the timer decides.
         assertFalse(turn(m, in, q, buffs(3_000, Double.NaN)).contains(KeyCode.DIGIT_2));
+    }
+
+    @Test
+    void aBlinkingBuffIconIsNotTakenForAMissingBuff() {
+        RecordingInput in = new RecordingInput();
+        WarriorConfig w = buffWarrior(List.of(new SkillSlot("Sprint", "F1", "DIGIT_5", 15_000, true)), List.of(""));
+        WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
+        ActionQueue q = new ActionQueue(8);
+        // Seen live: the reading drops to ~50 % for a frame or two several times a second while Sprint is on.
+        for (long t = 0; t < 10_000; t += 140) {
+            double v = (t / 140) % 4 == 3 ? 0.50 : 1.00;
+            assertFalse(turn(m, in, q, buffs(t, v)).contains(KeyCode.DIGIT_5), "pressed at " + t);
+        }
+        // Really gone: pressed once it has been missing for a second.
+        assertFalse(turn(m, in, q, buffs(10_000, 0.40)).contains(KeyCode.DIGIT_5));
+        assertTrue(turn(m, in, q, buffs(11_000, 0.40)).contains(KeyCode.DIGIT_5));
     }
 
     @Test
@@ -386,10 +404,11 @@ class WarriorComboTest {
                 new SkillSlot("Outrage", "F3", "DIGIT_6", 60_000, true)), List.of("1", "1"));
         WarriorComboModule m = new WarriorComboModule(in, WarriorComboTest::farm, () -> w, 10, ms -> { });
         ActionQueue q = new ActionQueue(8);
-        // Both missing: only the first of the group.
-        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_5), turn(m, in, q, buffs(0, 0.2, 0.2)));
+        // Both missing for a second: only the first of the group.
+        assertFalse(turn(m, in, q, buffs(0, 0.2, 0.2)).contains(KeyCode.F3));
+        assertEquals(List.of(KeyCode.F3, KeyCode.DIGIT_5), turn(m, in, q, buffs(1_000, 0.2, 0.2)));
         // Frenzy not showing yet: Outrage is not pressed meanwhile.
-        assertFalse(turn(m, in, q, buffs(500, 0.2, 0.2)).contains(KeyCode.DIGIT_6));
+        assertFalse(turn(m, in, q, buffs(1_500, 0.2, 0.2)).contains(KeyCode.DIGIT_6));
         // Frenzy showing: Outrage stays off even though its icon is missing.
         assertFalse(turn(m, in, q, buffs(3_000, 0.9, 0.2)).contains(KeyCode.DIGIT_6));
         // Outrage showing (e.g. cast by hand): Frenzy is not pressed either.

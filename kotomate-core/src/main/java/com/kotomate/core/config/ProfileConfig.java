@@ -204,11 +204,64 @@ public final class ProfileConfig {
         }
     }
 
-    /** Broken-weapon watch: red-tint probe around the equipped weapon, hammer repair and backup item swap. */
+    /**
+     * The weapons held: one two-handed weapon (off: only {@code weaponSlot} is watched) or a weapon in each hand
+     * (on). In the game a right-click on a bag item equips it to the LEFT hand (or both hands for a two-handed
+     * weapon); a right-hand weapon must be dragged onto the right-hand slot. With two weapons {@code weaponSlot} /
+     * {@code swapItems} are the left hand's (right-click), {@code rightSlot} / {@code rightItems} the right hand's
+     * (drag).
+     */
+    public record DualWield(boolean on, Point2D rightSlot, List<Point2D> rightItems) {
+        public static final DualWield OFF = new DualWield(false, null, List.of());
+
+        public DualWield {
+            rightItems = rightItems == null ? List.of() : List.copyOf(rightItems);
+        }
+
+        public DualWield withOn(boolean v) {
+            return new DualWield(v, rightSlot, rightItems);
+        }
+
+        public DualWield withRightSlot(Point2D v) {
+            return new DualWield(on, v, rightItems);
+        }
+
+        public DualWield withRightItems(List<Point2D> v) {
+            return new DualWield(on, rightSlot, v);
+        }
+
+        /** The right hand is watched: two weapons and its slot picked. */
+        public boolean rightWatched() {
+            return on && rightSlot != null;
+        }
+    }
+
+    /** Broken-weapon watch: red-tint probe around the equipped weapon(s), hammer repair and backup item swap. */
     public record RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
                                boolean useHammer, String hammerBarKey, String hammerSlotKey,
                                boolean returnToMainBar, boolean swapEnabled, List<Point2D> swapItems,
-                               boolean toggleInventory, long cooldownMs, Point2D inventoryButton) {
+                               boolean toggleInventory, long cooldownMs, Point2D inventoryButton,
+                               DualWield dual, RepairExtras extras) {
+        /** Without the Genie / durability options (older callers). */
+        public RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
+                            boolean useHammer, String hammerBarKey, String hammerSlotKey, boolean returnToMainBar,
+                            boolean swapEnabled, List<Point2D> swapItems, boolean toggleInventory, long cooldownMs,
+                            Point2D inventoryButton, DualWield dual) {
+            this(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey, hammerSlotKey,
+                    returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual,
+                    RepairExtras.DEFAULT);
+        }
+
+        /** One two-handed weapon (older profiles and callers). */
+        public RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
+                            boolean useHammer, String hammerBarKey, String hammerSlotKey, boolean returnToMainBar,
+                            boolean swapEnabled, List<Point2D> swapItems, boolean toggleInventory, long cooldownMs,
+                            Point2D inventoryButton) {
+            this(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey, hammerSlotKey,
+                    returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton,
+                    DualWield.OFF);
+        }
+
         /** Without an inventory button (older profiles): the inventory is toggled with I. */
         public RepairConfig(boolean enabled, Point2D weaponSlot, int probeSize, double brokenThreshold,
                             boolean useHammer, String hammerBarKey, String hammerSlotKey, boolean returnToMainBar,
@@ -219,67 +272,141 @@ public final class ProfileConfig {
 
         public RepairConfig {
             swapItems = swapItems == null ? List.of() : List.copyOf(swapItems);
+            if (dual == null) dual = DualWield.OFF;
+            if (extras == null) extras = RepairExtras.DEFAULT;
             probeSize = Math.max(4, probeSize);
         }
 
         public RepairConfig withEnabled(boolean v) {
             return new RepairConfig(v, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withWeaponSlot(Point2D v) {
             return new RepairConfig(enabled, v, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withProbeSize(int v) {
             return new RepairConfig(enabled, weaponSlot, v, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withBrokenThreshold(double v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, v, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withUseHammer(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, v, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withHammerSlot(String bar, String slot) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, bar,
-                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    slot, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withReturnToMainBar(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, v, swapEnabled, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withSwapEnabled(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, v, swapItems, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withSwapItems(List<Point2D> v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, v, toggleInventory, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withToggleInventory(boolean v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, v, cooldownMs, inventoryButton, dual, extras);
         }
 
         public RepairConfig withCooldownMs(long v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v, inventoryButton);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, v, inventoryButton, dual, extras);
         }
 
         public RepairConfig withInventoryButton(Point2D v) {
             return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
-                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, v);
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs, v, dual, extras);
+        }
+
+        public RepairConfig withDual(DualWield v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs,
+                    inventoryButton, v, extras);
+        }
+
+        public RepairConfig withExtras(RepairExtras v) {
+            return new RepairConfig(enabled, weaponSlot, probeSize, brokenThreshold, useHammer, hammerBarKey,
+                    hammerSlotKey, returnToMainBar, swapEnabled, swapItems, toggleInventory, cooldownMs,
+                    inventoryButton, dual, v);
+        }
+
+        /** "Durability (tooltip)" tracking is on and can run: one two-handed weapon and a tooltip area. */
+        public boolean durabilityReady() {
+            return extras.durabilityMode() && !dual.on() && extras.tooltipArea() != null && weaponSlot != null;
+        }
+    }
+
+    /**
+     * Two additions to the broken-weapon watch.
+     *
+     * <p>Genie hammer ({@code genieOnNoWeapon}): with the icon-colour watch, once no healthy weapon is left (the worn
+     * one broken, every backup broken), the Knight Genie window is opened ({@code genieButton}), its "Other" tab
+     * chosen ({@code genieOtherTab}), "With the genie hammer ... repair weapons" ticked ({@code genieCheckbox}, only
+     * when not ticked yet) and the window closed ({@code genieClose}).
+     *
+     * <p>Durability tracking ({@code durabilityMode}, two-handed weapon only): the user keeps the Genie hammer on; the
+     * mouse rests on the worn weapon and its tooltip's "Durability : 1645 / 11000" is read in {@code tooltipArea}.
+     * Below {@code durabilityMin} the next backup whose own durability is at least that is equipped; with none left
+     * nothing is done (the Genie repairs).
+     */
+    public record RepairExtras(boolean genieOnNoWeapon, Point2D genieButton, Point2D genieOtherTab,
+                               Point2D genieCheckbox, Point2D genieClose, boolean durabilityMode, int durabilityMin,
+                               Rect tooltipArea) {
+        public static final RepairExtras DEFAULT = new RepairExtras(false, null, null, null, null, false, 400, null);
+
+        public RepairExtras {
+            durabilityMin = Math.max(1, durabilityMin);
+        }
+
+        /** Every Genie point picked. */
+        public boolean genieReady() {
+            return genieButton != null && genieOtherTab != null && genieCheckbox != null && genieClose != null;
+        }
+
+        public RepairExtras withGenieOnNoWeapon(boolean v) {
+            return new RepairExtras(v, genieButton, genieOtherTab, genieCheckbox, genieClose, durabilityMode,
+                    durabilityMin, tooltipArea);
+        }
+
+        /** {@code kind}: button, other, checkbox or close. */
+        public RepairExtras withGeniePoint(String kind, Point2D p) {
+            return new RepairExtras(genieOnNoWeapon, "button".equals(kind) ? p : genieButton,
+                    "other".equals(kind) ? p : genieOtherTab, "checkbox".equals(kind) ? p : genieCheckbox,
+                    "close".equals(kind) ? p : genieClose, durabilityMode, durabilityMin, tooltipArea);
+        }
+
+        public RepairExtras withDurabilityMode(boolean v) {
+            return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose, v,
+                    durabilityMin, tooltipArea);
+        }
+
+        public RepairExtras withDurabilityMin(int v) {
+            return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose,
+                    durabilityMode, v, tooltipArea);
+        }
+
+        public RepairExtras withTooltipArea(Rect v) {
+            return new RepairExtras(genieOnNoWeapon, genieButton, genieOtherTab, genieCheckbox, genieClose,
+                    durabilityMode, durabilityMin, v);
         }
     }
 
@@ -1792,6 +1919,18 @@ public final class ProfileConfig {
         p.setProperty("repair.toggleInventory", Boolean.toString(r.toggleInventory()));
         p.setProperty("repair.cooldownMs", Long.toString(r.cooldownMs()));
         writePoint(p, "repair.inventoryButton", r.inventoryButton());
+        p.setProperty("repair.dualWield", Boolean.toString(r.dual().on()));
+        writePoint(p, "repair.rightWeapon", r.dual().rightSlot());
+        writePoints(p, "repair.rightSwap", r.dual().rightItems());
+        RepairExtras x = r.extras();
+        p.setProperty("repair.genie.enabled", Boolean.toString(x.genieOnNoWeapon()));
+        writePoint(p, "repair.genie.button", x.genieButton());
+        writePoint(p, "repair.genie.other", x.genieOtherTab());
+        writePoint(p, "repair.genie.checkbox", x.genieCheckbox());
+        writePoint(p, "repair.genie.close", x.genieClose());
+        p.setProperty("repair.durability.enabled", Boolean.toString(x.durabilityMode()));
+        p.setProperty("repair.durability.min", Integer.toString(x.durabilityMin()));
+        writeRect(p, "repair.durability.tooltip", x.tooltipArea());
     }
 
     private static RepairConfig readRepair(Properties p, RepairConfig d) {
@@ -1804,7 +1943,14 @@ public final class ProfileConfig {
                 getBool(p, "repair.returnToMainBar", d.returnToMainBar()),
                 getBool(p, "repair.swapEnabled", d.swapEnabled()), readPoints(p, "repair.swap"),
                 getBool(p, "repair.toggleInventory", d.toggleInventory()),
-                getLong(p, "repair.cooldownMs", d.cooldownMs()), readPoint(p, "repair.inventoryButton"));
+                getLong(p, "repair.cooldownMs", d.cooldownMs()), readPoint(p, "repair.inventoryButton"),
+                new DualWield(getBool(p, "repair.dualWield", false), readPoint(p, "repair.rightWeapon"),
+                        readPoints(p, "repair.rightSwap")),
+                new RepairExtras(getBool(p, "repair.genie.enabled", false), readPoint(p, "repair.genie.button"),
+                        readPoint(p, "repair.genie.other"), readPoint(p, "repair.genie.checkbox"),
+                        readPoint(p, "repair.genie.close"), getBool(p, "repair.durability.enabled", false),
+                        getInt(p, "repair.durability.min", RepairExtras.DEFAULT.durabilityMin()),
+                        readRect(p, "repair.durability.tooltip")));
     }
 
     private static void writeVip(Properties p, VipConfig v) {
